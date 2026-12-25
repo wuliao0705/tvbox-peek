@@ -169,13 +169,13 @@ fun LogScreen(onBack: () -> Unit) {
         // 下面滑不动（2026-12-16 真机反馈）。
         SettingsInnerPageFrame(Modifier.padding(padding)) {
         LazyColumn(Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = dev.yingzhou.app.ui.YzSpace.page, end = dev.yingzhou.app.ui.YzSpace.page, top = 12.dp, bottom = 24.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current),
-            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            contentPadding = PaddingValues(start = dev.yingzhou.app.ui.YzSpace.page, end = dev.yingzhou.app.ui.YzSpace.page, top = SettingsVisualRules.PAGE_TOP_DP.dp, bottom = 16.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current),
+            verticalArrangement = Arrangement.spacedBy(SettingsVisualRules.INNER_GAP_DP.dp)) {
             item(key = "stats") {
             // 统计头：总量/错误/警告/请求/占用，一眼看健康度；开关与记录级别同卡。
             dev.yingzhou.app.ui.YzGlassCard(Modifier.fillMaxWidth(), contentPadding = 0.dp) {
-                Column(Modifier.padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 9.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text("${selected.size} / ${stats.total} 条" +
@@ -190,7 +190,7 @@ fun LogScreen(onBack: () -> Unit) {
                         Spacer(Modifier.width(6.dp))
                         YzSwitch(enabled, AppLog::setEnabled)
                     }
-                    Text("地址与令牌自动脱敏，导出同样脱敏；错误卡写明处理结果，不只报 error。",
+                    Text("地址与令牌自动脱敏，导出同样脱敏。",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(verticalAlignment = Alignment.CenterVertically,
@@ -208,14 +208,14 @@ fun LogScreen(onBack: () -> Unit) {
             item(key = "diagnosis") {
             var diagExpanded by rememberSaveable { mutableStateOf(false) }
             if (rows.isNotEmpty()) dev.yingzhou.app.ui.YzGlassCard(
-                Modifier.fillMaxWidth().padding(top = 8.dp),
+                Modifier.fillMaxWidth(),
                 onClick = { diagExpanded = !diagExpanded }, contentPadding = 0.dp) {
-                Column(Modifier.padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 10.dp),
+                Column(Modifier.padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         SvgIcon("info", null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
                         Spacer(Modifier.width(6.dp))
-                        Text("诊断摘要", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                        Text("诊断摘要", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                     }
                     (if (diagExpanded) hints else hints.take(3)).forEach { hint ->
                         Text("· $hint", style = MaterialTheme.typography.bodySmall,
@@ -226,24 +226,24 @@ fun LogScreen(onBack: () -> Unit) {
             }
             item(key = "report") {
             if (report != null && "上次退出" !in categories) dev.yingzhou.app.ui.YzGlassCard(
-                Modifier.fillMaxWidth().padding(top = 8.dp),
+                Modifier.fillMaxWidth(),
                 onClick = {
                     categories = setOf("上次退出"); minLevelName = LogLevel.DEBUG.name; query = ""
                     onlyRequests = false; slowOnly = false
                 }, contentPadding = 0.dp) {
-                Row(Modifier.padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 12.dp),
+                Row(Modifier.padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Text(report.title, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Medium,
                         color = if (report.levelEnum() == LogLevel.ERROR) MaterialTheme.colorScheme.error
                         else MaterialTheme.colorScheme.onSurface)
-                    Text("查看详情", style = MaterialTheme.typography.labelLarge,
+                    Text("查看详情", style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             }
             item(key = "search") {
-            OutlinedTextField(query, { query = it.take(200) }, Modifier.fillMaxWidth().padding(vertical = 8.dp),
+            OutlinedTextField(query, { query = it.take(200) }, Modifier.fillMaxWidth(),
                 singleLine = true, placeholder = { Text("筛选关键词 / 类别 / 错误码（如 403）") },
                 leadingIcon = { SvgIcon("search", null) },
                 trailingIcon = if (query.isNotEmpty()) ({ IconButton(onClick = { query = "" }) {
@@ -266,7 +266,7 @@ fun LogScreen(onBack: () -> Unit) {
             }
             // 类别筛选（多选，空=全部）。
             item(key = "categories") {
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 6.dp),
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 dev.yingzhou.app.ui.YzChip("全部类别", selected = categories.isEmpty(), onClick = { categories = emptySet() })
                 presentCategories.forEach { category ->
@@ -294,7 +294,7 @@ fun LogScreen(onBack: () -> Unit) {
                         else -> "换个关键词，或清除筛选看全部。"
                     },
                     icon = dev.yingzhou.app.ui.appGlyph("logs"),
-                    modifier = Modifier.padding(top = 24.dp),
+                    modifier = Modifier.padding(top = 12.dp),
                     actionLabel = if (rows.isNotEmpty()) "清除筛选" else "",
                     onAction = if (rows.isNotEmpty()) ({
                         query = ""; minLevelName = LogLevel.DEBUG.name; categories = emptySet()
@@ -341,8 +341,8 @@ private fun LogCard(e: LogEntry, copy: () -> Unit) {
                 alpha = dev.yingzhou.app.ui.YzAlpha.border)),
         modifier = Modifier.fillMaxWidth().then(
             if (hasDetail) Modifier.clickable { expanded = !expanded } else Modifier)) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Surface(shape = dev.yingzhou.app.ui.YzShape.prowBadge, color = levelColor(level).copy(alpha = .14f)) {
@@ -355,7 +355,7 @@ private fun LogCard(e: LogEntry, copy: () -> Unit) {
                 Spacer(Modifier.weight(1f))
                 Text(clock, style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
-                IconButton(onClick = copy, modifier = Modifier.size(48.dp)) { SvgIcon("copy", "复制日志") }
+                IconButton(onClick = copy, modifier = Modifier.size(40.dp)) { SvgIcon("copy", "复制日志", Modifier.size(18.dp)) }
             }
             Text(e.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
             val meta = listOfNotNull(

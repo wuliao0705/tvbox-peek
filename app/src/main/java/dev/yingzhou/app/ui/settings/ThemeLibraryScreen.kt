@@ -1,0 +1,301 @@
+package dev.yingzhou.app.ui.settings
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.unit.dp
+import dev.yingzhou.app.themes.LibraryTheme
+import dev.yingzhou.app.themes.ThemeDraft
+import dev.yingzhou.app.themes.ThemeLibrary
+import dev.yingzhou.app.ui.home.HomeThemeStore
+import dev.yingzhou.app.ui.InlineEmptyState
+import dev.yingzhou.app.ui.home.HomeViewModel
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+
+@Composable
+internal fun ThemeLibraryScreen(nav: StudioNav, homeVm: HomeViewModel) {
+    val context = LocalContext.current
+    val library = remember(context) { ThemeLibrary.get(context) }
+    val state by library.state.collectAsState()
+    val layout by remember(context) { HomeThemeStore.get(context) }.state.collectAsState()
+    val current = state.themes.firstOrNull { it.key == state.active }
+    val scope = rememberCoroutineScope()
+    val snack = remember { SnackbarHostState() }
+    val focus = LocalFocusManager.current
+    val grid = rememberLazyGridState()
+    var query by rememberSaveable { mutableStateOf("") }
+    var filter by rememberSaveable { mutableIntStateOf(0) }
+    var sort by rememberSaveable { mutableIntStateOf(0) } // 0 推荐 1 名称 2 当前优先
+    var busy by remember { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
+    var previewKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var startWithSource by rememberSaveable { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf<LibraryTheme?>(null) }
+    var stopping by remember { mutableStateOf(false) }
+    var exportKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var loading by remember { mutableStateOf(true) }
+    var retry by remember { mutableIntStateOf(0) }
+    var loadFailed by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var makerDraft by remember { mutableStateOf<ThemeDraft?>(null) }
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    val ready = state.loaded && !busy && !loading
+    fun showPreview(item: LibraryTheme, source: Boolean) {
+        focus.clearFocus()
+        startWithSource = source
+        previewKey = item.key
+    }
+    fun action(success: String?, block: suspend () -> Unit) {
+        if (busy) return
+        focus.clearFocus()
+        busy = true
+        scope.launch {
+            try {
+                block()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                error = dev.yingzhou.app.diagnostics.HumanError.describe(e, "操作未完成")
+                return@launch
+            } finally {
+                busy = false
+            }
+            if (success != null) {
+                snack.currentSnackbarData?.dismiss()
+                snack.showSnackbar(success)
+            }
+        }
+    }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) action(null) {
+            val imported = library.importUri(uri)
+            query = ""
+            filter = 0
+            showPreview(imported, false)
+            grid.scrollToItem(0)
+        }
+    }
+    val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        val key = exportKey
+        if (uri != null) action("主题文件已导出") {
+            if (key == null) library.exportCurrent(uri) else library.export(key, uri)
+        }
+    }
+    fun export(item: LibraryTheme?) {
+        exportKey = item?.key
+        exporter.launch(item?.manifest?.let {
+            dev.yingzhou.app.themes.ThemeEcosystem.exportFileName(it)
+        } ?: "我的映舟主题.yzpack")
+    }
+    val openPicker = { picker.launch(arrayOf("*/*")) }
+    LaunchedEffect(library, retry) {
+        loading = true
+        loadFailed = false
+        try {
+            if (retry > 0 && !state.loaded) library.retryRecovery()
+            // 内置主题已全部删除：只清理旧版落盘副本，套用中的回退默认外观。
+            library.purgeRetiredBuiltins()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            loadFailed = true
+        } finally { loading = false }
+    }
+    // 内置主题已全部删除：主题库只剩用户导入/自制的「我的主题」，
+    // 默认外观不可删（当前卡显示「默认主题」），导入走右上角加号。
+    val mine = state.themes
+    val visible = remember(mine, query, filter, sort, state.active) {
+        val items = mine
+        val keyword = query.trim()
+        val matched = if (keyword.isEmpty()) items else items.filter { item ->
+            with(item.manifest) {
+                listOf(name, id, author, description).any { it.contains(keyword, ignoreCase = true) }
+            }
+        }
+        when (sort) {
+            1 -> matched.sortedBy { it.manifest.name }
+            2 -> matched.sortedBy { it.key != state.active }
+            else -> matched
+        }
+    }
+    StudioFrame(nav, snack, busy, actions = {
+        TextButton(onClick = openPicker, enabled = ready,
+            modifier = Modifier.heightIn(min = 48.dp)) {
+            Icon(dev.yingzhou.app.ui.appGlyph("add"), null, Modifier.size(20.dp))
+            Spacer(Modifier.width(4.dp))
+            Text("导入", style = MaterialTheme.typography.labelMedium)
+        }
+        Box {
+            IconButton(onClick = { menu = true }, enabled = ready) {
+                Icon(dev.yingzhou.app.ui.appGlyph("more"), "主题管理")
+            }
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                DropdownMenuItem(text = { Text("导入示例主题") },
+                    leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("palette"), null) },
+                    onClick = { menu = false; action(null) {
+                        val imported = library.importText(
+                            dev.yingzhou.app.themes.ThemeEcosystem.exampleJson())
+                        query = ""; filter = 0; showPreview(imported, false); grid.scrollToItem(0)
+                    } })
+                DropdownMenuItem(text = { Text("校验剪贴板主题") },
+                    leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("shield"), null) },
+                    onClick = { menu = false
+                        val text = clipboard.getText()?.text.orEmpty()
+                        error = if (text.isBlank()) "剪贴板是空的，先复制主题 JSON 再校验。"
+                        else dev.yingzhou.app.themes.ThemeEcosystem
+                            .preflight(text.toByteArray(Charsets.UTF_8)).summary()
+                    })
+                DropdownMenuItem(text = { Text("复制当前配置 JSON") },
+                    leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("copy"), null) },
+                    onClick = { menu = false; action(null) {
+                        if (current?.manifest?.wallpaper != null) error =
+                            "当前主题带壁纸图片，复制 JSON 带不走图片；请用「导出当前配置」导出 .yzpack 文件。"
+                        else {
+                            clipboard.setText(androidx.compose.ui.text.AnnotatedString(
+                                library.exportCurrentJson()))
+                            snack.currentSnackbarData?.dismiss()
+                            snack.showSnackbar("当前配置 JSON 已复制")
+                        }
+                    } })
+                DropdownMenuItem(text = { Text("导出当前配置") },
+                    leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("upload"), null) },
+                    onClick = { menu = false; export(null) })
+                DropdownMenuItem(text = { Text("撤销上次应用或停用") },
+                    leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("undo"), null) },
+                    onClick = { menu = false; action("已恢复上次主题、配色与首页布局") { library.undoApply() } })
+            }
+        }
+    }) {
+        LazyVerticalGrid(columns = GridCells.Adaptive(minSize = 160.dp), state = grid, modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = dev.yingzhou.app.ui.YzSpace.page, end = dev.yingzhou.app.ui.YzSpace.page, top = SettingsVisualRules.PAGE_TOP_DP.dp, bottom = 16.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current),
+            horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Column(verticalArrangement = Arrangement.spacedBy(SettingsVisualRules.INNER_GAP_DP.dp)) {
+                    if (loading || busy) Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        LinearProgressIndicator(Modifier.fillMaxWidth())
+                        Text(if (loading) "正在载入主题库…" else "正在处理主题，请勿重复操作…",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (loadFailed) StudioPanel {
+                        TextButton(onClick = { retry++ }) { Text("未能载入全部主题，点此重试") }
+                    }
+                    if (state.loaded) StudioCurrent(current, enabled = ready, onStop = { stopping = true })
+                    StudioNote("整套主题的预览、套用与导入；只切日夜/强调色回上一级。")
+                    if (state.corruptCount > 0) StudioNote(
+                        "有 ${state.corruptCount} 个已存主题文件损坏，已跳过显示（文件未删除）；" +
+                            "重新导入同名主题即可恢复。")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = { makerDraft = ThemeDraft(
+                            id = ThemeDraft.suggestedId("", (System.currentTimeMillis() % 100000).toInt())) },
+                            enabled = ready, modifier = Modifier.heightIn(min = 48.dp)) {
+                            Icon(dev.yingzhou.app.ui.appGlyph("palette"), null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("制作新主题", style = MaterialTheme.typography.labelMedium)
+                        }
+                        OutlinedButton(onClick = { action(null) {
+                            val imported = library.importText(clipboard.getText()?.text.orEmpty())
+                            query = ""; filter = 0; showPreview(imported, false); grid.scrollToItem(0)
+                        } }, enabled = ready, modifier = Modifier.heightIn(min = 48.dp)) {
+                            Text("粘贴 JSON 导入", style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                    StudioSearch(query, onQuery = { query = it },
+                        labels = listOf("我的 ${mine.size}"),
+                        selected = filter, onSelect = { focus.clearFocus(); filter = it })
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Text("排序", style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        listOf("推荐", "名称", "当前优先").forEachIndexed { index, label ->
+                            dev.yingzhou.app.ui.YzChip(label, selected = sort == index,
+                                onClick = { sort = index })
+                        }
+                    }
+                    if (state.loaded && (query.isNotBlank() || filter != 0))
+                        Text("显示 ${visible.size}/${state.themes.size} 个主题" +
+                            (current?.let { " · 当前使用「${it.manifest.name}」" } ?: " · 当前为默认主题"),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            items(visible, key = { it.key }) { entry ->
+                val active = entry.key == state.active
+                StudioCoverCard(entry, builtin = false, active, ready,
+                    preview = { showPreview(entry, false) }, source = { showPreview(entry, true) },
+                    export = { export(entry) }, delete = { deleting = entry }, stop = { stopping = true },
+                    edit = { makerDraft = ThemeDraft.fromManifest(entry.manifest).copyAsNew() })
+            }
+            if (visible.isEmpty() && ready) item(span = { GridItemSpan(maxLineSpan) }) {
+                StudioPanel {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(SettingsVisualRules.INNER_GAP_DP.dp)) {
+                        if (query.isNotBlank()) {
+                            InlineEmptyState("没有匹配的主题",
+                                "换个关键词，或查看全部主题。",
+                                icon = dev.yingzhou.app.ui.appGlyph("search"),
+                                actionLabel = "查看全部",
+                                onAction = { query = ""; filter = 0; focus.clearFocus() })
+                        } else {
+                            InlineEmptyState("从文件导入主题",
+                                "支持 .yztheme 和 .yzpack，也可粘贴 JSON 或自己制作。导入只保存，预览后再决定是否应用。",
+                                icon = dev.yingzhou.app.ui.appGlyph("folder"),
+                                actionLabel = "选择文件", onAction = openPicker)
+                        }
+                    }
+                }
+            }
+        }
+    }
+    state.themes.firstOrNull { it.key == previewKey }?.let { entry ->
+        ThemePreviewDialog(entry, homeVm, onDismiss = { previewKey = null }, busy = busy,
+            applied = current?.key == entry.key && layout == entry.manifest.home,
+            startWithSource = startWithSource,
+            onEdit = {
+                makerDraft = ThemeDraft.fromManifest(entry.manifest).copyAsNew()
+                previewKey = null
+            },
+            onApply = {
+                action("已应用「${entry.manifest.name}」，全局配色与底栏已跟随") {
+                    library.apply(entry.key)
+                    previewKey = null
+                }
+            })
+    }
+    makerDraft?.let { initial ->
+        ThemeMakerDialog(initial, homeVm, busy = busy, onDismiss = { makerDraft = null },
+            onSave = { draft, apply ->
+                action(if (apply) "已保存并套用「${draft.name.trim()}」" else "已保存到主题库「${draft.name.trim()}」") {
+                    val saved = library.importText(draft.toJson())
+                    if (apply) library.apply(saved.key)
+                    makerDraft = null
+                    query = ""; filter = 0; grid.scrollToItem(0)
+                }
+            })
+    }
+    if (stopping) dev.yingzhou.app.ui.YzConfirmDialog(
+        title = "停用当前主题？",
+        body = "首页恢复默认布局，全局配色和底栏恢复默认。日夜模式保持不变；主题文件仍保留，可在菜单撤销。",
+        confirmLabel = "停用主题", destructive = true,
+        onConfirm = { stopping = false; action("已停用主题") { library.deactivate() } },
+        onDismiss = { stopping = false })
+    deleting?.let { entry ->
+        dev.yingzhou.app.ui.YzConfirmDialog(
+            title = "删除主题？",
+            body = "将从主题库移除「${entry.manifest.name}」。无法撤销到这个主题，原始导入文件不受影响。",
+            confirmLabel = "确认删除", destructive = true,
+            onConfirm = { deleting = null; action("已删除主题") { library.remove(entry.key) } },
+            onDismiss = { deleting = null })
+    }
+    error?.let { message ->
+        AlertDialog(onDismissRequest = { error = null }, title = { Text("主题提示") },
+            text = { Text(message) }, confirmButton = { TextButton(onClick = { error = null }) { Text("知道了") } })
+    }
+}

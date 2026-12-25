@@ -32,16 +32,11 @@ internal fun CategoryDisplaySection() {
         "button" -> "筛选按键（点开展开）"
         else -> "分类轨下方"
     }
-    val filterLayoutLabel = when (CategoryDisplayRules.filterLayout(layout)) {
-        "wrap" -> "展开平铺"
-        "grid" -> "等宽网格 ${CategoryDisplayRules.filterColumns(layout)} 列"
-        else -> "维度行横滑"
-    }
-    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+val filterLayoutLabel = "小胶囊横滑"
+    Column(verticalArrangement = Arrangement.spacedBy(SettingsVisualRules.SECTION_GAP_DP.dp)) {
         SettingsSection(
             "进入分类后几卡一行",
-            description = "只影响分类/文件夹页片目网格，精选首页仍按主题列数；" +
-                "宽屏不被手机档位砍小，列表卡恒一列、横卡手机最多两列。",
+description = "只影响分类页网格，宽屏自动增列。",
         ) {
             listOf(
                 0 to ("跟随主题" to "当前主题 ${layout.effectiveColumns} 列（宽屏自动增列）"),
@@ -58,8 +53,7 @@ internal fun CategoryDisplaySection() {
         }
         SettingsSection(
             "动态效果",
-            description = "点分类进入时卡片错峰升起、分类胶囊选中过渡、" +
-                "沉浸背景交叉淡入。系统开启「移除动画」时恒关闭，不受此档位影响。",
+description = "分类进入与选中过渡；系统关动画时恒关。",
         ) {
             listOf(
                 CategoryMotionTier.EXPRESSIVE to
@@ -78,8 +72,7 @@ internal fun CategoryDisplaySection() {
         }
         SettingsSection(
             "主界面显示",
-            description = "分类小显示在精选首页大图下方（沉浸形态已有全部分类图块不重复）；" +
-                "沉浸背景铺满整个主界面随当前片目/分类变化，样式与强度由主题决定。",
+description = "小显示在大图下方；沉浸背景随片目变化。",
         ) {
             SettingsSwitchRow(
                 "分类小显示",
@@ -124,10 +117,7 @@ internal fun CategoryDisplaySection() {
         }
         SettingsSection(
             "主题管长相",
-            description = "二级分类的位置（轨下/轨上/筛选按键）、布局（行式/平铺/网格列数）、" +
-                "颜色与字号、分类小显示样式、沉浸背景样式都在主题里：" +
-                "外观页 → 首页布局 →「分类 / 筛选与站源 / 配色」节可细调，" +
-                "主题文件 home.detail 同名字段导入即生效。当前状态：${prefs.statusLabel()}。",
+description = "位置、颜色与字号在外观页首页布局里细调。当前：${prefs.statusLabel()}。",
         ) {}
     }
 }

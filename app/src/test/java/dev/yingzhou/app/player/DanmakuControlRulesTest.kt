@@ -28,6 +28,9 @@ class DanmakuControlRulesTest {
             base.copy(filterDuplicates = false),
             base.copy(danmakuBehindControls = true),
             base.copy(resizeMode = 1),
+            // 描边粗细原地生效，不清在飞弹幕、不重拉。
+            base.copy(danmakuStroke = 0f),
+            base.copy(danmakuStroke = 2f),
         )
         changes.forEach {
             assertEquals(DanmakuControlRules.ConfigureAction.APPLY_IN_PLACE,

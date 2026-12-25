@@ -92,10 +92,11 @@ internal fun AboutUpdateSection(onLogs: () -> Unit) {
         }
     }
 
-    SettingsSection("应用更新", description = "映舟自己的更新，不跳浏览器。") {
-        SettingsNavigationRow("映舟 $versionName",
+    SettingsSection("更新", description = "软件内下载覆盖安装，不跳浏览器。") {
+        // 版本信息是纯展示行：无箭头、不可点，不摆假导航键。
+        SettingsInfoRow("映舟 $versionName",
             "版本代码 $versionCode · ${UpdateInstallRules.sizeLabel(apkBytes)} · $lastCheckText",
-            onClick = {}, enabled = false, icon = "info")
+            icon = "info")
         SettingsDivider()
         SettingsNavigationRow(
             if (checking) "正在检查…" else "检查更新",
@@ -132,14 +133,16 @@ internal fun AboutUpdateSection(onLogs: () -> Unit) {
         latest?.let { release ->
             SettingsDivider()
             Column(Modifier.fillMaxWidth().padding(
-                horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(SettingsVisualRules.INNER_GAP_DP.dp)) {
                 Text("有新版本 ${release.versionName}" +
                     if (release.sizeBytes > 0)
                         " · ${UpdateInstallRules.sizeLabel(release.sizeBytes)}" else "",
-                    style = MaterialTheme.typography.titleMedium)
-                if (release.notes.isNotBlank()) Text(release.notes,
                     style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                if (release.notes.isNotBlank()) Text(release.notes,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 4, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (downloading) {
                     val (done, total) = progress ?: (0L to -1L)
@@ -152,7 +155,7 @@ internal fun AboutUpdateSection(onLogs: () -> Unit) {
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(SettingsVisualRules.INNER_GAP_DP.dp)) {
                     if (!latestForced) dev.yingzhou.app.ui.YzTonalButton(
                         "忽略此版", onClick = {
                             UpdateGate.dismiss(context, release.versionCode)
@@ -164,7 +167,7 @@ internal fun AboutUpdateSection(onLogs: () -> Unit) {
                         onClick = { startDownload(release) },
                         enabled = !downloading, modifier = Modifier.weight(1.4f))
                 }
-                Text("下载完校验签名与大小，校验不过不安装；覆盖安装保留历史、收藏与配置。",
+                Text("校验不过不安装；覆盖安装保留数据。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -195,10 +198,12 @@ internal fun AboutUpdateSection(onLogs: () -> Unit) {
             onCheckedChange = { updatePrefs(prefs.copy(autoCheck = it)) },
             icon = "refresh")
         SettingsDivider()
-        Column(Modifier.padding(horizontal = dev.yingzhou.app.ui.YzSpace.page,
-            vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("检查频率", style = MaterialTheme.typography.labelLarge)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = dev.yingzhou.app.ui.YzSpace.page,
+            vertical = 6.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(SettingsVisualRules.INNER_GAP_DP.dp)) {
+            Text("检查频率", style = MaterialTheme.typography.labelMedium,
+                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+            Row(horizontalArrangement = Arrangement.spacedBy(SettingsVisualRules.CHIP_GAP_DP.dp)) {
                 UpdateInstallRules.CheckFrequency.entries.forEach { frequency ->
                     dev.yingzhou.app.ui.YzChip(frequency.title,
                         selected = prefs.frequency == frequency,

@@ -105,17 +105,17 @@ internal fun HomeThemeScreen(nav: StudioNav, homeVm: HomeViewModel) {
             }
             key(section) {
                 Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
-                    .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 32.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    .padding(start = dev.yingzhou.app.ui.YzSpace.page, end = dev.yingzhou.app.ui.YzSpace.page, top = SettingsVisualRules.PAGE_TOP_DP.dp, bottom = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(SettingsVisualRules.SECTION_GAP_DP.dp)) {
                     if (section == LayoutSection.HERO && banners.isEmpty()) StudioNote("当前首页暂无轮播内容，设置会保留。")
                     if (section == LayoutSection.FILTERS && (mode != HomeViewModel.Mode.CATEGORY || filters.isEmpty()))
                         StudioNote("当前首页未展示二级筛选，可在首页进入带筛选的分类后预览。")
                     if (section == LayoutSection.FILTERS)
-                        StudioNote("二级筛选位置（分类轨下/上/筛选按键）、布局（维度行/展开平铺/等宽网格）、列数、间距、字号在此调，颜色在「配色」节；进分类几卡一行与动态效果在设置「分类显示」。")
+                        StudioNote("筛选位置/布局/列数在此调，颜色在配色节。")
                     if (section == LayoutSection.PLAN)
-                        StudioNote("沉浸背景铺满整个主界面（不只轮播大图）：片目氛围图随当前片目/分类变化，或主题光晕；用户可在设置「分类显示」关总闸。")
+                        StudioNote("沉浸背景铺满主界面，可在分类显示里关。")
                     if (section == LayoutSection.TAGS)
-                        StudioNote("分类小显示在精选首页大图下方（小图块/小胶囊/不显示），与吸顶分类轨同配色；用户可在设置「分类显示」开关。")
+                        StudioNote("分类小显示在大图下方，可在分类显示里开关。")
                     LayoutControls(section, edit, current?.manifest?.name ?: "当前主题", ::update)
                     HomeFineTune(section, edit, ::update)
                     if (section != LayoutSection.PLAN &&
@@ -218,7 +218,7 @@ private fun LayoutControls(group: LayoutSection, s: HomeLayoutSpec, title: Strin
         LayoutSection.PLAN -> {
             // 33 条：取消糊涂「默认首页」，统一方案列表；每方案带结构缩略图，
             // 点选上方实时预览立刻变，当前方案标「使用中」。
-            Text("首页方案 · $title", style = MaterialTheme.typography.titleMedium,
+            Text("首页方案 · $title", style = MaterialTheme.typography.titleSmall,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             StudioNote("当前：${HomeThemeOptions.heroes.labelFor(s.heroStyle)} · " +
                 "${HomeThemeOptions.cards.labelFor(s.cardStyle)} · ${s.effectiveColumns} 列" +
@@ -231,10 +231,10 @@ private fun LayoutControls(group: LayoutSection, s: HomeLayoutSpec, title: Strin
                         thumb = { LayoutThumb(p.layout) }) { change(p.layout, "top", true) }
                 }
             }
-            StudioNote("点方案上方预览立刻变效果；滑动预览可查看首页其他位置，松手即保存，「看原样」对照进入时布局，撤销/恢复默认在预览下方。")
+            StudioNote("点方案即预览，松手保存；撤销在预览下方。")
             // 首页形态（路C）：主题包 homeForm 同一字段，这里切换即
             // 改当前布局形态；沉浸形态可单独关历史/分类区。
-            Text("首页形态", style = MaterialTheme.typography.titleMedium,
+            Text("首页形态", style = MaterialTheme.typography.titleSmall,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             LayoutSwitch(dev.yingzhou.app.ui.home.HomeThemeOptions.forms, s.homeForm) {
                 edit(s.copy(homeForm = it))
@@ -252,7 +252,7 @@ private fun LayoutControls(group: LayoutSection, s: HomeLayoutSpec, title: Strin
                 ), if (s.homeShowCategories) "on" else "off") {
                     edit(s.copy(homeShowCategories = it == "on"))
                 }
-                StudioNote("沉浸大图：全屏大图+标题徽章简介指示点，下接历史观看、全部分类与三列卡片；进分类页回经典骨架筛选。")
+                StudioNote("沉浸大图下接历史、分类与三列卡片。")
             } else if (s.isCarouselHome) {
                 StudioNote("轮播三列：两侧露边轮播显示前后片目，卡片恒三列（宽屏增列）。")
             }
@@ -293,16 +293,18 @@ private fun LayoutOption(title: String, icon: ImageVector, chosen: Boolean, deta
     val ink = if (chosen) colors.onPrimaryContainer else colors.onSurface
     Row(Modifier.fillMaxWidth().clip(shape).background(if (chosen) colors.surfaceContainerHigh.copy(alpha = .55f) else Color.Transparent)
         .selectable(selected = chosen, role = Role.RadioButton, onClick = pick).heightIn(min = 48.dp)
-        .padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        .padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         if (thumb != null) thumb() else Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
             Icon(icon, null, Modifier.size(20.dp), tint = if (chosen) colors.primary else colors.onSurfaceVariant)
         }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, color = ink,
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyMedium, color = ink,
                 fontWeight = if (chosen) FontWeight.SemiBold else FontWeight.Medium)
             if (detail != null) Text(detail, style = MaterialTheme.typography.bodySmall,
-                color = if (chosen) ink else colors.onSurfaceVariant)
+                color = if (chosen) ink else colors.onSurfaceVariant,
+                maxLines = SettingsVisualRules.DESCRIPTION_MAX_LINES,
+                overflow = TextOverflow.Ellipsis)
         }
         if (chosen) Icon(dev.yingzhou.app.ui.appGlyph("check"), null, Modifier.size(20.dp), tint = colors.primary)
     }
@@ -322,7 +324,7 @@ private fun LayoutSwitch(options: List<HomeThemeOption>, selected: String, pick:
 @Composable
 private fun LayoutThumb(spec: HomeLayoutSpec) {
     val colors = MaterialTheme.colorScheme
-    Column(Modifier.width(64.dp).height(76.dp).clip(RoundedCornerShape(8.dp))
+    Column(Modifier.width(56.dp).height(64.dp).clip(RoundedCornerShape(8.dp))
         .background(colors.surfaceContainerHigh.copy(alpha = .7f))
         .border(1.dp, colors.outlineVariant.copy(alpha = .6f), RoundedCornerShape(8.dp))
         .padding(5.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {

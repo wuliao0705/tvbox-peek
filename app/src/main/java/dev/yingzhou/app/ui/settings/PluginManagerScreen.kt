@@ -1,6 +1,9 @@
 package dev.yingzhou.app.ui.settings
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState as rememberDetailScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -8,6 +11,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -20,7 +24,6 @@ import dev.yingzhou.app.plugin.InstalledPlugin
 import dev.yingzhou.app.plugin.PluginPackage
 import dev.yingzhou.app.plugin.PluginRuntime
 import dev.yingzhou.app.plugin.PluginStore
-import dev.yingzhou.app.plugin.PluginSlots
 import dev.yingzhou.app.plugin.PluginExamples
 import dev.yingzhou.app.plugin.PluginSignature
 import dev.yingzhou.app.plugin.PluginImportRules
@@ -212,53 +215,17 @@ fun PluginManagerScreen(onBack: () -> Unit, onExitHome: () -> Unit = onBack) {
             subtitle = "已装 ${summary.total} · 已启用 ${summary.enabled} · 区块插件 ${summary.zonePlugins} · 接口包 ${summary.interfacePlugins}",
             onBack = onBack, eyebrow = PluginCenterRules.EYEBROW)
     }, bottomBar = {
-        // 优化36/38 自有底栏：与阅读/直播/音乐同一 GlassBottomBar dock
-        // 同规格，4 页签 + 宿主统一「返回主页」末位共 5 键。
-        dev.yingzhou.app.ui.GlassBottomBar(
-            selectedIndex = centerTab.ordinal,
-            onSelect = { index ->
-                if (PluginCenterRules.isExitIndex(index)) onExitHome()
-                else PluginCenterRules.tabForIndex(index)?.let { centerTab = it }
-            },
-            modifier = Modifier.navigationBarsPadding(),
-            style = dev.yingzhou.app.ui.LocalThemeNavigation.current,
-            zoneTabs = PluginCenterRules.bottomTabs)
+        // 2026-12-25 收紧：插件仓库自有页签改紧凑小 dock（图标+小字，
+        // 高约 54dp），不再用大底栏占屏；末位返回主页仍是退出动作。
+        PluginRepoTabBar(centerTab, onTab = { centerTab = it },
+            onExitHome = onExitHome)
     }) { padding ->
         SettingsInnerPageFrame(Modifier.padding(padding)) {
         LazyColumn(Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = dev.yingzhou.app.ui.YzSpace.page, end = dev.yingzhou.app.ui.YzSpace.page, top = 14.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (message.isNotBlank()) item(key = "center-message") {
                 // 路F：结果消息与快捷导入同一行式，不再一行 primary 小字混在正文里。
                 SettingsMessageRow(message) { message = "" }
-            }
-            if (centerTab == PluginCenterTab.INSTALLED) {
-            item {
-                // 优化25 总览舱（11/18 同语言）：规模与插槽一眼看清。
-                val slotMap = PluginSlots.resolve(plugins)
-                SettingsSection("插件总览",
-                    description = "共 ${plugins.size} 个 · 已启用 $enabledCount · 已禁用 ${plugins.size - enabledCount} · 已注册插槽 ${PluginSlots.totalCount(plugins)} 个",
-                    trailing = "${plugins.size}") {
-                    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        if (slotMap.isEmpty()) Text("暂无插槽入口：启用声明了插槽的插件后，入口会出现在这里与对应位置。",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        slotMap.entries.sortedBy { it.key }.forEach { (slot, entries) ->
-                            Text("${YzPluginManifestRules.slotLabel(slot)}：" +
-                                entries.joinToString("、") { "${it.title}（${it.pluginName}）" },
-                                style = MaterialTheme.typography.bodySmall)
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            dev.yingzhou.app.ui.YzTonalButton("导入插件", onClick = {
-                                centerTab = PluginCenterTab.IMPORT
-                            }, modifier = Modifier.weight(1f))
-                            dev.yingzhou.app.ui.YzTonalButton("可安装区块", onClick = {
-                                centerTab = PluginCenterTab.AVAILABLE
-                            }, modifier = Modifier.weight(1f))
-                        }
-                    }
-                }
-            }
             }
             if (centerTab == PluginCenterTab.AVAILABLE) {
             item {
@@ -266,36 +233,30 @@ fun PluginManagerScreen(onBack: () -> Unit, onExitHome: () -> Unit = onBack) {
                 // 已装停用可在此启用装回底栏，未装去导入页装文件/链接。
                 val statuses = dev.yingzhou.app.plugin.PluginRepositoryRules
                     .statuses(plugins)
-                SettingsSection("可安装区块",
-                    description = "阅读/音乐/直播/导入源/插件中心装对应插件并启用后才出现在底栏；签名无效直接拒绝安装",
-                    trailing = "${statuses.count { it.bottomBarVisible }}/${statuses.size}") {
-                    Column(Modifier.padding(vertical = 4.dp)) {
-                        statuses.forEach { status ->
-                            val zone = status.zone
-                            val subtitle = zone.description + "\n" +
-                                status.statusLabel +
-                                (status.installedVersion?.let { " · v$it" } ?: "")
-                            val installedId = status.installedPluginId
-                            if (installedId != null) {
-                                SettingsSwitchRow(zone.title, subtitle,
-                                    status.bottomBarVisible,
-                                    onCheckedChange = { enabled ->
-                                        store.setEnabled(installedId, enabled)
-                                        refresh()
-                                        syncPayloads(
-                                            if (enabled) setOf(installedId)
-                                            else emptySet())
-                                        message = if (enabled)
-                                            "已启用「${zone.title}」区块，底栏已出现"
-                                        else "已停用「${zone.title}」区块，底栏入口消失、数据保留"
-                                    }, icon = zone.icon)
-                            } else {
-                                SettingsNavigationRow(zone.title, subtitle,
-                                    onClick = {
-                                        centerTab = PluginCenterTab.IMPORT
-                                        message = "到导入页从文件或 https 链接安装「${zone.title}」插件，签名无效会被拒绝"
-                                    }, icon = zone.icon,
-                                    trailingValue = "去导入")
+                PluginRepoGroup("功能区块",
+                    "${statuses.count { it.bottomBarVisible }}/${statuses.size} 已上底栏") {
+                    statuses.forEachIndexed { index, status ->
+                        if (index > 0) PluginRepoDivider()
+                        val zone = status.zone
+                        val subtitle = SettingsVisualRules.compactOneLine(
+                            zone.description + " · " + status.statusLabel +
+                                (status.installedVersion?.let { " · v$it" } ?: ""), 40)
+                        val installedId = status.installedPluginId
+                        if (installedId != null) {
+                            PluginCompactSwitchRow(zone.icon, zone.title, subtitle,
+                                status.bottomBarVisible) { enabled ->
+                                store.setEnabled(installedId, enabled)
+                                refresh()
+                                syncPayloads(if (enabled) setOf(installedId) else emptySet())
+                                message = if (enabled)
+                                    "已启用「${zone.title}」，底栏已出现"
+                                else "已停用「${zone.title}」，入口消失、数据保留"
+                            }
+                        } else {
+                            PluginCompactRow(zone.icon, zone.title, subtitle,
+                                trailing = "去导入") {
+                                centerTab = PluginCenterTab.IMPORT
+                                message = "从文件或链接安装「${zone.title}」插件，签名无效会被拒绝"
                             }
                         }
                     }
@@ -330,107 +291,62 @@ fun PluginManagerScreen(onBack: () -> Unit, onExitHome: () -> Unit = onBack) {
                             it.enabled &&
                                 InterfacePluginRules.isInterfacePlugin(it.manifest) }),
                 )
-                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Text("统一注册表 · " + UnifiedRegistry.summaryLine(registry),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     UnifiedRegistry.grouped(registry)
                         .filterKeys { it != RegistryCategory.ZONE }
                         .forEach { (category, entries) ->
-                            SettingsSection(category.label,
-                                description = when (category) {
-                                    RegistryCategory.KERNEL ->
-                                        "内核插件启停与首选：停用后不被选择/自动回退选中，.so 仍随包"
-                                    RegistryCategory.THEME ->
-                                        "主题包点按切换为当前主题，旧主题保留可切回"
-                                    RegistryCategory.IMPORT_SOURCE ->
-                                        "导入源登记：增删切换在各自管理页，接口包在本中心装卸"
-                                    else -> "启停作用于归属插件，停用即从对应位置消失"
-                                },
-                                trailing = "${entries.count { it.enabled }}/${entries.size}") {
-                                Column(Modifier.padding(vertical = 4.dp)) {
-                                    if (entries.isEmpty()) Text("暂无登记项",
-                                        Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    entries.forEach { entry ->
-                                        val subtitle = entry.form.label +
-                                            (if (entry.version.isBlank()) ""
-                                            else " · v${entry.version}") +
-                                            "\n" + entry.detail
-                                        when {
-                                            category == RegistryCategory.KERNEL &&
-                                                entry.canToggle ->
-                                                SettingsSwitchRow(entry.title, subtitle,
-                                                    entry.enabled,
-                                                    onCheckedChange = { enabled ->
-                                                        kernelDisabled = kernelStore
-                                                            .setKernelEnabled(
-                                                                entry.ownerId, enabled)
-                                                        kernelPreferred =
-                                                            kernelStore.read().preferredKernel
-                                                        message = if (enabled)
-                                                            "已启用「${entry.title}」内核插件"
-                                                        else "已停用「${entry.title}」内核插件，选择与回退不再选中它"
-                                                    }, icon = "play")
-                                            category == RegistryCategory.KERNEL ->
-                                                SettingsChoiceRow(entry.title, subtitle,
-                                                    selected = entry.selected,
-                                                    onClick = {
-                                                        val error = KernelPlugins
-                                                            .selectionError(entry.ownerId,
-                                                                kernelDisabled,
-                                                                kernelCaps.filter {
-                                                                    it.available }
-                                                                    .map { it.id }.toSet())
-                                                        if (error != null) message = error
-                                                        else {
-                                                            kernelStore.write(kernelStore
-                                                                .read().copy(
-                                                                    preferredKernel =
-                                                                        entry.ownerId))
-                                                            kernelPreferred = entry.ownerId
-                                                            message = "首选内核已设为「${entry.title}」，对下一次播放生效"
-                                                        }
-                                                    })
-                                            category == RegistryCategory.THEME ->
-                                                SettingsChoiceRow(entry.title, subtitle,
-                                                    selected = entry.selected,
-                                                    onClick = {
-                                                        if (!entry.selected) scope.launch {
-                                                            runCatching {
-                                                                themeLibrary.apply(entry.ownerId)
-                                                            }.onSuccess {
-                                                                message = "已切换主题「${entry.title}」"
-                                                            }.onFailure {
-                                                                message = dev.yingzhou.app
-                                                                    .diagnostics.HumanError
-                                                                    .sanitize(it.message,
-                                                                        "主题切换失败")
-                                                            }
-                                                        }
-                                                    })
+                            if (entries.isEmpty()) {
+                                PluginRepoGroup(category.label, "暂无") {
+                                    PluginCompactRow("plug", "暂无登记项",
+                                        "装对应插件后会出现在这里", trailing = "")
+                                }
+                            } else PluginRepoGroup(category.label,
+                                "${entries.count { it.enabled }}/${entries.size}") {
+                                entries.forEachIndexed { index, entry ->
+                                    if (index > 0) PluginRepoDivider()
+                                    val subtitle = SettingsVisualRules
+                                        .registryCompactSubtitle(
+                                            entry.form.label, entry.version, entry.detail)
+                                    val icon = when (category) {
+                                        RegistryCategory.KERNEL -> "play"
+                                        RegistryCategory.THEME -> "palette"
+                                        RegistryCategory.IMPORT_SOURCE -> "source"
+                                        RegistryCategory.SEARCH_SOURCE -> "search"
+                                        else -> "plug"
+                                    }
+                                    when {
+                                        category == RegistryCategory.KERNEL &&
                                             entry.canToggle ->
-                                                SettingsSwitchRow(entry.title, subtitle,
-                                                    entry.enabled,
-                                                    onCheckedChange = { enabled ->
-                                                        store.setEnabled(
-                                                            entry.ownerId, enabled)
-                                                        refresh(); syncPayloads(if (enabled) setOf(entry.ownerId) else emptySet())
-                                                        message = if (enabled)
-                                                            "已启用「${entry.title}」"
-                                                        else "已停用「${entry.title}」，对应入口消失、数据保留"
-                                                    }, icon = "plug")
-                                            else ->
-                                                SettingsNavigationRow(entry.title,
-                                                    subtitle, onClick = {},
-                                                    icon = "source")
-                                        }
-                                        // 内核行附首选选择：可停用内核启用时可设首选。
-                                        if (category == RegistryCategory.KERNEL &&
-                                            entry.canToggle && entry.enabled &&
-                                            !entry.selected) {
-                                            TextButton(onClick = {
+                                            PluginCompactSwitchRow(icon, entry.title,
+                                                subtitle + if (entry.selected) " · 首选" else "",
+                                                entry.enabled,
+                                                trailingAction = if (entry.enabled &&
+                                                    !entry.selected) "设首选" else null,
+                                                onTrailingAction = {
+                                                    val error = KernelPlugins.selectionError(
+                                                        entry.ownerId, kernelDisabled,
+                                                        kernelCaps.filter { it.available }
+                                                            .map { it.id }.toSet())
+                                                    if (error != null) message = error
+                                                    else {
+                                                        kernelStore.write(kernelStore.read()
+                                                            .copy(preferredKernel = entry.ownerId))
+                                                        kernelPreferred = entry.ownerId
+                                                        message = "首选内核已设为「${entry.title}」"
+                                                    }
+                                                }) { enabled ->
+                                                kernelDisabled = kernelStore
+                                                    .setKernelEnabled(entry.ownerId, enabled)
+                                                kernelPreferred =
+                                                    kernelStore.read().preferredKernel
+                                                message = if (enabled)
+                                                    "已启用「${entry.title}」内核"
+                                                else "已停用「${entry.title}」内核，不再被选中"
+                                            }
+                                        category == RegistryCategory.KERNEL ->
+                                            PluginCompactRow(icon, entry.title,
+                                                subtitle + if (entry.selected) " · 首选" else "",
+                                                trailing = if (entry.selected) "使用中" else "设首选") {
                                                 val error = KernelPlugins.selectionError(
                                                     entry.ownerId, kernelDisabled,
                                                     kernelCaps.filter { it.available }
@@ -438,15 +354,37 @@ fun PluginManagerScreen(onBack: () -> Unit, onExitHome: () -> Unit = onBack) {
                                                 if (error != null) message = error
                                                 else {
                                                     kernelStore.write(kernelStore.read()
-                                                        .copy(preferredKernel =
-                                                            entry.ownerId))
+                                                        .copy(preferredKernel = entry.ownerId))
                                                     kernelPreferred = entry.ownerId
-                                                    message = "首选内核已设为「${entry.title}」，对下一次播放生效"
+                                                    message = "首选内核已设为「${entry.title}」"
                                                 }
-                                            }, Modifier.padding(start = 16.dp)) {
-                                                Text("设为首选内核")
                                             }
-                                        }
+                                        category == RegistryCategory.THEME ->
+                                            PluginCompactRow(icon, entry.title, subtitle,
+                                                trailing = if (entry.selected) "使用中" else "切换") {
+                                                if (!entry.selected) scope.launch {
+                                                    runCatching { themeLibrary.apply(entry.ownerId) }
+                                                        .onSuccess { message = "已切换主题「${entry.title}」" }
+                                                        .onFailure {
+                                                            message = dev.yingzhou.app.diagnostics
+                                                                .HumanError.sanitize(it.message, "主题切换失败")
+                                                        }
+                                                }
+                                            }
+                                        entry.canToggle ->
+                                            PluginCompactSwitchRow(icon, entry.title, subtitle,
+                                                entry.enabled) { enabled ->
+                                                store.setEnabled(entry.ownerId, enabled)
+                                                refresh()
+                                                syncPayloads(if (enabled) setOf(entry.ownerId) else emptySet())
+                                                message = if (enabled) "已启用「${entry.title}」"
+                                                    else "已停用「${entry.title}」，入口消失、数据保留"
+                                            }
+                                        else ->
+                                            PluginCompactRow(icon, entry.title, subtitle,
+                                                trailing = "去导入") {
+                                                centerTab = PluginCenterTab.IMPORT
+                                            }
                                     }
                                 }
                             }
@@ -456,92 +394,104 @@ fun PluginManagerScreen(onBack: () -> Unit, onExitHome: () -> Unit = onBack) {
             }
             if (centerTab == PluginCenterTab.IMPORT) {
             item {
-                SettingsSection("导入插件", description = "文件、粘贴或 https 链接导入（.yzp/JSON，链接可带 #sha256=校验值；也认 py 源/书源/海阔规则/主题/TVBox 接口，转换差异确认页明示）。签名无效拒装。功能插件可带来新区块，接口/书源/主题启用后同步到对应位置，脚本在沙箱运行。") {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            dev.yingzhou.app.ui.YzTonalButton("从文件导入插件", onClick = {
-                                filePicker.launch(arrayOf("*/*"))
-                            }, modifier = Modifier.weight(1f))
-                            dev.yingzhou.app.ui.YzTonalButton("安装示例阅读插件", onClick = {
-                                stageInstall(
-                                    PluginExamples.readingDemoJson().toByteArray(Charsets.UTF_8),
-                                    InstallSource.EXAMPLE,
-                                    PluginImportRules.SOURCE_EXAMPLE)
-                            }, modifier = Modifier.weight(1f))
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    PluginRepoGroup("导入插件", "签名无效拒装") {
+                        PluginCompactRow("download", "从文件导入",
+                            ".yzp / JSON / py 源，选文件后确认安装", trailing = "选择") {
+                            filePicker.launch(arrayOf("*/*"))
                         }
-                        // 玩功能扩展示例：单插槽、最小权限，走同一确认安装链路。
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            dev.yingzhou.app.ui.YzTonalButton("示例·观影挑战", onClick = {
-                                stageInstall(
-                                    PluginExamples.watchChallengeDemoJson().toByteArray(Charsets.UTF_8),
-                                    InstallSource.EXAMPLE,
-                                    PluginImportRules.SOURCE_EXAMPLE)
-                            }, modifier = Modifier.weight(1f))
-                            dev.yingzhou.app.ui.YzTonalButton("示例·今晚看什么", onClick = {
-                                stageInstall(
-                                    PluginExamples.randomPickDemoJson().toByteArray(Charsets.UTF_8),
-                                    InstallSource.EXAMPLE,
-                                    PluginImportRules.SOURCE_EXAMPLE)
-                            }, modifier = Modifier.weight(1f))
-                        }
-                        OutlinedTextField(pasteText, { pasteText = it }, label = { Text("粘贴插件/书源/接口 JSON 或 py 源") },
-                            minLines = 3, maxLines = 6, modifier = Modifier.fillMaxWidth())
-                        dev.yingzhou.app.ui.YzPrimaryButton("安装粘贴的插件", onClick = {
-                            stageInstall(pasteText.toByteArray(Charsets.UTF_8),
-                                InstallSource.PASTE, PluginImportRules.SOURCE_PASTE)
-                            pasteText = ""
-                        }, enabled = pasteText.isNotBlank() && !busy, modifier = Modifier.fillMaxWidth())
-                        OutlinedTextField(urlText, { urlText = it }, label = { Text("插件链接（https，可带 #sha256=校验值）") },
-                            singleLine = true, modifier = Modifier.fillMaxWidth())
-                        dev.yingzhou.app.ui.YzTonalButton(
-                            if (busy) "下载中…" else "从 URL 安装", onClick = {
-                            busy = true
-                            scope.launch {
-                                runCatching {
-                                    withContext(Dispatchers.IO) {
-                                        // 链接先校验（https/域名/校验值格式），下载后
-                                        // 交协调器验 #sha256= 并转换确认。
-                                        val link = PluginImportRules.parseLink(urlText)
-                                        val bytes = PluginRuntime.httpGetBytes(
-                                            link.url, maxBytes = PluginPackage.MAX_PACKAGE)
-                                        Triple(bytes, link.sourceLabel,
-                                            link.expectedSha256)
+                    }
+                    PluginRepoGroup("链接导入", "") {
+                        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(urlText, { urlText = it },
+                                label = { Text("https 插件链接") },
+                                placeholder = { Text("可带 #sha256=校验值") },
+                                singleLine = true, modifier = Modifier.fillMaxWidth())
+                            dev.yingzhou.app.ui.YzTonalButton(
+                                if (busy) "下载中…" else "从链接安装", onClick = {
+                                busy = true
+                                scope.launch {
+                                    runCatching {
+                                        withContext(Dispatchers.IO) {
+                                            val link = PluginImportRules.parseLink(urlText)
+                                            val bytes = PluginRuntime.httpGetBytes(
+                                                link.url, maxBytes = PluginPackage.MAX_PACKAGE)
+                                            Triple(bytes, link.sourceLabel, link.expectedSha256)
+                                        }
+                                    }.onSuccess { (bytes, source, sha) ->
+                                        stageInstall(bytes, InstallSource.LINK, source,
+                                            expectedSha256 = sha)
+                                    }.onFailure {
+                                        message = dev.yingzhou.app.diagnostics.HumanError
+                                            .sanitize(it.message, "下载失败")
                                     }
-                                }.onSuccess { (bytes, source, sha) ->
-                                    stageInstall(bytes, InstallSource.LINK,
-                                        source, expectedSha256 = sha)
+                                    busy = false
                                 }
-                                    .onFailure { message = dev.yingzhou.app.diagnostics.HumanError.sanitize(it.message, "下载失败") }
-                                busy = false
-                            }
-                        }, enabled = urlText.isNotBlank() && !busy, modifier = Modifier.fillMaxWidth())
-                        pendingForce?.let { prepared ->
-                            dev.yingzhou.app.ui.YzDangerButton(
-                                "强制重装 ${prepared.main.manifest.name} ${prepared.main.manifest.version}",
-                                onClick = { installPrepared(prepared, force = true); pendingForce = null },
+                            }, enabled = urlText.isNotBlank() && !busy,
                                 modifier = Modifier.fillMaxWidth())
                         }
-                        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    }
+                    PluginRepoGroup("粘贴导入", "") {
+                        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(pasteText, { pasteText = it },
+                                label = { Text("粘贴 JSON 或 py 源") },
+                                minLines = 2, maxLines = 5, modifier = Modifier.fillMaxWidth())
+                            dev.yingzhou.app.ui.YzPrimaryButton("安装粘贴内容", onClick = {
+                                stageInstall(pasteText.toByteArray(Charsets.UTF_8),
+                                    InstallSource.PASTE, PluginImportRules.SOURCE_PASTE)
+                                pasteText = ""
+                            }, enabled = pasteText.isNotBlank() && !busy,
+                                modifier = Modifier.fillMaxWidth())
+                        }
+                    }
+                    pendingForce?.let { prepared ->
+                        dev.yingzhou.app.ui.YzDangerButton(
+                            "强制重装 ${prepared.main.manifest.name} ${prepared.main.manifest.version}",
+                            onClick = { installPrepared(prepared, force = true); pendingForce = null },
+                            modifier = Modifier.fillMaxWidth())
+                    }
+                    if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    // 示例插件收次要位置：小文字键一行，不与三入口同级。
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text("示例：", style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        TextButton(onClick = {
+                            stageInstall(PluginExamples.readingDemoJson()
+                                .toByteArray(Charsets.UTF_8),
+                                InstallSource.EXAMPLE, PluginImportRules.SOURCE_EXAMPLE)
+                        }) { Text("阅读示例") }
+                        TextButton(onClick = {
+                            stageInstall(PluginExamples.watchChallengeDemoJson()
+                                .toByteArray(Charsets.UTF_8),
+                                InstallSource.EXAMPLE, PluginImportRules.SOURCE_EXAMPLE)
+                        }) { Text("观影挑战") }
+                        TextButton(onClick = {
+                            stageInstall(PluginExamples.randomPickDemoJson()
+                                .toByteArray(Charsets.UTF_8),
+                                InstallSource.EXAMPLE, PluginImportRules.SOURCE_EXAMPLE)
+                        }) { Text("今晚看什么") }
                     }
                 }
             }
             }
             if (centerTab == PluginCenterTab.INSTALLED) {
             item {
-                SettingsSection("已安装插件",
-                    description = if (plugins.isEmpty()) null
-                        else "共 ${plugins.size} 个 · 已启用 $enabledCount · 已禁用 ${plugins.size - enabledCount}",
-                    trailing = if (plugins.isEmpty()) "" else "${visible.size}/${plugins.size}") {
+                PluginRepoGroup("已安装",
+                    if (plugins.isEmpty()) "暂无" else "已启用 $enabledCount/${plugins.size}") {
                     if (plugins.isEmpty()) {
-                        InlineEmptyState(
-                            "暂无插件", "到「导入」页签从文件、链接或粘贴 JSON 安装，安装后可启用、更新与试运行。",
-                            icon = dev.yingzhou.app.ui.appGlyph("code"),
-                            modifier = Modifier.padding(16.dp))
+                        PluginCompactRow("plug", "暂无插件",
+                            "到「导入」从文件、链接或粘贴安装", trailing = "去导入") {
+                            centerTab = PluginCenterTab.IMPORT
+                        }
                     } else {
-                        Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             OutlinedTextField(query, { query = it.take(80) },
-                                label = { Text("搜索插件名称、作者或 ID") }, singleLine = true,
+                                label = { Text("搜索插件") }, singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
                                 trailingIcon = {
                                     if (query.isNotEmpty()) TextButton(onClick = { query = "" }) { Text("清空") }
@@ -609,16 +559,14 @@ fun PluginManagerScreen(onBack: () -> Unit, onExitHome: () -> Unit = onBack) {
                 // 验签+同签名者自动装，其余走确认），不另造一套更新逻辑。
                 val candidates = PluginCenterRules.updateCandidates(plugins)
                 item(key = "updates-head") {
-                    SettingsSection("插件更新",
-                        description = "可检查更新 ${candidates.size} 个 · 未声明更新地址 ${plugins.size - candidates.size} 个。" +
-                            "只有官方验签且签名者一致才自动更新，其余发现新版先确认再装；覆盖前自动备份上一版，可回退。",
-                        trailing = "${candidates.size}") {}
+                    PluginRepoGroup("插件更新",
+                        "可检查 ${candidates.size} 个") {}
                 }
                 if (candidates.isEmpty()) item(key = "updates-empty") {
                     InlineEmptyState(
                         "暂无可更新的插件",
-                        if (plugins.isEmpty()) "还没有已装插件，先到「导入」页签安装。"
-                        else "已装插件都未声明更新地址，无法检查更新；新版可到「导入」页签重新导入覆盖。",
+                        if (plugins.isEmpty()) "还没有已装插件，先到「导入」安装。"
+                        else "已装插件未声明更新地址，新版可重新导入覆盖。",
                         icon = dev.yingzhou.app.ui.appGlyph("refresh"),
                         modifier = Modifier.padding(16.dp))
                 }
@@ -710,8 +658,29 @@ private fun PluginRow(
     var testing by remember { mutableStateOf(false) }
     var checking by remember { mutableStateOf(false) }
     var confirmingRemove by remember { mutableStateOf(false) }
-    SettingsSection("") {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+    var showDetail by remember { mutableStateOf(false) }
+    // 紧凑行：彩色图标+名称+一行副题+开关，点「详情」才看长说明。
+    PluginRepoGroup("", "") {
+        PluginCompactSwitchRow(
+            icon = m.zone?.icon ?: "plug",
+            title = m.name,
+            subtitle = SettingsVisualRules.pluginCompactSubtitle(
+                typeLabel(m.type?.name), m.version, plugin.enabled) +
+                if (m.author.isNotBlank()) " · ${m.author}" else "",
+            checked = plugin.enabled,
+            trailingAction = "详情",
+            onTrailingAction = { showDetail = true },
+        ) { next ->
+            store.setEnabled(m.id, next); onChanged()
+            onSyncPayloads(if (next) setOf(m.id) else emptySet())
+        }
+    }
+    if (showDetail) AlertDialog(
+        onDismissRequest = { showDetail = false },
+        title = { Text("${m.name} ${m.version}",
+            style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) },
+        text = {
+        Column(Modifier.verticalScroll(rememberDetailScroll()),
             verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -749,13 +718,11 @@ private fun PluginRow(
                 if (m.homeGroup.isNotBlank()) " · 首页分组 ${m.homeGroup}" else "",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-            // 路F：插件简介上限两行省略，长说明在安装确认里看全，不撑高列表。
+            // 详情里简介看全，列表行只一行副题。
             val pluginDesc = SettingsVisualRules.pluginRowDescription(m.description)
             if (pluginDesc.isNotBlank()) Text(pluginDesc,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = SettingsVisualRules.PLUGIN_DESCRIPTION_LINES,
-                overflow = TextOverflow.Ellipsis)
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
             // 路5 信任档展示：验签结果与自动更新待遇明示，不冒充官方。
             val trust = remember(m.id, plugin.scriptSha256) {
                 PluginSignature.verify(m, plugin.scriptSha256)
@@ -847,7 +814,7 @@ private fun PluginRow(
                         } else onMessage("没有可回退的备份")
                     })
                 // 危险操作降为三级文字键 + 二次确认，不再与检查更新同级误触。
-                TextButton(onClick = { confirmingRemove = true }) {
+                TextButton(onClick = { showDetail = false; confirmingRemove = true }) {
                     Text("卸载", color = MaterialTheme.colorScheme.error)
                 }
             }
@@ -881,7 +848,11 @@ private fun PluginRow(
             }, enabled = plugin.enabled && !testing, modifier = Modifier.fillMaxWidth())
             if (checking || testing) LinearProgressIndicator(Modifier.fillMaxWidth())
         }
-    }
+        },
+        confirmButton = {
+            TextButton(onClick = { showDetail = false }) { Text("关闭") }
+        },
+        dismissButton = {})
     if (confirmingRemove) dev.yingzhou.app.ui.YzConfirmDialog(
         title = "卸载插件？",
         body = "将卸载「${m.name} ${m.version}」${if (plugin.enabled) "，它当前已启用，卸载后相关入口会消失" else ""}。插件的本地数据一并移除，重新安装需再次提供插件包。",
@@ -890,6 +861,159 @@ private fun PluginRow(
             confirmingRemove = false; onUninstall(plugin)
         },
         onDismiss = { confirmingRemove = false })
+}
+
+/**
+ * 插件仓库紧凑件（2026-12-25 哥哥真机判「插件中心十分难看」重做）：
+ * 小节标题一行 + 紧凑列表行（彩色图标块 34dp + 名称 + 一行副题 +
+ * 右侧开关/状态/箭头），长说明进详情弹窗，不再大字大卡平铺长文。
+ */
+@Composable
+private fun PluginRepoGroup(
+    title: String,
+    trailing: String,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Column(Modifier.fillMaxWidth()
+        .clip(dev.yingzhou.app.ui.YzShape.prowControl)
+        .background(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = .55f))
+        .padding(vertical = 2.dp)) {
+        if (title.isNotBlank()) Row(
+            Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 2.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text(title, Modifier.weight(1f),
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
+            if (trailing.isNotBlank()) Text(trailing,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        }
+        content()
+    }
+}
+
+@Composable
+private fun PluginRepoDivider() {
+    Box(Modifier.padding(start = 58.dp, end = 12.dp).fillMaxWidth().height(1.dp)
+        .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = .35f)))
+}
+
+@Composable
+private fun PluginCompactRow(
+    icon: String,
+    title: String,
+    subtitle: String,
+    trailing: String,
+    onClick: () -> Unit,
+) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick)
+        .heightIn(min = 52.dp)
+        .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        dev.yingzhou.app.ui.YzGlassIconTile(glyph = icon, seed = title, size = 34.dp)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium, maxLines = 1,
+                overflow = TextOverflow.Ellipsis)
+            if (subtitle.isNotBlank()) Text(subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (trailing.isNotBlank()) Text(trailing,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.primary, maxLines = 1)
+        dev.yingzhou.app.ui.SvgIcon("chevron", null, Modifier.size(16.dp),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun PluginCompactSwitchRow(
+    icon: String,
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    trailingAction: String? = null,
+    onTrailingAction: (() -> Unit)? = null,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp)
+        .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        dev.yingzhou.app.ui.YzGlassIconTile(glyph = icon, seed = title,
+            size = 34.dp, active = checked)
+        Column(Modifier.weight(1f)
+            .then(if (onTrailingAction != null)
+                Modifier.clickable(onClick = onTrailingAction) else Modifier),
+            verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyMedium,
+                fontWeight = if (checked) FontWeight.Bold else FontWeight.Medium,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (subtitle.isNotBlank()) Text(subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (trailingAction != null && onTrailingAction != null)
+            TextButton(onClick = onTrailingAction,
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)) {
+                Text(trailingAction, style = MaterialTheme.typography.labelMedium)
+            }
+        dev.yingzhou.app.ui.YzSwitch(checked = checked,
+            onCheckedChange = onCheckedChange)
+    }
+}
+
+/** 仓库页签紧凑 dock：四页签 + 返回主页，图标 18dp + 小字。 */
+@Composable
+private fun PluginRepoTabBar(
+    selected: PluginCenterTab,
+    onTab: (PluginCenterTab) -> Unit,
+    onExitHome: () -> Unit,
+) {
+    val c = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().navigationBarsPadding()
+        .padding(horizontal = 10.dp, vertical = 6.dp)
+        .clip(dev.yingzhou.app.ui.YzShape.prowControl)
+        .background(c.surfaceContainerHigh.copy(alpha = .72f))
+        .padding(horizontal = 4.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        PluginCenterTab.entries.forEach { tab ->
+            val active = tab == selected
+            Column(Modifier.weight(1f)
+                .clip(dev.yingzhou.app.ui.YzShape.prowControl)
+                .background(if (active) c.primary.copy(alpha = .14f)
+                    else Color.Transparent)
+                .clickable { onTab(tab) }
+                .padding(vertical = 5.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                dev.yingzhou.app.ui.SvgIcon(tab.icon, tab.title,
+                    Modifier.size(18.dp),
+                    tint = if (active) c.primary else c.onSurfaceVariant)
+                Text(tab.title, style = MaterialTheme.typography.labelSmall,
+                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                    color = if (active) c.primary else c.onSurfaceVariant,
+                    maxLines = 1)
+            }
+        }
+        Column(Modifier.weight(1f)
+            .clip(dev.yingzhou.app.ui.YzShape.prowControl)
+            .clickable(onClick = onExitHome)
+            .padding(vertical = 5.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            dev.yingzhou.app.ui.SvgIcon("arrow", "返回主页",
+                Modifier.size(18.dp), tint = c.onSurfaceVariant)
+            Text("返回主页", style = MaterialTheme.typography.labelSmall,
+                color = c.onSurfaceVariant, maxLines = 1)
+        }
+    }
 }
 
 private fun typeLabel(type: String?): String = when (type) {

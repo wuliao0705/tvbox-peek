@@ -94,6 +94,40 @@ class PluginRepositoryRulesTest {
         assertTrue(PluginRepositoryRules.visibleZoneKeys(listOf(tool)).isEmpty())
     }
 
+    @Test fun officialZonesDispatchStraightToNativeTab() {
+        // 0.16.42 底栏直达：四官方插件 zone+owner 双认，返回
+        // RootTab.key，AppNavigation 据此 openZone 进原生页，
+        // 不再先落插件页。导入源接 drama（DramaWorkspace）。
+        assertEquals("reading", PluginRepositoryRules
+            .nativeZoneKey("yz-reading", "com.yingzhou.reader"))
+        assertEquals("music", PluginRepositoryRules
+            .nativeZoneKey("yz-music", "com.yingzhou.music"))
+        assertEquals("live", PluginRepositoryRules
+            .nativeZoneKey("yz-live", "com.yingzhou.live"))
+        assertEquals("drama", PluginRepositoryRules
+            .nativeZoneKey("yz-short-drama", "com.yingzhou.shortdrama"))
+        // 导入源别名 yz-drama 同样直达 drama。
+        assertEquals("drama", PluginRepositoryRules
+            .nativeZoneKey("yz-drama", "com.yingzhou.shortdrama"))
+    }
+
+    @Test fun thirdPartyAndCenterNeverDispatchNative() {
+        // 第三方冒用官方 zone id：owner 对不上，仍进自己插件页。
+        assertNull(PluginRepositoryRules
+            .nativeZoneKey("yz-live", "com.example.live"))
+        assertNull(PluginRepositoryRules
+            .nativeZoneKey("yz-reading", "com.example.reader"))
+        // 官方 id 却声明别的 zone：不直达（zone 与 owner 须同区块）。
+        assertNull(PluginRepositoryRules
+            .nativeZoneKey("yz-music", "com.yingzhou.live"))
+        assertNull(PluginRepositoryRules
+            .nativeZoneKey("yz-tool", "com.yingzhou.live"))
+        // 插件中心走仓库页特例，不混进原生直达。
+        assertNull(PluginRepositoryRules.nativeZoneKey(
+            "yz-plugin-center", "com.yingzhou.plugincenter"))
+        assertNull(PluginRepositoryRules.nativeZoneKey("", ""))
+    }
+
     @Test fun sectionStatusReportsRealCounts() {
         assertEquals("已安装 · 可安装 · 导入文件/链接",
             PluginRepositoryRules.sectionStatus(null, 0))

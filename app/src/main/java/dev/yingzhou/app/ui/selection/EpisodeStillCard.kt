@@ -6,6 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,7 +24,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -33,7 +34,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
+import dev.yingzhou.app.ui.medialist.CardArtworkImage
 import dev.yingzhou.app.ui.rememberYzTapHaptic
 
 // 作者：无聊
@@ -92,17 +93,17 @@ internal object EpisodeCardRules {
         return ((hash % 4) + 4) % 4
     }
 
-    /** 集卡宽（dp）：竖屏 132 同屏露约 2.5 张示意可滑，宽屏放大。 */
+    /** 集卡宽（dp）：竖屏 112 紧凑小卡同屏露约 3 张示意可滑（哥哥真机判 132 大黑卡），宽屏放大。 */
     fun cardWidthDp(screenWidthDp: Int): Int = when {
-        screenWidthDp >= 960 -> 192
-        screenWidthDp >= 600 -> 168
-        else -> 132
+        screenWidthDp >= 960 -> 160
+        screenWidthDp >= 600 -> 140
+        else -> 112
     }
 
-    /** 弹层卡片网格列数：按可用宽算（卡最小约 132dp + 12dp 间距），2–4 列。 */
+    /** 弹层卡片网格列数：按可用宽算（卡最小约 112dp + 10dp 间距），2–4 列。 */
     fun gridColumns(availableWidthDp: Float): Int {
         if (availableWidthDp <= 0f) return 2
-        return ((availableWidthDp + 12f) / 144f).toInt().coerceIn(2, 4)
+        return ((availableWidthDp + 10f) / 122f).toInt().coerceIn(2, 4)
     }
 
     /** 续播进度条比例：只认真实 0<比例<1，非法/看完返回 null 不画。 */
@@ -118,9 +119,9 @@ internal object EpisodeCardRules {
         }
 }
 
-private val episodeCardShape = RoundedCornerShape(12.dp)
-private val episodeArtShape = RoundedCornerShape(8.dp)
-private val episodeChipShape = RoundedCornerShape(6.dp)
+private val episodeCardShape = dev.yingzhou.app.ui.YzShape.prowCard
+private val episodeArtShape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.xs)
+private val episodeChipShape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.badge)
 
 /** 氛围渐变（暗、低饱和）：family 见 [EpisodeCardRules.ambientFamily]。
  * internal：全部选集列表行图区共用同一氛围底，不另调一份色。 */
@@ -169,9 +170,10 @@ internal fun EpisodeStillCard(
     Column(
         modifier
             .clip(episodeCardShape)
+            // 底衬近不透明：集名不压背景人脸（哥哥真机截图文字看不清）。
             .background(
-                if (highlighted) primary.copy(alpha = .12f)
-                else colors.surfaceContainerHigh.copy(alpha = .45f))
+                if (highlighted) primary.copy(alpha = .22f)
+                else colors.surfaceContainerHigh.copy(alpha = .78f))
             .border(
                 if (highlighted) 1.5.dp else 1.dp,
                 if (highlighted) primary
@@ -187,8 +189,8 @@ internal fun EpisodeStillCard(
                 role = Role.Button,
                 onClickLabel = "播放$displayName",
             ) { tapHaptic(); onClick() }
-            .padding(8.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+            .padding(6.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
         Box(
             Modifier.fillMaxWidth().aspectRatio(16f / 9f)
@@ -201,83 +203,66 @@ internal fun EpisodeStillCard(
             // 露出它而不是灰块/破图（不闪白）。
             Text(
                 code,
-                fontFamily = FontFamily.Monospace, fontSize = 26.sp,
+                fontFamily = FontFamily.Monospace, fontSize = SelectionPresentation.EPISODE_CODE_SP.sp,
                 fontWeight = FontWeight.Bold,
                 color = Color.White.copy(alpha = if (enabled) .82f else .4f),
             )
             if (art.url.isNotBlank()) {
-                AsyncImage(
+                // 全图完整显示：剧照/海报不裁主体，空边模糊氛围底。
+                CardArtworkImage(
                     model = art.url,
-                    // 海报氛围级不称剧照：读屏与文案都不冒充单集图。
                     contentDescription = when (art.level) {
                         EpisodeCardRules.ArtLevel.STILL,
                         EpisodeCardRules.ArtLevel.FRAME -> "${displayName}剧照"
                         else -> null
                     },
-                    contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
                 )
-                if (art.level == EpisodeCardRules.ArtLevel.POSTER) {
-                    // 海报只是氛围底：压暗 + 大集号压在上面，
-                    // 一眼是「集号卡」不是「这集的画面」。
-                    Box(Modifier.fillMaxSize()
-                        .background(Color.Black.copy(alpha = .52f)))
-                    Text(
-                        code,
-                        fontFamily = FontFamily.Monospace, fontSize = 26.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White.copy(alpha = if (enabled) .92f else .45f),
-                    )
-                }
             }
-            if (art.level == EpisodeCardRules.ArtLevel.STILL ||
-                art.level == EpisodeCardRules.ArtLevel.FRAME
-            ) Text(
+        }
+        // 集号/状态/时长/进度全在图外下方一行，不压剧照、不遮集名。
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Text(
                 code,
                 fontFamily = FontFamily.Monospace, fontSize = 11.sp,
-                fontWeight = FontWeight.Bold, color = Color.White,
-                modifier = Modifier.align(Alignment.TopStart).padding(6.dp)
-                    .clip(episodeChipShape)
-                    .background(Color.Black.copy(alpha = .58f))
-                    .padding(horizontal = 7.dp, vertical = 2.dp),
+                fontWeight = FontWeight.Bold, color = colors.onSurfaceVariant,
+                maxLines = 1,
             )
             if (!tag.isNullOrBlank()) Text(
-                tag,
-                fontSize = 11.sp, fontWeight = FontWeight.Bold,
-                color = if (enabled) colors.onPrimary else Color.White,
-                modifier = Modifier.align(Alignment.TopEnd).padding(6.dp)
-                    .clip(episodeChipShape)
-                    .background(
-                        if (enabled) primary
-                        else colors.onSurfaceVariant)
-                    .padding(horizontal = 7.dp, vertical = 2.dp),
+                tag, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                color = if (enabled) primary else colors.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
             )
+            Spacer(Modifier.weight(1f))
             if (runtimeLabel.isNotBlank()) Text(
-                runtimeLabel,
-                fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
-                color = Color.White,
-                modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp)
-                    .clip(episodeChipShape)
-                    .background(Color.Black.copy(alpha = .58f))
-                    .padding(horizontal = 7.dp, vertical = 2.dp),
+                runtimeLabel, fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.onSurfaceVariant, maxLines = 1,
             )
-            if (progress != null) Box(
-                Modifier.align(Alignment.BottomStart).fillMaxWidth()
-                    .height(3.dp).background(Color.Black.copy(alpha = .45f)),
-            ) {
-                Box(
-                    Modifier.fillMaxWidth(progress).height(3.dp)
-                        .background(primary))
-            }
+        }
+        if (progress != null) Box(
+            Modifier.fillMaxWidth().height(3.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(colors.onSurface.copy(alpha = .18f)),
+        ) {
+            Box(
+                Modifier.fillMaxWidth(progress).height(3.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(primary))
         }
         Text(
             displayName,
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodySmall,
             fontWeight = if (highlighted) FontWeight.Bold else FontWeight.Medium,
             color = if (enabled) colors.onSurface
                 else colors.onSurfaceVariant.copy(alpha = .6f),
             maxLines = 2, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.heightIn(min = 40.dp),
+            modifier = Modifier.heightIn(min = 32.dp),
         )
         if (metaLine.isNotBlank()) Text(
             metaLine,

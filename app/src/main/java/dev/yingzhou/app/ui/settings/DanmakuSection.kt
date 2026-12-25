@@ -47,12 +47,13 @@ private fun BlockCard(
         Surface(onClick = onToggle, color = Color.Transparent,
             contentColor = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.fillMaxWidth()) {
-            Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            Row(Modifier.heightIn(min = SettingsInnerPageRules.ROW_MIN_DP.dp)
+                .padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = SettingsVisualRules.ROW_PAD_V_DP.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(title, style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold, maxLines = 1,
+                    Text(title, style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Bold, maxLines = 1,
                         overflow = TextOverflow.Ellipsis)
                     Text(summary, style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
@@ -80,8 +81,9 @@ private fun BlockCard(
             exit = if (reducedMotion) fadeOut(YzMotion.inPlace(YzMotion.short2))
                 else shrinkVertically(YzMotion.exit()) +
                     fadeOut(YzMotion.inPlace())) {
-            Column(Modifier.padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
+            Column(Modifier.padding(start = dev.yingzhou.app.ui.YzSpace.page,
+                    end = dev.yingzhou.app.ui.YzSpace.page, bottom = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(SettingsVisualRules.INNER_GAP_DP.dp), content = content)
         }
     }
 }
@@ -112,7 +114,7 @@ internal fun DanmakuSettingsSection(expanded: Boolean, onToggle: () -> Unit, onM
     val summary = SettingsInnerPageRules.danmakuSummary(
         prefs.enabled, savedBase.isNotBlank())
     BlockCard("弹幕", summary, expanded, onToggle) {
-        SettingsSwitchRow("启用弹幕", "播放时自动加载匹配弹幕；操作控件不影响弹幕滚动",
+        SettingsSwitchRow("启用弹幕", "播放时自动加载；控件操作不影响滚动",
             checked = prefs.enabled,
             onCheckedChange = { update(prefs.copy(enabled = it)) }, icon = "layers")
         var probeBusy by remember { mutableStateOf(false) }
@@ -175,7 +177,7 @@ internal fun DanmakuSettingsSection(expanded: Boolean, onToggle: () -> Unit, onM
         var historyTick by remember { mutableIntStateOf(0) }
         val history = remember(historyTick) { configStore.list() }
         if (history.isNotEmpty()) {
-            Text("历史链接", style = MaterialTheme.typography.titleSmall,
+            Text("历史链接", style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.Bold)
             history.forEach { item ->
                 Row(Modifier.fillMaxWidth(),
@@ -241,7 +243,7 @@ internal fun DanmakuSettingsSection(expanded: Boolean, onToggle: () -> Unit, onM
         }
 
         // 类型过滤：滚动/顶部/底部/彩色，即时生效不重新加载。
-        Text("类型过滤", style = MaterialTheme.typography.titleSmall,
+        Text("类型过滤", style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.Bold)
         val blockedModes = prefs.filter.blockedModes
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -303,11 +305,11 @@ private fun DanmakuSliderRow(
 ) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(label, style = MaterialTheme.typography.labelLarge,
-            modifier = Modifier.width(52.dp), maxLines = 1)
+        Text(label, style = MaterialTheme.typography.labelMedium,
+            modifier = Modifier.width(48.dp), maxLines = 1)
         YzSlider(value, onChange, valueRange = range, modifier = Modifier.weight(1f))
         Text(valueText, style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End,
-            modifier = Modifier.width(44.dp), maxLines = 1)
+            modifier = Modifier.width(40.dp), maxLines = 1)
     }
 }

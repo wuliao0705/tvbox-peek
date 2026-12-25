@@ -161,10 +161,12 @@ fun UpdateGateHost(content: @Composable () -> Unit) {
                 },
                 extraContent = {
                     Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
-                        Text("新版本 ${d.latest.versionName}（当前 ${UpdateGate.currentVersionName(context)}）")
+                        Text("新版本 ${d.latest.versionName}（当前 ${UpdateGate.currentVersionName(context)}）",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
                         if (d.latest.notes.isNotBlank()) {
                             Spacer(Modifier.height(8.dp))
-                            SelectionContainer { Text(d.latest.notes) }
+                            SelectionContainer { Text(d.latest.notes, style = MaterialTheme.typography.bodySmall) }
                         }
                         if (d.latest.sha256.isNotBlank()) {
                             Spacer(Modifier.height(8.dp))
@@ -242,7 +244,7 @@ fun UpdateGateHost(content: @Composable () -> Unit) {
                 Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
                     // 原因可长按复制：强制更新弹窗关不掉、到不了设置页，
                     // 下载失败必须原地给可复制链接/原因（R10）。
-                    SelectionContainer { Text(d.message) }
+                    SelectionContainer { Text(d.message, style = MaterialTheme.typography.bodySmall) }
                     if (openFailed && d.downloadUrl.isNotBlank()) {
                         Spacer(Modifier.height(8.dp))
                         DownloadFailureHelp(d.downloadUrl, openFailureReason)
@@ -267,7 +269,7 @@ private fun KilledScreen(message: String, downloadUrl: String = "", checking: Bo
         Box(Modifier.fillMaxSize()
             .background(Brush.verticalGradient(listOf(
                 scheme.primary.copy(alpha = 0.22f), scheme.background, scheme.background)))
-            .verticalScroll(rememberScrollState()).padding(24.dp),
+            .verticalScroll(rememberScrollState()).padding(16.dp),
             contentAlignment = Alignment.Center) {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -276,15 +278,16 @@ private fun KilledScreen(message: String, downloadUrl: String = "", checking: Bo
                     .background(Brush.verticalGradient(listOf(
                         scheme.surfaceVariant.copy(alpha = 0.92f), scheme.surface)))
                     .border(1.dp, scheme.primary.copy(alpha = 0.35f), dev.yingzhou.app.ui.YzShape.prow)
-                    .padding(horizontal = 28.dp, vertical = 36.dp),
+                    .padding(horizontal = 20.dp, vertical = 24.dp),
             ) {
                 dev.yingzhou.app.ui.YzWakeMark(height = 22.dp)
                 Spacer(Modifier.height(12.dp))
-                Text("映舟暂时停用", style = MaterialTheme.typography.headlineMedium,
+                Text("映舟暂时停用", style = MaterialTheme.typography.titleLarge,
                     modifier = Modifier.semantics { heading(); liveRegion = LiveRegionMode.Assertive })
-                Spacer(Modifier.height(16.dp))
-                SelectionContainer { Text(message, textAlign = TextAlign.Center) }
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(10.dp))
+                SelectionContainer { Text(message, textAlign = TextAlign.Center,
+                    style = MaterialTheme.typography.bodyMedium) }
+                Spacer(Modifier.height(8.dp))
                 Text(
                     "你的书源、收藏与记录都还在本机，恢复后照常使用。",
                     style = MaterialTheme.typography.bodySmall,
@@ -300,7 +303,7 @@ private fun KilledScreen(message: String, downloadUrl: String = "", checking: Bo
                         textAlign = TextAlign.Center,
                         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                 }
-                Spacer(Modifier.height(24.dp))
+                Spacer(Modifier.height(16.dp))
                 if (downloadUrl.isNotBlank()) {
                     val ctx = LocalContext.current
                     var downloadFailed by remember(downloadUrl) { mutableStateOf(false) }

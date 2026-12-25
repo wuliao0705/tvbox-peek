@@ -15,17 +15,13 @@ internal object SettingsDashboardRules {
         "tmdb", "backup", "update",
     )
 
-    /** 插件仓库功能区入口 key（SettingsCatalog 同源，功能区独占）。 */
-    const val REPOSITORY_KEY =
-        dev.yingzhou.app.plugin.PluginRepositoryRules.ENTRY_KEY
-
     fun mainEntries(): List<SettingsEntry> =
         MAIN_KEYS.mapNotNull { key -> SettingsCatalog.ENTRIES.firstOrNull { it.key == key } }
 
     /** 非搜索态分组目录：只摊主卡与插件仓库功能区之外的其余入口。 */
     fun groupEntries(categoryKey: String): List<SettingsEntry> =
         SettingsCatalog.entriesIn(categoryKey)
-            .filter { it.key !in MAIN_KEYS && it.key != REPOSITORY_KEY }
+            .filter { it.key !in MAIN_KEYS }
 
     /** 页头副题：版本 + 当前接口真值（预览「映舟 0.16.39 · 本地自定义接口」）。 */
     fun headerSubtitle(versionName: String, currentLabel: String?, configCount: Int): String = when {
@@ -52,8 +48,8 @@ internal object SettingsDashboardRules {
 
     /** 外观行副题：右值已报日夜，副题只补隐藏区块真值，不重复。 */
     fun appearanceRowSubtitle(hiddenZones: Int): String =
-        "主题、日夜、底栏区块" +
-            if (hiddenZones == 0) "" else " · 已隐藏 $hiddenZones 个"
+        "主题库 · 日夜 · 首页布局" +
+            ""
 
     fun danmakuStatus(enabled: Boolean, hasService: Boolean): String = when {
         !enabled -> "已关闭"
@@ -67,11 +63,6 @@ internal object SettingsDashboardRules {
         hasToken -> "已开启 · Token 已保存"
         else -> "已开启 · 未填 Token"
     }
-
-    /** 插件仓库功能区状态：读不到已装清单（null）时回落功能说明。 */
-    fun pluginStatus(installed: Int?, enabled: Int): String =
-        dev.yingzhou.app.plugin.PluginRepositoryRules
-            .sectionStatus(installed, enabled)
 
     /** 备份行状态：历史/收藏真条数；读不到（null）时回落功能说明。 */
     fun backupStatus(historyCount: Int?, favoriteCount: Int?): String =

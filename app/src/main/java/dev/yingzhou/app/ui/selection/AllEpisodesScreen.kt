@@ -59,6 +59,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import dev.yingzhou.app.ui.medialist.CardArtworkImage
 import dev.yingzhou.app.data.PlayGroup
 import dev.yingzhou.app.ui.YzSpace
 import dev.yingzhou.app.ui.appGlyph
@@ -180,7 +181,7 @@ fun AllEpisodesScreen(
             }
             Column(Modifier.weight(1f)) {
                 Text(
-                    "全部选集", fontSize = 19.sp, lineHeight = 24.sp,
+                    "全部选集", fontSize = SelectionPresentation.PAGE_TITLE_SP.sp, lineHeight = 22.sp,
                     fontWeight = FontWeight.Bold, maxLines = 1)
                 val subtitle = AllEpisodesRules.headerSubtitle(
                     title = title, total = total, remarks = remarks,
@@ -716,7 +717,7 @@ private fun AllEpisodeRow(
                 runtimeLabel = info?.runtimeLabel.orEmpty(),
                 progressFraction = progressFraction,
                 enabled = enabled,
-                modifier = Modifier.width(128.dp),
+                modifier = Modifier.width(112.dp),
             )
             Column(
                 Modifier.weight(1f),
@@ -777,7 +778,7 @@ private fun AllEpisodeRow(
                         fontWeight = FontWeight.Medium,
                         color = colors.primary,
                         modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
+                            .clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.badge))
                             .clickable(
                                 role = Role.Button,
                                 onClickLabel = if (synopsisExpanded) {
@@ -815,67 +816,56 @@ private fun EpisodeArtThumb(
         posterUrl = posterUrl, posterShared = posterShared)
     val code = EpisodeCardRules.episodeCode(episodeNumber)
     val progress = EpisodeCardRules.progressOrNull(progressFraction)
-    Box(
-        modifier.aspectRatio(16f / 9f)
-            .clip(RoundedCornerShape(10.dp))
-            .background(ambientBrush(
-                EpisodeCardRules.ambientFamily(titleForAmbient))),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            code,
-            fontFamily = FontFamily.Monospace, fontSize = 22.sp,
-            fontWeight = FontWeight.Bold,
-            color = Color.White.copy(alpha = if (enabled) .82f else .4f))
-        if (art.url.isNotBlank()) {
-            AsyncImage(
-                model = art.url,
-                // 海报氛围级不称剧照（同剧照卡口径）。
-                contentDescription = when (art.level) {
-                    EpisodeCardRules.ArtLevel.STILL,
-                    EpisodeCardRules.ArtLevel.FRAME ->
-                        "第 $episodeNumber 集剧照"
-                    else -> null
-                },
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-            if (art.level == EpisodeCardRules.ArtLevel.POSTER) {
-                Box(
-                    Modifier.fillMaxSize()
-                        .background(Color.Black.copy(alpha = .52f)))
-                Text(
-                    code,
-                    fontFamily = FontFamily.Monospace, fontSize = 22.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White.copy(
-                        alpha = if (enabled) .92f else .45f))
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Box(
+            Modifier.fillMaxWidth().aspectRatio(16f / 9f)
+                .clip(dev.yingzhou.app.ui.YzShape.prowControl)
+                .background(ambientBrush(
+                    EpisodeCardRules.ambientFamily(titleForAmbient))),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                code,
+                fontFamily = FontFamily.Monospace, fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color.White.copy(alpha = if (enabled) .82f else .4f))
+            if (art.url.isNotBlank()) {
+                // 全图完整显示，不裁剧照/海报主体与片名。
+                CardArtworkImage(
+                    model = art.url,
+                    contentDescription = when (art.level) {
+                        EpisodeCardRules.ArtLevel.STILL,
+                        EpisodeCardRules.ArtLevel.FRAME ->
+                            "第 $episodeNumber 集剧照"
+                        else -> null
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                )
             }
         }
-        if (art.level == EpisodeCardRules.ArtLevel.STILL ||
-            art.level == EpisodeCardRules.ArtLevel.FRAME
-        ) Text(
-            code,
-            fontFamily = FontFamily.Monospace, fontSize = 11.sp,
-            fontWeight = FontWeight.Bold, color = Color.White,
-            modifier = Modifier.align(Alignment.TopStart).padding(5.dp)
-                .clip(RoundedCornerShape(6.dp))
-                .background(Color.Black.copy(alpha = .58f))
-                .padding(horizontal = 6.dp, vertical = 2.dp))
-        if (runtimeLabel.isNotBlank()) Text(
-            runtimeLabel,
-            fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
-            color = Color.White,
-            modifier = Modifier.align(Alignment.BottomEnd).padding(5.dp)
-                .clip(RoundedCornerShape(6.dp))
-                .background(Color.Black.copy(alpha = .58f))
-                .padding(horizontal = 6.dp, vertical = 2.dp))
+        // 集号/时长/进度在图外下方，不压图、不遮右侧集名简介。
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(code, fontFamily = FontFamily.Monospace, fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = colors.onSurfaceVariant, maxLines = 1)
+            Spacer(Modifier.weight(1f))
+            if (runtimeLabel.isNotBlank()) Text(
+                runtimeLabel, fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.onSurfaceVariant, maxLines = 1)
+        }
         if (progress != null) Box(
-            Modifier.align(Alignment.BottomStart).fillMaxWidth()
-                .height(3.dp).background(Color.Black.copy(alpha = .45f)),
+            Modifier.fillMaxWidth().height(3.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(colors.onSurface.copy(alpha = .18f)),
         ) {
             Box(
                 Modifier.fillMaxWidth(progress).height(3.dp)
+                    .clip(RoundedCornerShape(2.dp))
                     .background(colors.primary))
         }
     }
