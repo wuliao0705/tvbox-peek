@@ -29,8 +29,11 @@ class SettingsCatalogTest {
         assertTrue(SettingsCatalog.search("插件").isEmpty())
         assertEquals(listOf("appearance"),
             SettingsCatalog.search("区块").map { it.key })
-        // 壁纸显示全 App 已禁用、无设置入口，搜索不应命中外观页冒充有此功能。
-        assertTrue(SettingsCatalog.search("壁纸").isEmpty())
+        // 壁纸已真接线进主题个性化独立页：搜「壁纸/背景图」命中且只命中外观。
+        assertEquals(listOf("appearance"),
+            SettingsCatalog.search("壁纸").map { it.key })
+        assertEquals(listOf("appearance"),
+            SettingsCatalog.search("背景图").map { it.key })
         assertTrue(SettingsCatalog.search("").isEmpty())
         assertTrue(SettingsCatalog.search("不存在的功能xyz").isEmpty())
         assertEquals(12, SettingsCatalog.ENTRIES.size)

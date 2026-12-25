@@ -322,7 +322,7 @@ fun RefinedNavHost() {
         val activeTheme = if (route == null && tab == RootTab.HOME) activeLibraryTheme else null
         val allowPersonal = route != UiRoute.HomeTheme
         HomePresentation(activeTheme, allowPersonal = allowPersonal) {
-        // Solid background on every page: wallpaper display is disabled.
+        // 根表面：壁纸启用时全屏铺图，否则主题氛围背景（见 PageAppearanceSurface）。
         PageAppearanceSurface(Modifier.fillMaxSize()) {
         val clearance = if (route == null && tab.hasRootBar) bottomBarClearance() else 0.dp
         CompositionLocalProvider(LocalBottomBarClearance provides clearance) {

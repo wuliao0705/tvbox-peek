@@ -20,7 +20,7 @@ object SettingsCatalog {
     val CATEGORIES = listOf(
         SettingsCategory("content", "内容与来源", "接口管理", "interfaces"),
         SettingsCategory("playback", "播放与详情", "播放器与详情页播放设置", "equalizer"),
-        SettingsCategory("appearance", "外观", "主题库、首页布局、日夜与字号", "palette"),
+        SettingsCategory("appearance", "外观", "主题库、首页布局、壁纸、日夜与字号", "palette"),
         SettingsCategory("tools", "工具", "TMDB 与弹幕", "plug"),
         SettingsCategory("data", "数据与存储", "缓存清理与数据备份恢复", "download"),
         SettingsCategory("about", "关于与诊断", "版本更新与日志排查", "info"),
@@ -31,7 +31,7 @@ object SettingsCatalog {
         SettingsEntry("player", "playback", "播放源", "内核 · 渲染 · 缓冲 · 字幕声音", "equalizer", "播放器 解码 缓冲 去广告 换源 后台 倍速"),
         SettingsEntry("tmdb", "tools", "TMDB 增强", "评分 · 海报 · 剧照 · 预告 · 演员", "film", "tmdb 详情 海报 评分 token 代理"),
         SettingsEntry("danmaku", "tools", "弹幕", "链接 · 显示 · 纯色 / 双色渐变", "layers", "弹幕 api 地址 密度 速度 本机"),
-        SettingsEntry("appearance", "appearance", "主题个性化", "主题库 · 首页布局 · 日夜", "palette", "外观 日夜 深色 浅色 主题 主题库 首页长什么样 布局 底栏 字号 日夜间 区块 隐藏 显示 启用 底部导航 区块显示与启用 TG 网盘 强调色 液态玻璃 评分盲开 防剧透 盲开 直播 阅读 音乐"),
+        SettingsEntry("appearance", "appearance", "主题个性化", "主题库 · 首页布局 · 壁纸 · 日夜", "palette", "壁纸 背景图 外观 日夜 深色 浅色 主题 主题库 首页长什么样 布局 底栏 字号 日夜间 区块 隐藏 显示 启用 底部导航 区块显示与启用 TG 网盘 强调色 液态玻璃 评分盲开 防剧透 盲开 直播 阅读 音乐"),
         SettingsEntry("badge", "appearance", "徽章", "平台 · 分级 · 画质 · 徽章包", "label", "徽章 分级 平台 画质 角标 badge"),
         SettingsEntry("categorydisplay", "appearance", "分类显示", "几卡一行 · 动态效果 · 分类小显示 · 沉浸背景", "grid", "分类 显示 几卡一行 列数 动态效果 动效 动画 小显示 沉浸 背景 筛选 二级"),
         SettingsEntry("cache", "data", "缓存", "查看与清理图片、播放等缓存", "storage", "缓存 清理 存储 空间"),

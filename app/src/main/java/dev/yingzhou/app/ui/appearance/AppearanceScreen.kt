@@ -39,15 +39,15 @@ private fun percent(value: Float) = "${(value * 100).roundToInt()}%"
 /**
  * 外观设置分组（优化14）：「显示与阅读」子页已拆掉，日夜/强调色/玻璃/
  * 字号/盲开全部上顶层外观页按心智分组一拨即变，不再钻子页猜位置。
- * Wallpaper display is disabled app-wide; stored config retained, no UI.
+ * 壁纸在独立页 WallpaperSection 真接线（选图/开关/效果滑杆）。
  */
-private class AppearanceSaver(
+internal class AppearanceSaver(
     val state: AppearanceState,
     val save: ((AppearanceState) -> AppearanceState) -> Unit,
 )
 
 @Composable
-private fun rememberAppearanceSaver(snack: SnackbarHostState): AppearanceSaver {
+internal fun rememberAppearanceSaver(snack: SnackbarHostState): AppearanceSaver {
     val context = LocalContext.current
     val store = remember(context) { AppearanceStore.get(context) }
     val state by store.state.collectAsState()
@@ -223,7 +223,7 @@ StudioNote("评分与简介先蒙住，点按揭示，可重新遮住。")
  * 分段/滑杆被挤窄）。四组同形，滚动中靠编号知道自己在哪一组。
  */
 @Composable
-private fun DisplayRow(index: Int, title: String, summary: String,
+internal fun DisplayRow(index: Int, title: String, summary: String,
     icon: androidx.compose.ui.graphics.vector.ImageVector, content: @Composable ColumnScope.() -> Unit) {
     val colors = MaterialTheme.colorScheme
     val dark = dev.yingzhou.app.ui.LocalThemeDark.current

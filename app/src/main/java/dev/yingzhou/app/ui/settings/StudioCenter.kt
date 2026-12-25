@@ -33,12 +33,14 @@ import dev.yingzhou.app.convenience.Zones
 import dev.yingzhou.app.ui.NavTabs
 import dev.yingzhou.app.ui.appearance.AppearanceDisplaySection
 import dev.yingzhou.app.ui.appearance.AppearanceThemeSection
+import dev.yingzhou.app.ui.appearance.AppearanceWallpaperSection
+import dev.yingzhou.app.ui.appearance.wallpaperStatusLabel
 import dev.yingzhou.app.ui.appearance.AppearanceState
 import dev.yingzhou.app.ui.appearance.AppearanceStore
 import dev.yingzhou.app.ui.home.HomeViewModel
 import kotlin.math.roundToInt
 
-private val studioPages = listOf("主题库", "首页长什么样", "日夜与强调色", "字号 · 玻璃 · 防剧透")
+private val studioPages = listOf("主题库", "首页长什么样", "日夜与强调色", "壁纸", "字号 · 玻璃 · 防剧透")
 
 /** 外观中心（优化14）：顶层按心智分组直达，仅主题库/首页布局两个子页。 */
 @Composable
@@ -62,7 +64,11 @@ fun AppearanceCenter(onBack: () -> Unit, homeVm: HomeViewModel,
             0 -> ThemeLibraryScreen(nav, homeVm)
             1 -> HomeThemeScreen(nav, homeVm)
             2 -> StudioSubPage(nav) { AppearanceThemeSection(it) }
-            else -> StudioSubPage(nav) { AppearanceDisplaySection(it) }
+            3 -> StudioSubPage(nav) { AppearanceWallpaperSection(it) }
+            4 -> StudioSubPage(nav) { AppearanceDisplaySection(it) }
+            // 页号已 coerce 进 studioPages 范围，走到这里说明页表与分支脱节：
+            // 明说不存在，绝不兜底进错页冒充。
+            else -> StudioSubPage(nav) { StudioNote("页面不存在，请返回重试。") }
         }
     }
 }
@@ -103,8 +109,11 @@ private fun StudioHub(nav: StudioNav, onTelegram: () -> Unit = {}, onCloudPan: (
                 SettingsValueRow("日夜与强调色", "日夜模式 · 强调色",
                     themeModeLabel(state.themeMode), icon = "contrast") { nav.select(2) }
                 SettingsDivider()
+                SettingsValueRow("壁纸", "从相册选图 · 不透明 / 模糊 / 深色遮罩",
+                    wallpaperStatusLabel(state), icon = "image") { nav.select(3) }
+                SettingsDivider()
                 SettingsValueRow("字号 · 玻璃 · 防剧透", "全 App 字号 · 液态玻璃 · 评分盲开",
-                    "${(state.fontScale * 100).roundToInt()}%", icon = "font-size") { nav.select(3) }
+                    "${(state.fontScale * 100).roundToInt()}%", icon = "font-size") { nav.select(4) }
             }
             SettingsSection("更多入口") {
                 SettingsNavigationRow("TG 频道", "打开 TG 频道入口",
@@ -192,7 +201,7 @@ internal fun StudioFrame(
                     SettingsSubPageHeader(
                         title = if (hub) "主题个性化"
                             else studioPages.getOrElse(nav.page) { "外观个性化" },
-                        subtitle = if (hub) "主题、日夜与字号，一处调好" else "",
+                        subtitle = if (hub) "主题、壁纸、日夜与字号，一处调好" else "",
                         eyebrow = if (hub) "设置" else "外观个性化",
                         onBack = if (busy && !busyEscape) null else nav.back,
                     ) {
