@@ -29,6 +29,8 @@ import dev.yingzhou.app.diagnostics.AppLog
 import dev.yingzhou.app.player.PlaybackItem
 import dev.yingzhou.app.reader.*
 import dev.yingzhou.app.reader.bookshelf.ReadingShelfStore
+import dev.yingzhou.app.data.PyShelfRules
+import dev.yingzhou.app.data.PyShelfStore
 import dev.yingzhou.app.ui.player.RecommendationSnapshot
 import dev.yingzhou.app.ui.player.SourceSearchResult
 import kotlinx.coroutines.CancellationException
@@ -40,8 +42,8 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlin.math.roundToInt
 
-private enum class ReaderPanel { MENU, DIRECTORY, SEARCH, TYPE, THEME, TOUCH, JUMP, INTERACTION,
-    BOOKMARKS, REPLACE, TEXT_SEARCH, COMFORT, CACHE }
+private enum class ReaderPanel { MENU, DIRECTORY, SEARCH, TYPE, THEME, TOUCH, JUMP,
+    BOOKMARKS, TEXT_SEARCH, COMFORT, CACHE }
 
 private data class ChapterEntry(val source: String, val book: String, val group: Int, val index: Int,
     val token: String, val atEnd: Boolean) {
@@ -84,10 +86,9 @@ fun SourceReaderScreen(rawItem: PlaybackItem, onSelect: (Int, Int) -> Unit, onBa
     var textPaged by remember(item.sourceId, item.vodId) { mutableStateOf(settings.mode.paged) }
     var zones by remember { mutableStateOf(ui.zones) }
     var speed by remember { mutableIntStateOf(ui.speed) }
-    // 包C 阅读工具：书签（按书）/ 替换净化（全局）/ 亮度·自动翻页（全局）。
+    // 阅读工具：书签（按书）/ 亮度·自动翻页（全局）。替换净化已删。
     val toolsStore = remember(context) { ReaderToolsStore(context) }
     var bookmarks by remember(item.sourceId, item.vodId) { mutableStateOf(toolsStore.bookmarks(item)) }
-    var replaceRules by remember { mutableStateOf(toolsStore.replaceRules) }
     var comfort by remember { mutableStateOf(toolsStore.comfort) }
     var cacheStats by remember(context) { mutableStateOf(chapterCache.stats()) }
     var pendingSeek by remember(item.sourceId, item.vodId) { mutableStateOf<Float?>(null) }
@@ -168,13 +169,10 @@ fun SourceReaderScreen(rawItem: PlaybackItem, onSelect: (Int, Int) -> Unit, onBa
     var progress by remember(item.identity, retry) { mutableFloatStateOf(0f) }
     var seek by remember(item.identity, retry) { mutableStateOf<Float?>(null) }
     var imageJump by remember(item.identity, retry) { mutableIntStateOf(0) }
+    var textPageJump by remember(item.identity, retry) { mutableIntStateOf(0) }
     val current = document
-    // 替换净化只改显示/朗读文本，不动缓存与书源原文；富文本（段评/图片）不走净化。
-    val display = remember(current, replaceRules) {
-        (current as? ResolvedDocument.Text)?.let {
-            if (replaceRules.any { rule -> rule.enabled }) it.copy(content = ReplaceRules.apply(it.content, replaceRules)) else it
-        } ?: current
-    }
+    // 替换净化已按哥哥要求删除：正文原样显示/朗读。
+    val display = current
     val listenText = (display as? ResolvedDocument.Text)?.content.orEmpty()
     var listenOffset by remember(item.identity, retry, current) {
         mutableIntStateOf(if (listenText.isNotEmpty())
@@ -185,7 +183,7 @@ fun SourceReaderScreen(rawItem: PlaybackItem, onSelect: (Int, Int) -> Unit, onBa
         // 带书名/章节/定位挂会话：退出阅读页后小圆框续播与回专区靠它。
         ReaderSpeechOwner(chapterKey = listenChapterKey, text = listenText,
             bookTitle = item.title,
-            chapterTitle = display.title.ifBlank { item.episodeName },
+            chapterTitle = InkReaderRules.cleanTitle(display.title.ifBlank { item.episodeName }),
             sourceId = effectiveItem.sourceId, vodId = effectiveItem.vodId,
             groupIndex = effectiveItem.groupIndex,
             episodeIndex = effectiveItem.episodeIndex)
@@ -193,7 +191,9 @@ fun SourceReaderScreen(rawItem: PlaybackItem, onSelect: (Int, Int) -> Unit, onBa
     val loading = current == null && error == null
     val images = current is ResolvedDocument.Images || (current == null && ReaderProtocol.kind(item) == ContentKind.IMAGES)
     val count = item.groups.getOrNull(item.groupIndex)?.episodes?.size ?: 0
-    val chapter = current?.title.orEmpty().ifBlank { item.episodeName }
+    // 本地文件路径不露出：漫画 py 章名/源名可能是 /data/user/0/... 路径，显示层一律挡掉。
+    val chapter = InkReaderRules.cleanTitle(current?.title.orEmpty().ifBlank { item.episodeName })
+        .takeUnless { it.contains("/data/") || it.startsWith("/") } ?: ""
     val dismiss: () -> Unit = { panel = null }
     val directory: (Boolean) -> Unit = { search ->
         auto = false
@@ -243,7 +243,7 @@ fun SourceReaderScreen(rawItem: PlaybackItem, onSelect: (Int, Int) -> Unit, onBa
         item.sourceExtend.substringAfter('|', "").ifBlank {
             if (item.sourceKind == "LEGADO") "书源" else item.sourceId.removePrefix("py:").substringBefore(':')
         }
-    }
+    }.takeUnless { it.contains("/data/") || it.startsWith("/") || it.contains("://") } ?: 
     fun chapterItem(index: Int): PlaybackItem? {
         val episode = item.groups.getOrNull(item.groupIndex)?.episodes?.getOrNull(index) ?: return null
         return item.copy(episodeIndex = index, episodeToken = episode.url, episodeName = episode.name)
@@ -324,7 +324,27 @@ fun SourceReaderScreen(rawItem: PlaybackItem, onSelect: (Int, Int) -> Unit, onBa
         if (target != null && document is ResolvedDocument.Text) {
             seek = target
             pendingSeek = null
+        } else if (target != null && document is ResolvedDocument.Images) {
+            // 漫画书签跨话落点：按比例换算页码。
+            imageJump = 1 + (target * (document.pages.size - 1).coerceAtLeast(0)).roundToInt()
+            pendingSeek = null
         }
+    }
+    // 音量键翻页落 py 小说/漫画（同阅读专区口径）：音量-下一页、音量+上一页；
+    // 菜单/面板开着、未加载完、开关关时不拦截，音量键照常调音量。
+    val volumeTurn by rememberUpdatedState<(Int) -> Boolean>({ direction ->
+        when {
+            !comfort.volumeKeyPage || panel != null || document == null -> false
+            direction > 0 && page >= pages -> { next(); true }
+            direction < 0 && page <= 1 -> { previous(); true }
+            display is ResolvedDocument.Images -> { imageJump = page + direction; true }
+            display is ResolvedDocument.Text -> { textPageJump = page + direction; true }
+            else -> false
+        }
+    })
+    DisposableEffect(Unit) {
+        VolumeKeyPageBus.handler = { volumeTurn(it) }
+        onDispose { VolumeKeyPageBus.handler = null }
     }
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { auto = false }
     // 退出试读提示：以退出当刻查书架为准（中途已加入不再提示），没读过不提示。
@@ -333,9 +353,16 @@ fun SourceReaderScreen(rawItem: PlaybackItem, onSelect: (Int, Int) -> Unit, onBa
     var exitPrompt by remember(item.sourceId, item.vodId) { mutableStateOf(false) }
     var exitPrompted by remember(item.sourceId, item.vodId) { mutableStateOf(false) }
     var exitBusy by remember { mutableStateOf(false) }
-    var changingSource by remember(item.identity) { mutableStateOf(false) }
+    // py 小说/漫画（非 LEGADO 书源）书架是 PyShelfStore，与详情顶部
+    // 「加入书架」同一存储；LEGADO 阅读专区才是 ReadingShelfStore。
+    // 此前退出弹窗恒写阅读书架，py 书选了加入却不进 书阁。
+    val isPyBook = item.sourceKind != "LEGADO"
+    val pyShelfStore = remember(context) { PyShelfStore.get(context) }
     val requestExit: () -> Unit = {
-        val presence = TrialReadRules.presence(shelfState.loaded,
+        val presence = if (isPyBook) TrialReadRules.presence(true,
+            runCatching { pyShelfStore.contains(item.sourceId, item.vodId) }
+                .getOrDefault(false))
+        else TrialReadRules.presence(shelfState.loaded,
             shelfState.books.any { it.origin.sourceId == item.sourceId && it.vod.vodId == item.vodId })
         if (TrialReadRules.exitDecision(presence, document != null, exitPrompted) ==
             TrialReadRules.ExitDecision.PROMPT_ADD_TO_SHELF) exitPrompt = true
@@ -424,7 +451,6 @@ fun SourceReaderScreen(rawItem: PlaybackItem, onSelect: (Int, Int) -> Unit, onBa
                                         }
                                     }
                                     TextButton(onClick = { directory(false) }) { Text("打开目录") }
-                                    TextButton(onClick = { changingSource = true }) { Text("换源阅读") }
                                 }
                             }
                             is ResolvedDocument.Text -> key(item.identity) {
@@ -444,7 +470,8 @@ fun SourceReaderScreen(rawItem: PlaybackItem, onSelect: (Int, Int) -> Unit, onBa
                                     auto = auto, speed = speed, zones = zones, onAction = action,
                                     onPreviousChapter = previous, onNextChapter = next,
                                     onProgress = { p, total, fraction -> page = p; pages = total; progress = fraction },
-                                    seekFraction = seek, onSeekHandled = { seek = null }, onStop = { auto = false },
+                                    seekFraction = seek, onSeekHandled = { seek = null },
+                                    pageJump = textPageJump, onPageJumpHandled = { textPageJump = 0 }, onStop = { auto = false },
                                     ui = ui, repo = repo, entryAtEnd = entry?.atEnd == true, incomplete = display.incomplete)
                                 else ReaderTextPages(item = effectiveItem, document = display, settings = settings,
                                     store = store, ui = ui, paged = textPaged, entryAtEnd = entry?.atEnd == true,
@@ -527,18 +554,8 @@ fun SourceReaderScreen(rawItem: PlaybackItem, onSelect: (Int, Int) -> Unit, onBa
                                     (item.groups.getOrNull(group)?.episodes?.size ?: 1) - 1).coerceAtLeast(0)
                                 select(group, target, false)
                             },
-                            download = download, downloading = downloading,
-                            favorite = isFavorite && overrideItem == null,
-                            star = { if (overrideItem == null) onFavorite() },
-                            changeSource = { auto = false; changingSource = true },
-                            touch = { auto = false; panel = ReaderPanel.TOUCH },
-                            account = if (item.sourceKind == "LEGADO") ({ showLogin = true }) else null,
-                            interaction = { auto = false; panel = ReaderPanel.INTERACTION },
-                            bookmarks = { auto = false; panel = ReaderPanel.BOOKMARKS },
-                            searchText = { auto = false; panel = ReaderPanel.TEXT_SEARCH },
-                            replace = { auto = false; panel = ReaderPanel.REPLACE },
-                            comfort = { auto = false; panel = ReaderPanel.COMFORT },
-                            cacheManage = { auto = false; cacheStats = chapterCache.stats(); panel = ReaderPanel.CACHE })
+                            account = if (item.sourceKind == "LEGADO" && sourceHasLogin)
+                                ({ showLogin = true }) else null)
                         if (current != null) {
                             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
                                 InkBottomBar(images = images, index = item.episodeIndex, count = count,
@@ -551,7 +568,7 @@ fun SourceReaderScreen(rawItem: PlaybackItem, onSelect: (Int, Int) -> Unit, onBa
                                         dismiss()
                                     }, directory = directory, theme = toggleTheme,
                                     auto = { if (auto) auto = false else { setMode(false); updateSettings(settings.copy(pageMode = ReaderPageMode.SCROLL.name)); dismiss(); auto = true } },
-                                    autoActive = auto, settings = { auto = false; panel = ReaderPanel.TOUCH },
+                                    autoActive = auto,
                                     type = type, config = { auto = false; panel = ReaderPanel.THEME },
                                     touch = { auto = false; panel = ReaderPanel.TOUCH },
                                     // Persist pageMode (not just the transient textPaged flag) so the
@@ -563,6 +580,15 @@ fun SourceReaderScreen(rawItem: PlaybackItem, onSelect: (Int, Int) -> Unit, onBa
                                         dismiss()
                                     }, star = { if (overrideItem == null) onFavorite() },
                                     jump = { panel = ReaderPanel.JUMP },
+                                    bookmarks = { auto = false; panel = ReaderPanel.BOOKMARKS },
+                                    bookmarkCount = bookmarks.size,
+                                    searchText = { auto = false; panel = ReaderPanel.TEXT_SEARCH },
+                                    comfort = { auto = false; panel = ReaderPanel.COMFORT },
+                                    download = download, downloading = downloading,
+                                    cacheManage = { auto = false; cacheStats = chapterCache.stats(); panel = ReaderPanel.CACHE },
+                                    account = if (item.sourceKind == "LEGADO" && sourceHasLogin)
+                                        ({ showLogin = true }) else null,
+                                    reload = reload,
                                     listen = if (display is ResolvedDocument.Text) ({
                                         ReaderListenTool(text = listenText, offset = listenOffset,
                                             chapterKey = listenChapterKey, onOffset = { offset ->
@@ -584,7 +610,7 @@ fun SourceReaderScreen(rawItem: PlaybackItem, onSelect: (Int, Int) -> Unit, onBa
             }
         }
         if (panel == ReaderPanel.TYPE || panel == ReaderPanel.THEME || panel == ReaderPanel.TOUCH ||
-            panel == ReaderPanel.BOOKMARKS || panel == ReaderPanel.REPLACE ||
+            panel == ReaderPanel.BOOKMARKS ||
             panel == ReaderPanel.TEXT_SEARCH || panel == ReaderPanel.COMFORT || panel == ReaderPanel.CACHE) {
             YzBottomSheet(onDismissRequest = dismiss, containerColor = palette.surface,
                 sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
@@ -593,9 +619,17 @@ fun SourceReaderScreen(rawItem: PlaybackItem, onSelect: (Int, Int) -> Unit, onBa
                         update = updateZones, setSpeed = { ui.speed = it; speed = it })
                     ReaderPanel.BOOKMARKS -> ReaderBookmarkPanel(
                         bookmarks = bookmarks, currentChapterTitle = chapter,
-                        canAdd = display is ResolvedDocument.Text,
+                        canAdd = display != null,
                         onAdd = { note ->
-                            val bookmark = BookmarkRules.create(
+                            val bookmark = if (images) ReaderBookmark(
+                                id = "bm-${System.currentTimeMillis()}",
+                                groupIndex = item.groupIndex, episodeIndex = item.episodeIndex,
+                                chapterTitle = chapter, offset = page,
+                                fraction = progress.coerceIn(0f, 1f),
+                                excerpt = "第 $page / $pages 页",
+                                note = note.trim().take(200),
+                                createdAt = System.currentTimeMillis())
+                            else BookmarkRules.create(
                                 id = "bm-${System.currentTimeMillis()}",
                                 groupIndex = item.groupIndex, episodeIndex = item.episodeIndex,
                                 chapterTitle = chapter, text = listenText, offset = listenOffset,
@@ -606,7 +640,11 @@ fun SourceReaderScreen(rawItem: PlaybackItem, onSelect: (Int, Int) -> Unit, onBa
                         onJump = { bookmark ->
                             dismiss()
                             if (bookmark.groupIndex == item.groupIndex &&
-                                bookmark.episodeIndex == item.episodeIndex) seek = bookmark.fraction
+                                bookmark.episodeIndex == item.episodeIndex) {
+                                if (images) imageJump =
+                                    1 + (bookmark.fraction * (pages - 1).coerceAtLeast(0)).roundToInt()
+                                else seek = bookmark.fraction
+                            }
                             else {
                                 pendingSeek = bookmark.fraction
                                 select(bookmark.groupIndex, bookmark.episodeIndex, false)
@@ -616,10 +654,6 @@ fun SourceReaderScreen(rawItem: PlaybackItem, onSelect: (Int, Int) -> Unit, onBa
                             bookmarks = BookmarkRules.remove(bookmarks, bookmark.id)
                             toolsStore.saveBookmarks(item, bookmarks)
                         },
-                        onClose = dismiss)
-                    ReaderPanel.REPLACE -> ReaderReplacePanel(
-                        rules = replaceRules, chapterText = (current as? ResolvedDocument.Text)?.content.orEmpty(),
-                        onChange = { replaceRules = it; toolsStore.replaceRules = it },
                         onClose = dismiss)
                     ReaderPanel.TEXT_SEARCH -> ReaderTextSearchPanel(
                         chapterText = listenText, chapterTitle = chapter,
@@ -684,29 +718,6 @@ fun SourceReaderScreen(rawItem: PlaybackItem, onSelect: (Int, Int) -> Unit, onBa
                 }
             }
         }
-        if (panel == ReaderPanel.INTERACTION) ReaderInteractionSheet(
-            chapter = chapter, sourceName = sourceName,
-            actions = effectiveItem.data.actions, detailHtml = effectiveItem.data.html,
-            onDismiss = dismiss,
-            onLaunchAction = { row ->
-                dismiss()
-                screenScope.launch {
-                    try {
-                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                            dev.yingzhou.app.reader.legado.account.ReadingAccountStore.put(
-                                effectiveItem.sourceId, "__ui_dark",
-                                InkReaderRules.night(settings.theme).toString())
-                        }
-                        dev.yingzhou.app.reader.legado.account.ReadingActions.launch(
-                            effectiveItem.sourceId, row.script,
-                            dev.yingzhou.app.reader.ReaderRichMarkup.actionContext(effectiveItem))
-                    } catch (e: CancellationException) { throw e }
-                    catch (_: Exception) {
-                        dev.yingzhou.app.reader.legado.account.ReadingActions.message(
-                            "评论暂未打开，请重试或检查书源账号")
-                    }
-                }
-            })
         if (exitPrompt) AlertDialog(onDismissRequest = { exitPrompt = false },
             title = { Text("加入书架？") },
             text = { Text("「${item.title}」还没加入书架。加入后保存当前进度，下次从书架继续；不保存退出则不留书架记录。") },
@@ -714,9 +725,31 @@ fun SourceReaderScreen(rawItem: PlaybackItem, onSelect: (Int, Int) -> Unit, onBa
                 exitBusy = true
                 screenScope.launch {
                     try {
-                        shelfStore.add(SourceSearchResult(item.vod, RecommendationSnapshot.from(item)),
-                            sourceName)
-                        runCatching { shelfStore.recordReading(item, sourceName) }
+                        if (isPyBook) {
+                            // 与详情顶部同一路径写 书阁，并带当前章节进度；
+                            // add 对已在架保留旧进度，故再 recordProgress 覆盖到当前章。
+                            withContext(Dispatchers.IO) {
+                                pyShelfStore.add(PyShelfStore.Entry(
+                                    sourceId = item.sourceId, vodId = item.vodId,
+                                    title = item.title, pic = item.vod.vodPic,
+                                    remarks = item.vod.vodRemarks,
+                                    typeName = item.vod.typeName,
+                                    kind = if (ReaderProtocol.kind(item) ==
+                                        ContentKind.TEXT) PyShelfRules.KIND_NOVEL
+                                        else PyShelfRules.KIND_COMIC,
+                                    groupIndex = item.groupIndex,
+                                    episodeIndex = item.episodeIndex,
+                                    episodeName = chapter))
+                                pyShelfStore.recordProgress(item.sourceId, item.vodId,
+                                    item.groupIndex, item.episodeIndex, chapter)
+                                check(pyShelfStore.contains(item.sourceId, item.vodId)) {
+                                    "书阁写入后未查到" }
+                            }
+                        } else {
+                            shelfStore.add(SourceSearchResult(item.vod,
+                                RecommendationSnapshot.from(item)), sourceName)
+                            runCatching { shelfStore.recordReading(item, sourceName) }
+                        }
                         exitPrompt = false; exitPrompted = true; onBack()
                     } catch (e: CancellationException) { throw e }
                     catch (_: Exception) { cacheMessage = "加入书架失败，可重试或不保存退出" }
@@ -731,31 +764,6 @@ fun SourceReaderScreen(rawItem: PlaybackItem, onSelect: (Int, Int) -> Unit, onBa
                     }) { Text("不保存退出") }
                 }
             })
-        if (changingSource) {
-            val currentResult = SourceSearchResult(item.vod, RecommendationSnapshot.from(item))
-            ChangeSourceSheet(current = currentResult, bookName = item.vod.vodName.ifBlank { item.title },
-                author = item.vod.author, onDismiss = { changingSource = false }) { option ->
-                try {
-                    val outcome = executeChangeSource(context, shelfStore,
-                        ChangeSourceOld(currentResult, sourceName,
-                            shelfStore.find(item.sourceId, item.vodId), item.groups,
-                            item.groupIndex, item.episodeIndex, chapter,
-                            shelfStore.find(item.sourceId, item.vodId)?.lastReadAt
-                                ?: System.currentTimeMillis()),
-                        option, resolveChapter = true)
-                    val newItem = outcome.item
-                        ?: return@ChangeSourceSheet "换源目标章未解析，原书已保留"
-                    pendingEntry = null
-                    overrideSourceName = outcome.sourceName
-                    overrideItem = newItem
-                    cacheMessage = "已换源到「${outcome.sourceName}」，已定位到对应章节" +
-                        if (outcome.cacheRemapped > 0) "，${outcome.cacheRemapped} 章缓存已跟随" else ""
-                    null
-                } catch (e: CancellationException) { throw e }
-                catch (e: ChangeSourceException) { e.message }
-                catch (_: Exception) { "换源失败，原书已保留，可重试" }
-            }
-        }
         if (cacheMessage.isNotBlank()) AlertDialog(onDismissRequest = { cacheMessage = "" },
             text = { Text(cacheMessage) },
             confirmButton = { TextButton(onClick = { cacheMessage = "" }) { Text("确定") } })

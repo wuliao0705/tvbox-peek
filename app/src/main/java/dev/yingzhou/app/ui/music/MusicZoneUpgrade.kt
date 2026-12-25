@@ -134,26 +134,11 @@ internal object MusicZoneUpgrade {
 @androidx.compose.runtime.Composable
 internal fun MusicIconTile(icon: String, description: String? = null,
     sizeDp: Int = 36, modifier: androidx.compose.ui.Modifier = androidx.compose.ui.Modifier) {
-    val (start, end) = MusicZoneUpgrade.iconPalette(icon)
-    androidx.compose.foundation.layout.Box(
-        modifier.size(sizeDp.dp)
-            .clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
-            .background(androidx.compose.ui.graphics.Brush.linearGradient(
-                listOf(androidx.compose.ui.graphics.Color(start),
-                    androidx.compose.ui.graphics.Color(end))))
-            .border(1.dp, androidx.compose.ui.graphics.Color.White.copy(alpha = .28f),
-                androidx.compose.foundation.shape.RoundedCornerShape(12.dp)),
-        contentAlignment = androidx.compose.ui.Alignment.Center) {
-        // 顶部高光：液态玻璃感，不靠阴影堆层级。
-        androidx.compose.foundation.layout.Box(
-            androidx.compose.ui.Modifier.matchParentSize()
-                .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(
-                    androidx.compose.ui.graphics.Color.White.copy(alpha = .22f),
-                    androidx.compose.ui.graphics.Color.Transparent))))
-        androidx.compose.material3.Icon(dev.yingzhou.app.ui.appGlyph(icon), description,
-            androidx.compose.ui.Modifier.size(20.dp),
-            tint = androidx.compose.ui.graphics.Color.White)
-    }
+    // 全 App 同口径：统一走 YzGlassIconTile 液态玻璃块（哥哥 2026-12-26
+    // 图标难看一并升级），不再各区一套平渐变+灰兜底。
+    dev.yingzhou.app.ui.YzGlassIconTile(
+        glyph = icon, seed = icon, size = sizeDp.dp,
+        modifier = modifier, contentDescription = description)
 }
 
 /** 入场错峰：淡入+上移8dp，系统关动效（rememberYzReducedMotion）直接落位。 */

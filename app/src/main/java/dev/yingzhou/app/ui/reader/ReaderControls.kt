@@ -33,10 +33,10 @@ internal fun readerPalette(theme: Int): ColorScheme {
     if (theme == -1) return darkColorScheme(
         primary = Color(0xFFF2C572), onPrimary = Color(0xFF2A1C05),
         primaryContainer = Color(0xFF4A3410), onPrimaryContainer = Color(0xFFFFE3B3),
-        background = Color(0xFF070B12), onBackground = Color(0xFFF0F3F8),
-        surface = Color(0xFF101826), onSurface = Color(0xFFF0F3F8),
-        surfaceContainer = Color(0xFF101826), surfaceContainerHigh = Color(0xFF1B2636),
-        onSurfaceVariant = Color(0xFFB8C4D4), outlineVariant = Color(0xFF2E3D52))
+        background = Color(0xFF121110), onBackground = Color(0xFFF5EFE6),
+        surface = Color(0xFF1D1B18), onSurface = Color(0xFFF5EFE6),
+        surfaceContainer = Color(0xFF1D1B18), surfaceContainerHigh = Color(0xFF2B2722),
+        onSurfaceVariant = Color(0xFFC9BBA8), outlineVariant = Color(0xFF4A4238))
     val (bg, fg) = readerColors(theme)
     val dark = dev.yingzhou.app.reader.InkReaderRules.night(theme)
     val paper = theme in setOf(3, 6, 8, 9, 10, 11)

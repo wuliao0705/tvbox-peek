@@ -59,6 +59,8 @@ internal fun SearchResultsBody(
     wallpaperThrough: Boolean = false,
     onResubmit: ((String) -> Unit)? = null,
     rewriteNotice: String? = null,
+    // 独立搜索页左站源栏恒显示；播放器内嵌搜索窄窗才按宽度决定。
+    alwaysShowSourceRail: Boolean = false,
 ) {
     val (layout, setLayout) = rememberSearchResultLayout()
     var filter by rememberSaveable(state.keyword) { mutableStateOf("") }
@@ -174,7 +176,7 @@ internal fun SearchResultsBody(
                     else 0f
                 },
                 modifier = Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)))
-            // 工具行：排序横滑 + 双列/列表小分段（默认双列，哥哥组合定稿）；
+            // 工具行：排序横滑 + 三列/双列/列表小分段（默认三卡一行）；
             // 来源筛选在左侧搜索源竖栏，不再顶部横排 chips。
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -209,8 +211,8 @@ internal fun SearchResultsBody(
 
         Row(Modifier.fillMaxWidth().weight(1f)) {
             // 左侧搜索源竖栏（哥哥截图定稿）：过滤 + 全部总数 + 各源条数，
-            // 两种视图都保留；窄窗内嵌搜索不摆左栏避免挤结果。
-            if (SearchSourceRailSpec.showRail(containerWidthDp, state.groups.size)) {
+            // 三种视图都保留；独立搜索页恒显示，窄窗内嵌搜索才按宽度决定。
+            if (SearchSourceRailSpec.showRail(containerWidthDp, state.groups.size, alwaysShowSourceRail)) {
                 SearchSourceRail(
                     groups = searchRailGroups(state.groups, state.loading),
                     totalItems = totalItems,
@@ -225,12 +227,8 @@ internal fun SearchResultsBody(
                         .copy(alpha = dev.yingzhou.app.ui.YzAlpha.border)))
             }
         BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
-            // 右侧默认双列网格，可切列表行；宽窗双列增至三列。
-            val effectiveColumns = when {
-                layout == SearchResultLayout.LIST -> 1
-                maxWidth >= 620.dp -> 3
-                else -> 2
-            }
+            // 右侧默认三卡一行，可切双列/列表行；宽窗网格再增一列。
+            val effectiveColumns = searchEffectiveColumns(layout, maxWidth.value.toInt())
             LazyVerticalGrid(columns = GridCells.Fixed(effectiveColumns), state = gridState,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(start = sidePadding,
@@ -283,7 +281,7 @@ internal fun SearchResultsBody(
                 }
                 items(restHits, key = { "agg:${it.key}" },
                     contentType = { "search-agg:${layout.preference}" }) { hit ->
-                    Box(Modifier.animateItem(
+                    Box(Modifier.fillMaxHeight().animateItem(
                         fadeInSpec = if (reducedMotion) null
                             else YzMotion.enter(YzMotion.medium1),
                         placementSpec = null, fadeOutSpec = null)) {
@@ -494,7 +492,9 @@ private fun AggregatedResultCard(
     }.distinct()
     val pressSource = remember { MutableInteractionSource() }
     Surface(onClick = onClick, enabled = enabled, interactionSource = pressSource,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+        modifier = Modifier.fillMaxWidth()
+            .then(if (layout == SearchResultLayout.LIST) Modifier else Modifier.fillMaxHeight())
+            .heightIn(min = 48.dp)
             .yzPressScale(pressSource, .97f)
             .alpha(if (enabled) 1f else 0.55f)
             .semantics {
@@ -512,16 +512,16 @@ private fun AggregatedResultCard(
             Text(vod.vodName, Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 6.dp),
                 style = MaterialTheme.typography.bodySmall, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface,
                 minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (meta.isNotBlank()) Text(meta,
+            // meta 固定一行高：没年份/集数的卡也占位，三卡一行等高不参差。
+            Text(meta.ifBlank { " " },
                 Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 1.dp),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             // 定稿预览卡片只留标题/年份来源小字/来源徽标，简介只在列表行出现。
-            if (badges.isNotEmpty()) BadgeRow(badges,
+            BadgeRow(badges,
                 Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 3.dp, bottom = 6.dp),
                 accentFirst = true, showEmptyPlaceholder = true)
-            else Spacer(Modifier.height(6.dp))
         } else Row(Modifier.padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(9.dp)) {
             MediaPoster(vod.vodPic, vod.vodName, Modifier.width(54.dp),
@@ -550,13 +550,14 @@ private fun AggregatedResultCard(
     }
 }
 
-/** 小分段（双列/列表，默认双列）：34dp 高，选中主色填充。 */
+/** 小分段（三列/双列/列表，默认三列）：34dp 高，选中主色填充。 */
 @Composable
 private fun SearchLayoutSegmented(
     layout: SearchResultLayout,
     onLayoutChange: (SearchResultLayout) -> Unit,
 ) {
     val options = listOf(
+        SearchResultLayout.THREE to "三列",
         SearchResultLayout.CARDS to "双列",
         SearchResultLayout.LIST to "列表",
     )
@@ -568,8 +569,7 @@ private fun SearchLayoutSegmented(
         horizontalArrangement = Arrangement.spacedBy(2.dp),
         verticalAlignment = Alignment.CenterVertically) {
         options.forEach { (value, label) ->
-            val active = value == layout ||
-                (value == SearchResultLayout.CARDS && layout == SearchResultLayout.THREE)
+            val active = value == layout
             Box(Modifier.minimumInteractiveComponentSize().heightIn(min = 32.dp)
                 .clip(RoundedCornerShape(8.dp))
                 .background(if (active) MaterialTheme.colorScheme.primary

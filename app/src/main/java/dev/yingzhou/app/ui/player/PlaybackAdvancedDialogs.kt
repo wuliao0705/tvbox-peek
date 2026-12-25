@@ -52,7 +52,7 @@ fun AdvancedTimerDialog(currentDeadline: Long, currentMode: SleepTimerMode,
     }
     val minutes = text.toIntOrNull()?.takeIf { it in 1..720 }
     PlayerSettingsDialog(onDismissRequest = onDismiss, title = { Text("定时关闭") }, text = {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(when {
                 currentMode == SleepTimerMode.END_OF_EPISODE ->
                     "已设置：播完本集后暂停，不自动播放下一集"
@@ -106,7 +106,7 @@ fun SkipSegmentsDialog(current: SkipSegments, onApply: (SkipSegments) -> Unit, o
     val introValue = intro.toIntOrNull()?.takeIf { it in 0..3600 }
     val outroValue = outro.toIntOrNull()?.takeIf { it in 0..3600 }
     PlayerSettingsDialog(onDismissRequest = onDismiss, title = { Text("跳过片头片尾") }, text = {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("对当前来源的这部影片生效并按剧记忆；0 表示不跳过。应用后立即生效：当前位置在片头内会当场跳过，已进片尾区会当场进下一集/暂停。")
             Text("片头快捷", style = MaterialTheme.typography.labelLarge)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -143,7 +143,7 @@ fun SkipSegmentsDialog(current: SkipSegments, onApply: (SkipSegments) -> Unit, o
 fun SubtitleStyleDialog(options: PlaybackAdvancedOptions, onApply: (PlaybackAdvancedOptions) -> Unit, onDismiss: () -> Unit) {
     var draft by remember { mutableStateOf(options.normalized()) }
     PlayerSettingsDialog(onDismissRequest = onDismiss, title = { Text("字幕样式") }, text = {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(Modifier.fillMaxWidth().background(Color(0xFF20232B)).padding(16.dp), contentAlignment = Alignment.Center) {
                 Text("字幕效果预览", color = Color(draft.subtitleColor), fontSize = draft.subtitleSizeSp.sp,
                     modifier = Modifier.background(Color(draft.subtitleBackground)).padding(horizontal = 6.dp, vertical = 2.dp))

@@ -7,6 +7,10 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -182,6 +186,8 @@ internal fun RecommendScreen(
         )
     } else {
         Scaffold(
+        // 顶部只垫一次：页头/TopAppBar 自带状态栏安全区，Scaffold 不再叠一层空区（哥哥 2026-12-26）。
+        contentWindowInsets = WindowInsets.navigationBars.only(WindowInsetsSides.Bottom),
             containerColor = Color.Transparent,
             topBar = {
                 val recCollapsed by remember {
@@ -193,7 +199,7 @@ internal fun RecommendScreen(
                 dev.yingzhou.app.ui.YzPageHeader(
                     "榜单墙",
                     "豆瓣 / TMDB 榜单与资料",
-                    Modifier.statusBarsPadding(),
+                    Modifier, // 页头自带安全区，不再叠 statusBarsPadding
                     collapseFraction = recCollapse,
                     // 返回恒左上（优化16），此前误置右侧动作区。
                     leading = {
@@ -910,6 +916,8 @@ internal fun RecommendDetailScreen(
     }
 
     Scaffold(
+        // 顶部只垫一次：页头/TopAppBar 自带状态栏安全区，Scaffold 不再叠一层空区（哥哥 2026-12-26）。
+        contentWindowInsets = WindowInsets.navigationBars.only(WindowInsetsSides.Bottom),
         containerColor = Color.Transparent,
         topBar = {
             // 与全 App 子页同一页头（船头返回座+眉题+水痕），不再原生 TopAppBar。

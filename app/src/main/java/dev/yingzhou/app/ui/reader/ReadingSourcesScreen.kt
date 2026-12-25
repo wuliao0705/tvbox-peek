@@ -864,14 +864,16 @@ private fun SourcePaperRow(
                         checkedColor = colors.onPrimary, checkmarkColor = colors.primary,
                         uncheckedColor = colors.onSurfaceVariant))
             }
-            else Surface(shape = RoundedCornerShape(ReaderZoneUpgrade.CONTROL_RADIUS_DP.dp),
-                color = if (enabled) colors.primary.copy(.14f) else colors.surfaceVariant,
-                contentColor = if (enabled) colors.primary else colors.onSurfaceVariant) {
-                Box(Modifier.size(42.dp), contentAlignment = Alignment.Center) {
-                    Text(row.name.trim().take(1).ifBlank { "源" },
-                        style = MaterialTheme.typography.titleMedium)
-                }
-            }
+            else dev.yingzhou.app.ui.YzSourceIconTile(
+                kind = when (row.snapshot.kind) {
+                    "PYTHON" -> dev.yingzhou.app.ui.YzIconKind.PY_SOURCE
+                    "JS" -> dev.yingzhou.app.ui.YzIconKind.JS_SOURCE
+                    else -> dev.yingzhou.app.ui.YzIconKind.SOURCE
+                },
+                badge = when (row.snapshot.kind) {
+                    "PYTHON" -> "PY"; "JS" -> "JS"; "LEGADO" -> "JSON"; else -> null
+                },
+                size = 42.dp, active = enabled, enabled = enabled)
             Column(Modifier.weight(1f).padding(horizontal = 10.dp)
                     .combinedClickable(enabled = active, onClick = onOpen, onLongClick = onLongPress)
                     .heightIn(min = 48.dp).padding(vertical = 2.dp),

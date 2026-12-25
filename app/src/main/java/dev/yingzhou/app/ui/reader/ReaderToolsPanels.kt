@@ -189,7 +189,8 @@ internal fun ReaderTextSearchPanel(
     onJumpOffset: (Int) -> Unit,
     onJumpChapter: (Int, Int) -> Unit,
     onClose: () -> Unit,
-    // 全书逐章正文搜索（当前线路）：已缓存先扫，未缓存有界加载，可取消。
+    // 正文搜索三范围（当前线路）：某一章 / 第X章到第Y章 / 全部章节；
+    // 已缓存先扫，未缓存有界加载，可取消。
     chapterCount: Int = 0,
     currentChapterIndex: Int = 0,
     chapterTitleAt: (Int) -> String = { "" },
@@ -198,145 +199,223 @@ internal fun ReaderTextSearchPanel(
     onJumpWholeHit: (Int, Float) -> Unit = { _, _ -> },
 ) {
     var keyword by remember { mutableStateOf("") }
-    var scope by remember { mutableIntStateOf(0) } // 0 本章，1 目录，2 全书正文
-    val textHits = remember(keyword, chapterText) { ReaderSearchRules.inChapter(chapterText, keyword) }
-    val titleHits = remember(keyword, groupTitles) { ReaderSearchRules.inTitles(groupTitles, keyword) }
-    // 全书搜索状态：渐进结果按目录序合并，停止/改词/关面板即取消在飞加载。
+    // 0 搜索章节（名称/序号），1 某一章正文，2 章节范围正文，3 全部章节正文
+    var scope by remember { mutableIntStateOf(1) }
+    var singleChapter by remember(currentChapterIndex) {
+        mutableStateOf((currentChapterIndex + 1).toString()) }
+    var fromChapter by remember(currentChapterIndex) {
+        mutableStateOf((currentChapterIndex + 1).toString()) }
+    var toChapter by remember(chapterCount) {
+        mutableStateOf(chapterCount.coerceAtLeast(1).toString()) }
+    val titleHits = remember(keyword, groupTitles) {
+        val term = keyword.trim()
+        val number = term.toIntOrNull()?.takeIf { it > 0 }?.minus(1)
+        val byTitle = ReaderSearchRules.inTitles(groupTitles, keyword)
+        if (number == null) byTitle else {
+            val exact = groupTitles.mapIndexedNotNull { group, titles ->
+                titles.getOrNull(number)?.let { ReaderTitleHit(group, number, it) } }
+            (exact + byTitle).distinctBy { it.groupIndex to it.episodeIndex }
+        }
+    }
+    var hits by remember { mutableStateOf<List<WholeBookHit>>(emptyList()) }
+    var scanned by remember { mutableIntStateOf(0) }
+    var total by remember { mutableIntStateOf(0) }
+    var failed by remember { mutableIntStateOf(0) }
+    var running by remember { mutableStateOf(false) }
+    var searchedWord by remember { mutableStateOf("") }
+    var searchedLabel by remember { mutableStateOf("") }
+    var job by remember { mutableStateOf<Job?>(null) }
     val panelScope = rememberCoroutineScope()
-    var wholeHits by remember { mutableStateOf<List<WholeBookHit>>(emptyList()) }
-    var wholeScanned by remember { mutableIntStateOf(0) }
-    var wholeTotal by remember { mutableIntStateOf(0) }
-    var wholeFailed by remember { mutableIntStateOf(0) }
-    var wholeRunning by remember { mutableStateOf(false) }
-    var wholeKeyword by remember { mutableStateOf("") }
-    var wholeJob by remember { mutableStateOf<Job?>(null) }
-    DisposableEffect(Unit) { onDispose { wholeJob?.cancel() } }
-    fun runWholeSearch() {
+    DisposableEffect(Unit) { onDispose { job?.cancel() } }
+
+    fun rangeForScope(): Pair<IntRange, String>? = when (scope) {
+        1 -> singleChapter.toIntOrNull()?.let {
+            WholeBookSearchRules.resolveRange(it, it, chapterCount)
+                ?.let { range -> range to "第 ${range.first + 1} 章" } }
+        2 -> {
+            val from = fromChapter.toIntOrNull(); val to = toChapter.toIntOrNull()
+            if (from == null || to == null) null else
+                WholeBookSearchRules.resolveRange(from, to, chapterCount)
+                    ?.let { range -> range to "第 ${range.first + 1}–${range.last + 1} 章" }
+        }
+        else -> if (chapterCount > 0) (0 until chapterCount) to "全部 $chapterCount 章" else null
+    }
+
+    fun runSearch() {
         val word = keyword.trim()
-        if (word.isEmpty() || chapterCount <= 0) return
-        wholeJob?.cancel()
-        wholeKeyword = word; wholeHits = emptyList(); wholeScanned = 0
-        wholeTotal = 0; wholeFailed = 0; wholeRunning = true
-        wholeJob = panelScope.launch {
+        val (range, label) = rangeForScope() ?: return
+        if (word.isEmpty()) return
+        job?.cancel()
+        searchedWord = word; searchedLabel = label
+        hits = emptyList(); scanned = 0; total = 0; failed = 0; running = true
+        job = panelScope.launch {
             try {
                 val cached = runCatching { cachedChapters() }.getOrDefault(emptySet())
-                val plan = WholeBookSearchRules.scanPlan(chapterCount, currentChapterIndex, cached)
-                wholeTotal = plan.size
+                val plan = WholeBookSearchRules.scanPlan(
+                    chapterCount, currentChapterIndex, cached, range = range)
+                total = plan.size
                 val collected = mutableListOf<WholeBookHit>()
                 val gate = Semaphore(WholeBookSearchRules.CONCURRENCY)
                 coroutineScope {
                     plan.map { index -> async {
                         gate.withPermit {
-                            val text = try { loadChapterText(index) }
-                            catch (e: CancellationException) { throw e }
+                            val text = try {
+                                if (index == currentChapterIndex && chapterText.isNotBlank())
+                                    chapterText else loadChapterText(index)
+                            } catch (e: CancellationException) { throw e }
                             catch (_: Exception) { null }
                             currentCoroutineContext().ensureActive()
                             synchronized(collected) {
-                                if (text.isNullOrEmpty()) wholeFailed++
+                                if (text.isNullOrEmpty()) failed++
                                 else collected += WholeBookSearchRules.hitsInChapter(
                                     0, index, chapterTitleAt(index), text, word)
-                                wholeScanned++
-                                wholeHits = WholeBookSearchRules.mergeHits(collected)
+                                scanned++
+                                hits = WholeBookSearchRules.mergeHits(collected)
                             }
                         }
                     } }.awaitAll()
                 }
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { /* 单章失败已计数；整体异常保留已出结果 */ }
-            finally { wholeRunning = false }
+            finally { running = false }
         }
     }
-    Column(Modifier.fillMaxHeight(.88f).widthIn(max = 640.dp).fillMaxWidth().padding(horizontal = 22.dp).navigationBarsPadding()) {
-        PanelTitle("搜索正文", "本章搜正文、目录搜章节名；全书逐章搜正文（已缓存先出，未缓存边加载边搜，可停止）。", onClose)
-        OutlinedTextField(keyword, { keyword = it.take(80) }, Modifier.fillMaxWidth(), singleLine = true,
-            label = { Text("关键词") },
-            leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("search"), null) }, colors = yzOutlinedTextFieldColors(), shape = RoundedCornerShape(12.dp))
+
+    Column(Modifier.fillMaxHeight(.88f).widthIn(max = 640.dp).fillMaxWidth()
+        .padding(horizontal = 22.dp).navigationBarsPadding()) {
+        PanelTitle("搜索", "搜章节名/序号，或搜正文：某一章、一段章节、全部章节。", onClose)
+        OutlinedTextField(keyword, { keyword = it.take(80) }, Modifier.fillMaxWidth(),
+            singleLine = true, label = { Text("关键词") },
+            leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("search"), null) },
+            colors = yzOutlinedTextFieldColors(), shape = RoundedCornerShape(12.dp))
         Spacer(Modifier.height(10.dp))
+        // 范围选择：一行四档，选中金框；下面只露当前范围需要的输入。
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ReaderChoiceChip("本章${if (keyword.isNotBlank()) " · ${textHits.size}" else ""}", selected = scope == 0, onClick = { scope = 0 })
-            ReaderChoiceChip("目录${if (keyword.isNotBlank()) " · ${titleHits.size}" else ""}", selected = scope == 1, onClick = { scope = 1 })
-            ReaderChoiceChip("全书正文${if (wholeKeyword.isNotBlank()) " · ${wholeHits.size}" else ""}", selected = scope == 2, onClick = { scope = 2 })
+            ReaderChoiceChip("搜索章节", selected = scope == 0, onClick = { scope = 0 })
+            ReaderChoiceChip("某一章", selected = scope == 1, onClick = { scope = 1 })
+            ReaderChoiceChip("章节范围", selected = scope == 2, onClick = { scope = 2 })
+            ReaderChoiceChip("全部章节", selected = scope == 3, onClick = { scope = 3 })
+        }
+        Spacer(Modifier.height(10.dp))
+        when (scope) {
+            1 -> Row(verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(singleChapter,
+                    { singleChapter = it.filter(Char::isDigit).take(9) },
+                    Modifier.width(140.dp), singleLine = true,
+                    label = { Text("第几章") },
+                    supportingText = { Text("共 $chapterCount 章") },
+                    colors = yzOutlinedTextFieldColors(), shape = RoundedCornerShape(12.dp))
+                ReaderChoiceChip("本章（第 ${currentChapterIndex + 1} 章）",
+                    selected = singleChapter == (currentChapterIndex + 1).toString(),
+                    onClick = { singleChapter = (currentChapterIndex + 1).toString() })
+            }
+            2 -> Row(verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(fromChapter,
+                    { fromChapter = it.filter(Char::isDigit).take(9) },
+                    Modifier.width(120.dp), singleLine = true, label = { Text("从第几章") },
+                    colors = yzOutlinedTextFieldColors(), shape = RoundedCornerShape(12.dp))
+                Text("到", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedTextField(toChapter,
+                    { toChapter = it.filter(Char::isDigit).take(9) },
+                    Modifier.width(120.dp), singleLine = true, label = { Text("第几章") },
+                    supportingText = { Text("共 $chapterCount 章") },
+                    colors = yzOutlinedTextFieldColors(), shape = RoundedCornerShape(12.dp))
+            }
+            3 -> Text("逐章搜全部 $chapterCount 章正文，已缓存先出、未缓存边加载边搜；" +
+                "超长书单次上限 ${WholeBookSearchRules.MAX_SCAN_CHAPTERS} 章，可随时停止。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            else -> Text("按章节名称或原始序号找章，点结果直接进那一章。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Spacer(Modifier.height(8.dp))
-        when {
-            keyword.isBlank() && scope != 2 ->
-                ReaderEmptyState("输入关键词开始搜索", "本章搜正文，目录搜章节名，全书逐章搜正文。")
-            scope == 2 -> Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Button(onClick = { runWholeSearch() },
-                        enabled = keyword.isNotBlank() && chapterCount > 0 && !wholeRunning) {
-                        Text(if (wholeKeyword.isBlank()) "搜全书正文" else "重新搜索")
-                    }
-                    Spacer(Modifier.width(10.dp))
-                    if (wholeRunning) TextButton(onClick = { wholeJob?.cancel() }) { Text("停止") }
-                    Text(
-                        when {
-                            chapterCount <= 0 -> "当前线路没有章节目录"
-                            wholeTotal > 0 -> "已扫 $wholeScanned/$wholeTotal 章" +
-                                (if (chapterCount > wholeTotal)
-                                    "（全书 $chapterCount 章，本次上限 ${WholeBookSearchRules.MAX_SCAN_CHAPTERS} 章）" else "") +
-                                if (wholeFailed > 0) " · $wholeFailed 章加载失败" else ""
-                            else -> "共 $chapterCount 章，点搜索开始"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                if (wholeRunning && wholeTotal > 0) LinearProgressIndicator(
-                    progress = { wholeScanned.toFloat() / wholeTotal },
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp))
-                if (!wholeRunning && wholeKeyword.isNotBlank() && wholeHits.isEmpty() &&
-                    wholeTotal > 0 && wholeScanned >= wholeTotal)
-                    ReaderEmptyState("全书没有找到", "已扫章节里没有「$wholeKeyword」，换个词再搜。")
-                LazyColumn(Modifier.weight(1f)) {
-                    items(wholeHits, key = { "${it.episodeIndex}-${it.offset}" }) { hit ->
-                        Column(Modifier.fillMaxWidth()
-                            .heightIn(min = 56.dp).clickable { onJumpWholeHit(hit.episodeIndex, hit.fraction) }
-                            .padding(vertical = 10.dp)) {
-                            Text(hit.chapterTitle.ifBlank { "第 ${hit.episodeIndex + 1} 章" },
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.primary,
+        if (scope == 0) {
+            when {
+                keyword.isBlank() -> ReaderEmptyState("输入关键词搜章节", "名称或序号都可以，如「青楼」或「12」。")
+                titleHits.isEmpty() -> ReaderEmptyState("目录里没有匹配", "没有匹配的章节名或序号，换个词再试。")
+                else -> LazyColumn(Modifier.weight(1f)) {
+                    items(titleHits, key = { "${it.groupIndex}-${it.episodeIndex}" }) { hit ->
+                        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                            .clickable { onJumpChapter(hit.groupIndex, hit.episodeIndex) }
+                            .padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(highlighted(hit.title, keyword.trim()), Modifier.weight(1f),
+                                style = MaterialTheme.typography.bodyLarge,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(hit.snippet, style = MaterialTheme.typography.bodyLarge,
-                                maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text("第 ${hit.episodeIndex + 1} 章",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Spacer(Modifier.height(2.dp))
                     }
                 }
             }
-            scope == 0 && chapterText.isEmpty() ->
-                ReaderEmptyState("本章正文尚未加载", "等正文出来后再搜，或切到目录搜章节名。")
-            scope == 0 && textHits.isEmpty() ->
-                ReaderEmptyState("本章没有找到", "「$chapterTitle」里没有这个词，换个词或搜全书正文。")
-            scope == 1 && titleHits.isEmpty() ->
-                ReaderEmptyState("目录里没有匹配", "没有匹配的章节名，换个词再试。")
-            scope == 0 -> LazyColumn(Modifier.weight(1f)) {
-                items(textHits, key = { it.offset }) { hit ->
-                    Column(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable { onJumpOffset(hit.offset) }
-                        .padding(vertical = 10.dp)) {
-                        Text(hit.snippet, style = MaterialTheme.typography.bodyLarge,
-                            maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        Text("位置 ${(ReaderSearchRules.fraction(hit.offset, chapterText.length) * 100).roundToInt()}%",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Spacer(Modifier.height(2.dp))
+        } else Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Button(onClick = { runSearch() },
+                    enabled = keyword.isNotBlank() && rangeForScope() != null && !running) {
+                    Text(if (searchedWord.isBlank()) "搜索正文" else "重新搜索")
                 }
+                Spacer(Modifier.width(10.dp))
+                if (running) TextButton(onClick = { job?.cancel() }) { Text("停止") }
+                Text(when {
+                    chapterCount <= 0 -> "当前线路没有章节目录"
+                    rangeForScope() == null -> "章号填好再搜（1–$chapterCount）"
+                    total > 0 -> "$searchedLabel · 已扫 $scanned/$total 章" +
+                        if (failed > 0) " · $failed 章加载失败" else ""
+                    else -> "范围：${rangeForScope()?.second.orEmpty()}"
+                }, style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            else -> LazyColumn(Modifier.weight(1f)) {
-                items(titleHits, key = { "${it.groupIndex}-${it.episodeIndex}" }) { hit ->
-                    Row(Modifier.fillMaxWidth()
-                        .heightIn(min = 56.dp).clickable { onJumpChapter(hit.groupIndex, hit.episodeIndex) }
-                        .padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(hit.title, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge,
+            if (running && total > 0) LinearProgressIndicator(
+                progress = { scanned.toFloat() / total },
+                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp))
+            if (!running && searchedWord.isNotBlank() && hits.isEmpty() &&
+                total > 0 && scanned >= total)
+                ReaderEmptyState("没有找到", "$searchedLabel 里没有「$searchedWord」，换个词或扩大范围。")
+            LazyColumn(Modifier.weight(1f)) {
+                items(hits, key = { "${it.episodeIndex}-${it.offset}" }) { hit ->
+                    Column(Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                        .clickable { onJumpWholeHit(hit.episodeIndex, hit.fraction) }
+                        .padding(vertical = 10.dp)) {
+                        Text(hit.chapterTitle.ifBlank { "第 ${hit.episodeIndex + 1} 章" },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("第 ${hit.episodeIndex + 1} 章", style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(highlighted(hit.snippet, searchedWord),
+                            style = MaterialTheme.typography.bodyLarge,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                     Spacer(Modifier.height(2.dp))
                 }
             }
         }
         Spacer(Modifier.height(16.dp))
+    }
+}
+
+/** 搜索结果关键词高亮：命中段金底加粗，其余原样。 */
+@Composable
+private fun highlighted(text: String, keyword: String): androidx.compose.ui.text.AnnotatedString {
+    val primary = MaterialTheme.colorScheme.primary
+    return remember(text, keyword, primary) {
+        androidx.compose.ui.text.buildAnnotatedString {
+            if (keyword.isEmpty()) { append(text); return@buildAnnotatedString }
+            var from = 0
+            while (true) {
+                val at = text.indexOf(keyword, from, ignoreCase = true)
+                if (at < 0) { append(text.substring(from)); break }
+                append(text.substring(from, at))
+                pushStyle(androidx.compose.ui.text.SpanStyle(
+                    color = primary, fontWeight = FontWeight.Bold,
+                    background = primary.copy(alpha = .18f)))
+                append(text.substring(at, at + keyword.length))
+                pop()
+                from = at + keyword.length.coerceAtLeast(1)
+            }
+        }
     }
 }
 
@@ -367,6 +446,8 @@ internal fun ReaderComfortPanel(
                 color = MaterialTheme.colorScheme.primary)
         }
         Spacer(Modifier.height(2.dp))
+        SwitchRow("音量键翻页", "音量减下一页、音量加上一页（小说/漫画都行），末页进下一章；菜单打开时音量键照常调音量",
+            comfort.volumeKeyPage) { onComfort(comfort.copy(volumeKeyPage = it)) }
         SwitchRow("自动翻页", "左右翻页模式下按间隔自动下一页，末页进下一章；上下滚动请用自动滚屏",
             comfort.autoFlipEnabled) { onComfort(comfort.copy(autoFlipEnabled = it)) }
         var seconds by remember(comfort.autoFlipSeconds) { mutableFloatStateOf(comfort.autoFlipSeconds.toFloat()) }

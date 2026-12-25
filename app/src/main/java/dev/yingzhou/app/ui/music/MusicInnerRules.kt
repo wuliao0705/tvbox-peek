@@ -10,7 +10,7 @@ internal const val MUSIC_INNER_MIN_TOUCH_DP = 48
 internal fun musicListColumns(widthDp: Int): Int =
     if (widthDp >= 720) 2 else 1
 
-/** NAS 专辑网格列数：竖屏双列，横屏三列，宽屏四列（旧版恒双列拉宽）。 */
+/** 专辑网格列数：竖屏双列，横屏三列，宽屏四列（旧版恒双列拉宽）。 */
 internal fun musicAlbumColumns(widthDp: Int): Int = when {
     widthDp >= 900 -> 4
     widthDp >= 600 -> 3
@@ -70,3 +70,7 @@ internal fun musicRadiusDp(requestedDp: Int): Int =
     listOf(8, 12, 14, 18).minByOrNull { kotlin.math.abs(it - requestedDp) } ?: 12
 internal fun musicTitleSp(requestedSp: Float, hero: Boolean = false): Float =
     requestedSp.coerceAtMost(if (hero) MUSIC_HERO_TITLE_SP else MUSIC_PAGE_TITLE_SP)
+
+/** 音源专区/我的入口紧凑行高：默认只露一行摘要，详情点开才展开。 */
+internal const val MUSIC_SOURCE_ROW_MIN_DP = 58
+internal const val MUSIC_MINE_ENTRY_MIN_DP = 58

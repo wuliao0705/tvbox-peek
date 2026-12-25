@@ -13,7 +13,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import dev.yingzhou.app.ui.medialist.mediaReadingColor
 import dev.yingzhou.app.ui.medialist.MediaQuery
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -39,6 +38,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
@@ -79,14 +79,24 @@ fun SelectionPanel(
     val colors = MaterialTheme.colorScheme
     val density = LocalDensity.current
     val displayUnit = SelectionPresentation.displayUnit(unit, title)
+    // 章节/话数目录两处同设计（2026-12-26 哥哥）：详情进正文前目录与正文内
+    // 目录抽屉同一组件；一列/三列、正倒序、每段多少全局持久化，两处打开一致，
+    // 不因入口不同变样。影视选集不走这套偏好。
+    val chapterDirectory = displayUnit == "章" || displayUnit == "话"
+    val context = LocalContext.current
+    val directoryPrefs = remember(context) {
+        context.getSharedPreferences("chapter_directory_v1", android.content.Context.MODE_PRIVATE) }
     var toolsExpanded by rememberSaveable(stateKey) { mutableStateOf(true) }
     val keyboard = LocalFocusManager.current
     var browseGroup by rememberSaveable(stateKey) { mutableIntStateOf(selectedGroup) }
-    var reversed by rememberSaveable(stateKey) { mutableStateOf(false) }
-    var listMode by rememberSaveable(stateKey) { mutableStateOf(preferList) }
+    var reversed by rememberSaveable(stateKey) {
+        mutableStateOf(chapterDirectory && directoryPrefs.getBoolean("reversed", false)) }
+    var listMode by rememberSaveable(stateKey) {
+        mutableStateOf(if (chapterDirectory) directoryPrefs.getBoolean("list_mode", preferList) else preferList) }
     var query by rememberSaveable(stateKey) { mutableStateOf("") }
     var searchOpen by rememberSaveable(stateKey) { mutableStateOf(focusSearch) }
-    var manualSize by rememberSaveable(stateKey) { mutableIntStateOf(0) }
+    var manualSize by rememberSaveable(stateKey) {
+        mutableIntStateOf(if (chapterDirectory) directoryPrefs.getInt("segment_size", 0) else 0) }
     var page by rememberSaveable(stateKey) { mutableIntStateOf(0) }
     var locate by remember { mutableIntStateOf(0) }
     var anchor by remember { mutableStateOf<SelectionAddress?>(null) }
@@ -124,7 +134,9 @@ fun SelectionPanel(
         val imeVisible = WindowInsets.ime.getBottom(density) > 0
         LaunchedEffect(compact, imeVisible) { if (compact || imeVisible) toolsExpanded = false }
         val headerLimit = SelectionPresentation.toolsBudget(maxHeight.value).dp
-        val titleList = SelectionPresentation.preferTitleList(listMode,
+        // 自由切换（哥哥原话）：章节目录一列/三列只认用户选择，长标题不再
+        // 把三列强制打回一列；影视选集保留原自适应。
+        val titleList = if (chapterDirectory) listMode else SelectionPresentation.preferTitleList(listMode,
             groups.getOrNull(safeGroup)?.episodes.orEmpty().map { it.name }, maxWidth.value, fontScale)
         val size = if (manualSize in listOf(50, 100, 200)) manualSize else SelectionRules.pageSize(maxWidth.value, fontScale, titleList)
         val pages = SelectionRules.pageCount(directory.size, size)
@@ -145,7 +157,7 @@ fun SelectionPanel(
         }
         Column(Modifier.fillMaxSize()) {
             // Persistent compact header leaves directory viewport available in landscape.
-            Row(Modifier.fillMaxWidth().heightIn(min = 52.dp)
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
                 .padding(start = YzSpace.page, end = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -166,42 +178,41 @@ fun SelectionPanel(
                 if (onClose != null) SelectionIcon(dev.yingzhou.app.ui.appGlyph("close"), "收起$title", onClose)
             }
             if (searchOpen) MediaQuery(query, { query = it.take(120) }, "搜索名称、卷册或原始序号",
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).focusRequester(searchFocus))
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp).focusRequester(searchFocus))
+            // 目录顶部收紧（2026-12-26 哥哥真机“过高”）：标题行 48 +
+            // 线路行（线路/定位/跳号同行）48 + 分段行（正倒序/视图/分段/每段同行）48，
+            // 不再标题、线路、工具、分段四层堆叠。
             if (toolsExpanded) Column(Modifier.fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 4.dp)
+                .padding(horizontal = 10.dp, vertical = 2.dp)
                 .clip(YzShape.prowCard)
                 .background(yzQuietBrush(colors.surfaceContainerHigh, colors.surfaceContainer))
                 .border(1.dp, yzEdgeBrush(LocalThemeDark.current, colors.primary,
                     colors.outlineVariant), YzShape.prowCard)
                 .heightIn(max = headerLimit).verticalScroll(rememberScrollState())
-                .padding(horizontal = 8.dp, vertical = 8.dp)) {
+                .padding(horizontal = 6.dp, vertical = 4.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 SelectionSourceRow(groups, safeGroup, onSelect = {
                     keyboard.clearFocus(); browseGroup = it; query = ""; page = 0; anchor = SelectionAddress(it, 0)
                 }, modifier = Modifier.weight(1f), unit = displayUnit, heading = "线路 / 卷册")
-            }
-            Spacer(Modifier.height(2.dp))
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                SelectionIcon(if (reversed) dev.yingzhou.app.ui.appGlyph("down") else dev.yingzhou.app.ui.appGlyph("up"),
-                    if (reversed) "倒序，点击切换正序" else "正序，点击切换倒序", { reversed = !reversed }, selected = reversed)
                 SelectionIcon(dev.yingzhou.app.ui.appGlyph("locate"), "定位当前$displayUnit", {
                     keyboard.clearFocus(); query = ""; browseGroup = selectedGroup
                     anchor = SelectionAddress(selectedGroup, selectedEpisode); locate++
                 }, enabled = groups.getOrNull(selectedGroup)?.episodes?.getOrNull(selectedEpisode) != null)
                 SelectionIcon(dev.yingzhou.app.ui.appGlyph("number"), "输入原始序号跳转", { jumpOpen = true }, enabled = count > 0)
-                SelectionIcon(if (listMode) dev.yingzhou.app.ui.appGlyph("grid") else dev.yingzhou.app.ui.appGlyph("list"),
-                    if (listMode) "切换网格" else "切换完整标题列表", { listMode = !listMode }, selected = listMode)
-                Box(Modifier.clip(YzShape.prowBadge)
-                    .background(colors.primaryContainer.copy(alpha = .75f))
-                    .padding(horizontal = 8.dp, vertical = 3.dp)) {
-                    Text(if (reversed) "倒序" else "正序",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold, color = colors.primary, maxLines = 1)
-                }
             }
-            if (pages > 1) {
-                Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 0.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                dev.yingzhou.app.ui.YzChip(if (reversed) "倒序" else "正序", selected = reversed,
+                    onClick = { reversed = !reversed
+                        if (chapterDirectory) directoryPrefs.edit().putBoolean("reversed", reversed).apply() })
+                if (chapterDirectory) {
+                    dev.yingzhou.app.ui.YzChip("一列", selected = listMode, onClick = {
+                        listMode = true; directoryPrefs.edit().putBoolean("list_mode", true).apply() })
+                    dev.yingzhou.app.ui.YzChip("三列", selected = !listMode, onClick = {
+                        listMode = false; directoryPrefs.edit().putBoolean("list_mode", false).apply() })
+                } else SelectionIcon(if (listMode) dev.yingzhou.app.ui.appGlyph("grid") else dev.yingzhou.app.ui.appGlyph("list"),
+                    if (listMode) "切换网格" else "切换完整标题列表", { listMode = !listMode }, selected = listMode)
+                if (pages > 1) {
                     LazyRow(Modifier.weight(1f), state = rangeList, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         items(pages, key = { it }) { index ->
                             val part = SelectionRules.range(directory.size, index, size)
@@ -213,14 +224,19 @@ fun SelectionPanel(
                                 onClick = { page = index; keyboard.clearFocus() })
                         }
                     }
-                    var sizeMenu by remember { mutableStateOf(false) }
-                    Box {
-                        YzGhostButton("$size / 段", onClick = { sizeMenu = true })
-                        DropdownMenu(expanded = sizeMenu, onDismissRequest = { sizeMenu = false }) {
-                            DropdownMenuItem(text = { Text("自动密度") }, onClick = { manualSize = 0; sizeMenu = false })
-                            listOf(50, 100, 200).forEach { value ->
-                                DropdownMenuItem(text = { Text("每段 $value 项") }, onClick = { manualSize = value; sizeMenu = false })
-                            }
+                } else Spacer(Modifier.weight(1f))
+                // 每段多少恒显（单段时也要能改，改完立刻重新分段）。
+                var sizeMenu by remember { mutableStateOf(false) }
+                Box {
+                    YzGhostButton("每段 $size", onClick = { sizeMenu = true })
+                    DropdownMenu(expanded = sizeMenu, onDismissRequest = { sizeMenu = false }) {
+                        DropdownMenuItem(text = { Text("自动密度" + if (manualSize == 0) " ✓" else "") },
+                            onClick = { manualSize = 0; sizeMenu = false
+                                if (chapterDirectory) directoryPrefs.edit().putInt("segment_size", 0).apply() })
+                        listOf(50, 100, 200).forEach { value ->
+                            DropdownMenuItem(text = { Text("每段 $value 项" + if (manualSize == value) " ✓" else "") },
+                                onClick = { manualSize = value; sizeMenu = false; page = 0
+                                    if (chapterDirectory) directoryPrefs.edit().putInt("segment_size", value).apply() })
                         }
                     }
                 }
@@ -228,18 +244,19 @@ fun SelectionPanel(
             val loaded = groups.sumOf { it.episodes.size }
             if (declaredCount != null && declaredCount != loaded) Text(
                 "源标注 $declaredCount $displayUnit · 已载入 $loaded 项，以实际目录为准",
-                Modifier.padding(horizontal = 8.dp, vertical = 4.dp), style = MaterialTheme.typography.labelSmall,
-                color = colors.onSurfaceVariant)
+                Modifier.padding(horizontal = 6.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall,
+                color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (searching) Text(if (hits == null) "正在搜索全部目录…" else "全目录匹配 ${directory.size} 项 · 保留原序号",
-                Modifier.padding(horizontal = 8.dp, vertical = 4.dp), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                Modifier.padding(horizontal = 6.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall,
+                color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             if (!toolsExpanded) Row(Modifier.fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 4.dp)
+                .padding(horizontal = 10.dp, vertical = 2.dp)
                 .clip(YzShape.prowControl)
                 .background(yzQuietBrush(colors.surfaceContainerHigh, colors.surfaceContainer))
                 .border(1.dp, yzEdgeBrush(LocalThemeDark.current, colors.primary,
                     colors.outlineVariant), YzShape.prowControl)
-                .heightIn(min = 56.dp).padding(start = 12.dp, end = 4.dp),
+                .heightIn(min = 48.dp).padding(start = 10.dp, end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 YzWakeMark(height = 18.dp)
                 Spacer(Modifier.width(8.dp))
@@ -275,16 +292,20 @@ fun SelectionPanel(
                     actionLabel = if (searching && hits != null) "清空搜索" else "",
                     onAction = if (searching && hits != null) ({ keyboard.clearFocus(); query = "" }) else null)
             } else if (titleList) LazyColumn(Modifier.fillMaxWidth().weight(1f), state = list,
-                contentPadding = PaddingValues(horizontal = YzSpace.page, vertical = 10.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(YzSpace.chipGap)) {
                 items(window.count(), key = { offset -> directory.addressAt(window.first + offset, reversed).let { "${it.group}:${it.episode}" } },
                     contentType = { "selection-list" }) { offset ->
                     val address = directory.addressAt(window.first + offset, reversed)
                     SelectionEntry(groups, address, selectedGroup, selectedEpisode, displayUnit, searching, true, onSelect)
                 }
-            } else LazyVerticalGrid(columns = GridCells.Adaptive((SelectionPresentation.GRID_CELL_DP * fontScale.coerceAtLeast(1f)).dp),
+            } else LazyVerticalGrid(
+                // 章节/话数目录固定三列等高（宽屏四列防格子过宽）；影视集号仍自适应多列。
+                columns = if (displayUnit == "章" || displayUnit == "话")
+                    GridCells.Fixed(if (maxWidth.value > 640f) 4 else SelectionPresentation.CHAPTER_GRID_COLUMNS)
+                else GridCells.Adaptive((SelectionPresentation.GRID_CELL_DP * fontScale.coerceAtLeast(1f)).dp),
                 modifier = Modifier.fillMaxWidth().weight(1f), state = grid,
-                contentPadding = PaddingValues(horizontal = YzSpace.page, vertical = 10.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(YzSpace.chipGap),
                 verticalArrangement = Arrangement.spacedBy(YzSpace.chipGap)) {
                 items(window.count(), key = { offset -> directory.addressAt(window.first + offset, reversed).let { "${it.group}:${it.episode}" } },
@@ -321,7 +342,8 @@ private fun SelectionEntry(groups: List<PlayGroup>, address: SelectionAddress, s
 /**
  * 集数格（夜航）：选中 = 船头形主色渐变面 + 色影 + 白字（形状与面色双信号），
  * 未选中 = 静默玻璃面 + 渐变描边，按压弹性回弹；无地址格降透明且不可点。
- * No fixed text height: two-line titles and larger accessibility fonts grow with the cell.
+ * 网格格等高（2026-12-26）：固定高随字号缩放，标题两行封顶省略占满上部，
+ * 序号单行固定贴底，一行/两行标题的格子不再高低不一。
  */
 @Composable
 fun SelectionCell(name: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier,
@@ -332,8 +354,12 @@ fun SelectionCell(name: String, selected: Boolean, onClick: () -> Unit, modifier
     val display = if (compactNumber) episodeDisplayLabel(name, unit) else name
     val shape = if (list) YzShape.prowControl else YzShape.prowCard
     val source = remember { MutableInteractionSource() }
+    val fontScale = LocalDensity.current.fontScale
     Box(
-        modifier.fillMaxWidth().heightIn(min = 52.dp)
+        modifier.fillMaxWidth()
+            .then(if (list) Modifier.heightIn(min = 52.dp)
+                else Modifier.height((SelectionPresentation.CELL_HEIGHT_DP *
+                    fontScale.coerceIn(1f, 1.3f)).dp))
             .alpha(if (enabled) 1f else .5f)
             .then(if (enabled) Modifier.yzPressScale(source, .96f) else Modifier)
             .then(if (selected && enabled) Modifier.shadow(YzElevation.selected, shape,
@@ -354,13 +380,15 @@ fun SelectionCell(name: String, selected: Boolean, onClick: () -> Unit, modifier
             },
     ) {
         Box(Modifier.matchParentSize().background(yzSheenBrush(dark)))
-        Row(Modifier.fillMaxWidth()
-            .padding(horizontal = if (list) 14.dp else 8.dp, vertical = 10.dp),
+        Row(Modifier.fillMaxWidth().then(if (list) Modifier else Modifier.fillMaxHeight())
+            .padding(horizontal = if (list) 14.dp else 8.dp, vertical = if (list) 10.dp else 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = if (list) Arrangement.Start else Arrangement.Center) {
-            Column(Modifier.weight(1f, fill = list),
+            Column(Modifier.weight(1f, fill = list)
+                    .then(if (list) Modifier else Modifier.fillMaxHeight()),
                 horizontalAlignment = if (list) Alignment.Start else Alignment.CenterHorizontally) {
                 Text(display,
+                    modifier = if (list) Modifier else Modifier.weight(1f),
                     style = if (list) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.labelLarge,
                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                     color = when {
@@ -368,9 +396,11 @@ fun SelectionCell(name: String, selected: Boolean, onClick: () -> Unit, modifier
                         !enabled -> colors.outline
                         else -> colors.onSurface
                     },
-                    maxLines = if (list) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
-                if (subtitle != null) Text(subtitle, Modifier.padding(top = 3.dp),
                     maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    textAlign = if (list) androidx.compose.ui.text.style.TextAlign.Start
+                        else androidx.compose.ui.text.style.TextAlign.Center)
+                if (subtitle != null) Text(subtitle, Modifier.padding(top = 3.dp),
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.labelSmall,
                     color = if (selected) colors.onPrimary.copy(alpha = .85f)
                         else colors.onSurfaceVariant)

@@ -29,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -46,6 +47,7 @@ import dev.yingzhou.app.player.*
 import dev.yingzhou.app.ui.appGlyph
 import dev.yingzhou.app.ui.rememberYzTapHaptic
 import dev.yingzhou.app.ui.yzPressable
+import dev.yingzhou.app.ui.yzLiquidGlass
 
 // 作者：无聊
 /**
@@ -102,7 +104,11 @@ fun PlaybackFunctionPanel(options: PlaybackDisplayOptions, onOptions: (PlaybackD
     timerMinutes: Int = 0,
     // 当前内核与轨道当前值（真实状态）：画面页切核入口、轨道行显当前值，
     // IJK/MPV 不提供轨道表/字幕样式时明说，不摆假状态。
-    kernelId: String = "exo", onKernel: () -> Unit = {},
+    kernelId: String = "exo",
+    // 内核小下拉同顶栏口径：行下锚定小筛选，不跳页不弹整页框。
+    kernelSelection: String = kernelId,
+    kernelCapabilities: List<dev.yingzhou.app.player.kernel.KernelCapability> = emptyList(),
+    onSelectKernel: (String) -> Unit = {},
     subtitleTrackLabel: String = "", audioTrackLabel: String = "",
     videoTrackLabel: String = "") {
     val colors = MaterialTheme.colorScheme
@@ -137,16 +143,22 @@ fun PlaybackFunctionPanel(options: PlaybackDisplayOptions, onOptions: (PlaybackD
             Surface(
                 Modifier
                     .then(if (landscape) Modifier.width(PlayerFunctionLayoutRules
-                              .landscapePanelWidthDp(maxWidth.value).dp).fillMaxHeight()
+                              .landscapePanelWidthDp(maxWidth.value).dp)
+                              .fillMaxHeight(PlayerFunctionLayoutRules
+                                  .FUNCTION_PANEL_LANDSCAPE_FRACTION)
                           else Modifier.fillMaxWidth().widthIn(max =
                               PlayerFunctionLayoutRules.PORTRAIT_PANEL_MAX_WIDTH_DP.dp)
                               .fillMaxHeight(PlayerFunctionLayoutRules
-                                  .PORTRAIT_PANEL_HEIGHT_FRACTION))
+                                  .FUNCTION_PANEL_PORTRAIT_FRACTION))
                     .clickable(interactionSource = remember { MutableInteractionSource() },
-                        indication = null, onClick = {}),
-                shape = if (landscape) RoundedCornerShape(topStart = 18.dp, bottomStart = 18.dp)
+                        indication = null, onClick = {})
+                    .playerPanelSurface(colors,
+                        if (landscape) RoundedCornerShape(18.dp)
+                        else dev.yingzhou.app.ui.YzShape.prowSheet),
+                shape = if (landscape) RoundedCornerShape(18.dp)
                         else dev.yingzhou.app.ui.YzShape.prowSheet,
-                color = colors.surface, tonalElevation = 2.dp, shadowElevation = 12.dp) {
+                color = androidx.compose.ui.graphics.Color.Transparent,
+                tonalElevation = 0.dp, shadowElevation = 12.dp) {
                 Column(Modifier.safeDrawingPadding().imePadding()) {
                     if (!landscape) Box(Modifier.fillMaxWidth().padding(top = 10.dp),
                         contentAlignment = Alignment.Center) {
@@ -154,10 +166,12 @@ fun PlaybackFunctionPanel(options: PlaybackDisplayOptions, onOptions: (PlaybackD
                             .clip(RoundedCornerShape(2.dp))
                             .background(colors.outlineVariant))
                     }
-                    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("播放功能", style = MaterialTheme.typography.titleLarge,
+                    Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        YzWakeMark(height = 18.dp)
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                            Text("播放功能", style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold, maxLines = 1)
                             Text("倍速 ${PlaybackSpeedRules.label(speed)} · ${FunctionPanelRules.ratioLabel(ratio)}" +
                                 " · 弹幕${if (options.showDanmaku) "开" else "关"}" +
@@ -172,20 +186,15 @@ fun PlaybackFunctionPanel(options: PlaybackDisplayOptions, onOptions: (PlaybackD
                                 fontWeight = FontWeight.Bold)
                         }
                     }
-                    // 页签行：彩色图标块 + 文字，选中实心主色舱。
+                    // 页签行：彩色图标块 + 文字，选中玻璃金舱。
                     Row(Modifier.fillMaxWidth()
                         .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = pm.horizontalPadding.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        .padding(horizontal = pm.horizontalPadding.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         FunctionPanelTabs.tabs.forEach { entry ->
                             val selected = tab == entry
-                            Row(Modifier.clip(RoundedCornerShape(14.dp))
-                                .background(if (selected) colors.primary
-                                    else colors.surfaceContainerHigh)
-                                .border(1.dp,
-                                    if (selected) colors.primary
-                                    else colors.outlineVariant.copy(alpha = .4f),
-                                    RoundedCornerShape(14.dp))
+                            Row(Modifier.yzLiquidGlass(colors,
+                                    RoundedCornerShape(12.dp), selected = selected)
                                 .yzPressable(onClick = { tab = entry },
                                     pressedScale = .96f)
                                 .semantics {
@@ -194,12 +203,12 @@ fun PlaybackFunctionPanel(options: PlaybackDisplayOptions, onOptions: (PlaybackD
                                         if (selected) "，当前页签" else ""
                                 }
                                 .heightIn(min = 48.dp)
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 dev.yingzhou.app.ui.YzGlassIconTile(
                                     glyph = entry.icon, seed = entry.label,
-                                    size = 30.dp, active = selected)
+                                    size = 24.dp, active = selected)
                                 Text(entry.label,
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = if (selected) FontWeight.Bold
@@ -212,8 +221,8 @@ fun PlaybackFunctionPanel(options: PlaybackDisplayOptions, onOptions: (PlaybackD
                     }
                     Column(Modifier.fillMaxWidth().weight(1f)
                         .verticalScroll(rememberScrollState(tab))
-                        .padding(horizontal = pm.horizontalPadding.dp, vertical = 6.dp)
-                        .padding(bottom = 20.dp),
+                        .padding(horizontal = pm.horizontalPadding.dp, vertical = 4.dp)
+                        .padding(bottom = 10.dp),
                         verticalArrangement = Arrangement.spacedBy(pm.sectionGap.dp)) {
                         when (tab) {
                         FunctionPanelTabs.Tab.PLAY -> {
@@ -316,7 +325,7 @@ fun PlaybackFunctionPanel(options: PlaybackDisplayOptions, onOptions: (PlaybackD
                                     "重新加载弹幕", "手动重拉", onReloadDanmaku)
                             }
                             FunctionGroup("弹幕源") {
-                                Box(Modifier.padding(vertical = 10.dp)) {
+                                Box(Modifier.padding(vertical = 7.dp)) {
                                     DanmakuSourcePanel(
                                         danmakuStatus = danmakuStatus,
                                         onApplied = {
@@ -329,7 +338,7 @@ fun PlaybackFunctionPanel(options: PlaybackDisplayOptions, onOptions: (PlaybackD
                                 }
                             }
                             FunctionGroup("弹幕显示") {
-                                Box(Modifier.padding(vertical = 6.dp)) {
+                                Box(Modifier.padding(vertical = 4.dp)) {
                                     Column { DanmakuSettings(options, onOptions, onToggleDanmaku = onToggleDanmaku) }
                                 }
                             }
@@ -389,9 +398,16 @@ fun PlaybackFunctionPanel(options: PlaybackDisplayOptions, onOptions: (PlaybackD
                                 FunctionAction("hd", "清晰度 / 视频轨", videoTrackLabel, pm.rowMinHeight) {
                                     onTrack(C.TRACK_TYPE_VIDEO) }
                                 Hairline(inset = true)
-                                FunctionAction("kernel", "播放内核",
-                                    FunctionPanelRules.kernelDisplayLabel(kernelId),
-                                    pm.rowMinHeight) { onKernel() }
+                                Box {
+                                    var kernelMenu by remember { mutableStateOf(false) }
+                                    FunctionAction("kernel", "播放内核",
+                                        FunctionPanelRules.kernelDisplayLabel(kernelId),
+                                        pm.rowMinHeight) { kernelMenu = true }
+                                    KernelSmallDropdown(kernelMenu, kernelId,
+                                        kernelCapabilities, kernelSelection,
+                                        onSelect = onSelectKernel,
+                                        onDismiss = { kernelMenu = false })
+                                }
                                 Hairline(inset = true)
                                 FunctionAction("settings", "解码与缓冲", "", pm.rowMinHeight) { onDecoder() }
                             }
@@ -415,7 +431,7 @@ fun PlaybackFunctionPanel(options: PlaybackDisplayOptions, onOptions: (PlaybackD
                                     Triple("电量", options.showBattery,
                                         { v: Boolean -> onOptions(options.copy(showBattery = v)) }),
                                 )
-                                Column(Modifier.padding(vertical = 10.dp),
+                                Column(Modifier.padding(vertical = 7.dp),
                                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     overlays.chunked(2).forEach { rowItems ->
                                         Row(Modifier.fillMaxWidth(),
@@ -433,7 +449,7 @@ fun PlaybackFunctionPanel(options: PlaybackDisplayOptions, onOptions: (PlaybackD
                             // 插件播放功能区宿主位：无启用插件声明
                             // player_action 时不渲染。
                             FunctionGroup("未接线", caption = "不摆假键") {
-                                Column(Modifier.padding(vertical = 10.dp),
+                                Column(Modifier.padding(vertical = 7.dp),
                                     verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Text("投屏：尚未接线，暂不支持。",
                                         style = MaterialTheme.typography.bodyMedium,
@@ -481,14 +497,16 @@ private fun ControlHead(icon: String, label: String, value: String) {
 private fun Segmented(labels: List<String>, selectedIndex: Int,
     semanticsPrefix: String, minHeightDp: Int = 48, onPick: (Int) -> Unit) {
     val c = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-        .background(c.surfaceContainerHigh).padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    Row(Modifier.fillMaxWidth()
+        .yzLiquidGlass(c, RoundedCornerShape(12.dp), elevation = 2.dp)
+        .padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp)) {
         labels.forEachIndexed { index, label ->
             val selected = index == selectedIndex
             Box(Modifier.weight(1f)
-                .clip(YzShape.prowControl)
-                .background(if (selected) c.primary else c.surface.copy(alpha = 0f))
+                .minimumInteractiveComponentSize()
+                .then(if (selected) Modifier.yzLiquidGlass(c, YzShape.prowControl,
+                    selected = true) else Modifier.clip(YzShape.prowControl))
                 .yzPressable(onClick = { onPick(index) }, pressedScale = .95f)
                 .semantics {
                     this.selected = selected
@@ -497,7 +515,7 @@ private fun Segmented(labels: List<String>, selectedIndex: Int,
                 }
                 .heightIn(min = minHeightDp.dp).padding(horizontal = 2.dp),
                 contentAlignment = Alignment.Center) {
-                // 优化53：分段选中实心主色+✓，与单选行同一语言。
+                // 优化53：分段选中玻璃金+✓，与单选行同一语言。
                 Row(verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                     if (selected) Icon(appGlyph("check"), null,
@@ -519,28 +537,25 @@ private fun RowScope.StateTile(minHeightDp: Int, icon: String, label: String, va
     active: Boolean, chevron: Boolean = false, expanded: Boolean = false,
     onClick: () -> Unit) {
     val c = MaterialTheme.colorScheme
-    Row(Modifier.weight(1f).clip(RoundedCornerShape(18.dp))
-        .background(if (active || expanded) c.primaryContainer
-                    else c.surfaceContainerHigh)
-        .border(1.dp, if (expanded) c.primary
-                      else if (active) c.primary.copy(alpha = .5f)
-                      else c.outlineVariant.copy(alpha = .4f), RoundedCornerShape(18.dp))
+    Row(Modifier.weight(1f).yzLiquidGlass(c, RoundedCornerShape(14.dp),
+            selected = active || expanded)
         .yzPressable(onClick = onClick, pressedScale = .96f)
         .semantics { contentDescription = "$label，$value" +
             if (expanded) "，已展开" else "" }
-        .heightIn(min = minHeightDp.dp).padding(horizontal = 12.dp, vertical = 10.dp),
+        .heightIn(min = minHeightDp.dp).padding(horizontal = 10.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         // 状态舱图标块：每功能固定配色，激活/展开时光晕+满饱和。
         dev.yingzhou.app.ui.YzGlassIconTile(
-            glyph = icon, seed = label, size = 36.dp,
+            glyph = icon, seed = label, size = 32.dp,
             active = active || expanded)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
             Text(label, style = MaterialTheme.typography.labelMedium,
-                color = c.onSurfaceVariant, maxLines = 1)
+                color = if (active || expanded) c.onPrimary.copy(alpha = .75f)
+                    else c.onSurfaceVariant, maxLines = 1)
             Text(value, style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
-                color = if (active) c.onSurface else c.onSurfaceVariant,
+                color = if (active || expanded) c.onPrimary else c.onSurfaceVariant,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (chevron) {
@@ -558,13 +573,11 @@ private fun RowScope.StateTile(minHeightDp: Int, icon: String, label: String, va
 private fun RowScope.Shortcut(minHeightDp: Int, icon: String, label: String, caption: String,
     onClick: () -> Unit) {
     val c = MaterialTheme.colorScheme
-    Column(Modifier.weight(1f).clip(RoundedCornerShape(18.dp))
-        .background(c.surfaceContainerLow)
-        .border(1.dp, c.outlineVariant.copy(alpha = .4f), RoundedCornerShape(18.dp))
+    Column(Modifier.weight(1f).yzLiquidGlass(c, RoundedCornerShape(14.dp))
         .yzPressable(onClick = onClick, pressedScale = .96f)
         .semantics { contentDescription = "$label，$caption" }
-        .heightIn(min = minHeightDp.dp).padding(vertical = 12.dp, horizontal = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+        .heightIn(min = minHeightDp.dp).padding(vertical = 8.dp, horizontal = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally) {
         dev.yingzhou.app.ui.YzGlassIconTile(
             glyph = icon, seed = label,
@@ -589,7 +602,7 @@ private fun FunctionGroup(title: String, caption: String = "",
     content: @Composable ColumnScope.() -> Unit) {
     val c = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(start = 2.dp, bottom = 8.dp),
+        Row(Modifier.padding(start = 2.dp, bottom = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             YzWakeMark(height = 14.dp)
@@ -598,11 +611,14 @@ private fun FunctionGroup(title: String, caption: String = "",
                 fontWeight = FontWeight.Bold, color = c.onSurface)
             if (caption.isNotEmpty()) Text(caption,
                 style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
+            // 暖金发丝线：组头设计元素，与播放数据卡头同语言。
+            Spacer(Modifier.weight(.35f).height(1.dp)
+                .background(Brush.horizontalGradient(listOf(
+                    c.primary.copy(alpha = .55f), c.primary.copy(alpha = 0f)))))
         }
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
-            .background(c.surfaceContainerLow)
-            .border(1.dp, c.outlineVariant.copy(alpha = .4f), RoundedCornerShape(18.dp))
-            .padding(horizontal = 14.dp, vertical = 4.dp), content = content)
+        Column(Modifier.fillMaxWidth()
+            .yzLiquidGlass(c, RoundedCornerShape(14.dp), elevation = 2.dp)
+            .padding(horizontal = 10.dp, vertical = 2.dp), content = content)
     }
 }
 

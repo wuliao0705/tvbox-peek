@@ -23,9 +23,16 @@ object PlayerControlsRules {
      *  编码徽章高/字号与详情角标同档，图标只用 20/22 两档不混 21/23/24。 */
     const val FEEDBACK_SP = 17
     const val SEEK_HINT_SP = 15
-    const val BADGE_HEIGHT_DP = 22
-    const val BADGE_SP = 11
+    const val BADGE_HEIGHT_DP = 18
+    const val BADGE_SP = 10
     const val TOP_ICON_DP = 22
+
+    /** 内核小下拉（哥哥 2026-12-26）：点顶栏内核名只弹锚定小筛选，
+     *  不跳转页面/不弹整页对话框；比参考图再小一档，宽 148、
+     *  每项 40 高，四档总高约 168dp，贴右上不遮画面中央。 */
+    const val KERNEL_DROPDOWN_WIDTH_DP = 148
+    const val KERNEL_DROPDOWN_ITEM_DP = 40
+    const val KERNEL_DROPDOWN_SP = 13
 
     /** 各档尺寸（dp/sp 整数，UI 层转 .dp/.sp）。 */
     data class Metrics(
@@ -63,25 +70,26 @@ object PlayerControlsRules {
     fun metrics(mode: Mode): Metrics = when (mode) {
         // 竖屏小窗：中央键收一号、行高收紧，但行动行触控高不低于 48。
         Mode.COMPACT -> Metrics(
-            horizontalPadding = 12, topBarHeight = 48, titleSp = 14,
-            playDisc = 64, playIcon = 30, skipTarget = 56, skipIcon = 30,
-            centerGap = 24, progressRowHeight = 44, actionRowHeight = 48,
+            horizontalPadding = 2, topBarHeight = 44, titleSp = 12,
+            playDisc = 48, playIcon = 18, skipTarget = 48, skipIcon = 18,
+            centerGap = 16, progressRowHeight = 44, actionRowHeight = 48,
             bottomPadding = 2, scrimTop = 76, scrimBottom = 104,
             actionIcon = 20, actionLabelSp = 13,
         )
         Mode.PORTRAIT -> Metrics(
-            horizontalPadding = 12, topBarHeight = 52, titleSp = 15,
-            playDisc = 68, playIcon = 32, skipTarget = 56, skipIcon = 32,
-            centerGap = 28, progressRowHeight = 48, actionRowHeight = 48,
+            horizontalPadding = 2, topBarHeight = 48, titleSp = 13,
+            playDisc = 48, playIcon = 20, skipTarget = 48, skipIcon = 20,
+            centerGap = 20, progressRowHeight = 48, actionRowHeight = 48,
             bottomPadding = 4, scrimTop = 88, scrimBottom = 116,
             actionIcon = 20, actionLabelSp = 13,
         )
-        // 横屏全屏：左右留拇指边距，中央键与间距放大防误触。
+        // 横屏全屏：左上返回/剧名/徽章贴最边上（哥哥 2026-12-26，
+        // 横屏一样），边距只留 4；中央键与间距放大防误触。
         Mode.FULLSCREEN -> Metrics(
-            horizontalPadding = 24, topBarHeight = 56, titleSp = 17,
-            playDisc = 72, playIcon = 36, skipTarget = 60, skipIcon = 34,
-            centerGap = 36, progressRowHeight = 48, actionRowHeight = 52,
-            bottomPadding = 8, scrimTop = 96, scrimBottom = 132,
+            horizontalPadding = 4, topBarHeight = 52, titleSp = 14,
+            playDisc = 52, playIcon = 22, skipTarget = 52, skipIcon = 22,
+            centerGap = 24, progressRowHeight = 48, actionRowHeight = 52,
+            bottomPadding = 4, scrimTop = 96, scrimBottom = 132,
             actionIcon = 20, actionLabelSp = 13,
         )
     }
@@ -163,6 +171,29 @@ object PlayerControlsRules {
 
     /** 时钟/电量只在全屏出现：竖屏小窗顶栏让给片名与内核/数据键。 */
     fun showClockBattery(mode: Mode): Boolean = mode == Mode.FULLSCREEN
+
+    /** 徽章行只在非紧凑档单独成行：竖屏小窗高约 202dp，顶栏+徽章行+
+     *  中央盘+进度+行动行必然超高重叠（真机截图橙圈）；紧凑档徽章
+     *  并入顶栏副行文字，信息不丢、不占行。 */
+    fun showBadgeRow(mode: Mode): Boolean = mode != Mode.COMPACT
+
+    /** 中央盘面视觉直径（触控 target 不变）：紧凑档盘面收小一号，
+     *  与徽章并行后整套 chrome 装进 202dp 小窗不重叠。 */
+    /** 中央三键盘面同等小尺寸（哥哥 2026-12-26：不能一大一小、
+     *  遮挡太多）：暂停/前集/后集恒同直径小盘（36/40/44），
+     *  触控 target 仍 ≥48；其余键全贴上下左右边缘，中间只留三键。 */
+    fun centerDiscDp(mode: Mode, play: Boolean): Int = when (mode) {
+        Mode.COMPACT -> 36
+        Mode.PORTRAIT -> 40
+        Mode.FULLSCREEN -> 44
+    }
+
+    /** 紧凑档 chrome 视觉总高预算：顶栏+中央盘+进度+行动 ≤202。 */
+    fun compactChromeVisualHeight(): Int {
+        val m = metrics(Mode.COMPACT)
+        return m.topBarHeight + centerDiscDp(Mode.COMPACT, true) +
+            m.progressRowHeight + m.actionRowHeight + m.bottomPadding
+    }
 
     /** 剩余时长只在非紧凑档出现：小窗进度条行程优先，不被两端时间夹短。 */
     fun showRemaining(mode: Mode): Boolean = mode != Mode.COMPACT
@@ -257,36 +288,39 @@ object PlayerControlsRules {
 
     /** 显面键序令牌：中央与行动行位置恒定，横竖只变尺寸不变序。 */
     val centerKeyOrder = listOf("prev-episode", "play-pause", "next-episode")
-    // 优化58 路3：字幕沉入功能面板「声音字幕」组（功能不删），
-    // 行动行第四键改为「更多」（功能面板入口自顶栏下沉）。
-    val actionKeyOrder = listOf("episodes", "speed", "more", "fullscreen")
+    // 选集恒播放区右上角、「更多」在底边玻璃条（哥哥 2026-12-26）；
+    // 切换播放源/播放信息不显示在播放区，收进更多面板。
+    val actionKeyOrder = listOf("speed", "more", "fullscreen")
 
-    /**
-     * 一级平面目标上限（优化58 路3，AI 设计 L1 口径）：顶栏+行动行
-     * 合计最多 7 个可操作目标，中央传输三键与进度条另计。
-     * 竖屏：返回/内核/播放数据 + 选集/倍速/更多/全屏 = 7；
-     * 横屏全屏：内核/播放数据/锁定 + 选集/倍速/更多/退出 = 7
-     * （全屏返回与「退出」同义只留一个，右上恒内核+播放数据，
-     * 弹幕/字幕在功能面板内，不回一级平面）。
-     */
-    const val MAX_PLANE_TARGETS = 7
+    /** 横屏四边锚定键位（哥哥 2026-12-26：横屏功能没在边界上、
+     *  有的不需要显示、有的没显示，布局大升级）：
+     *  顶边左返回+剧名徽章、右上角恒选集（切换播放源/更多/
+     *  播放信息不显示在这，哥哥 2026-12-26）；
+     *  左边中画面比例、右边中锁屏；中央只留三小键同等；
+     *  底边只留必要：左-10s/+10s，右倍速/弹幕/更多/退出，
+     *  两组分贴左右边界、中间留空。内核切换/播放信息/定时/
+     *  字幕/音轨与低频功能全收进「更多」面板（页签内真生效）。 */
+    val topRightKeyOrder = listOf("episodes")
+    val sideKeyOrder = listOf("ratio", "lock-controls")
+    val fullscreenBottomKeyOrder = listOf(
+        "seek-back-10", "seek-forward-10",
+        "speed", "danmaku", "more", "exit-fullscreen",
+    )
+    /** 底边左组键数：左组贴左边界，其余贴右边界。 */
+    const val FULLSCREEN_BOTTOM_LEFT_KEYS = 2
 
+    /** 一级平面键（横屏按哥哥 2026-12-26 点名补齐弹幕等必要键，
+     *  不再套旧「最多 7 个」上限把必要功能藏进面板；低频收更多）。 */
     fun planeKeys(fullscreen: Boolean): List<String> = if (fullscreen) {
-        listOf(
-            "kernel-switch", "playback-info", "lock-controls",
-            "episodes", "speed", "more", "fullscreen",
-        )
+        topRightKeyOrder + sideKeyOrder + fullscreenBottomKeyOrder
     } else {
-        listOf(
-            "back", "kernel-switch", "playback-info",
-            "episodes", "speed", "more", "fullscreen",
-        )
+        listOf("back") + topRightKeyOrder + actionKeyOrder
     }
 
     /**
      * 内核键图标显隐：横屏全屏/宽竖屏图标+内核名；窄竖屏（<400dp）
      * 只显内核名，把宽度还给片名——键面状态不丢、触控高不降。
-     * 内核切换与播放数据恒在顶栏右（优化50 点名），弹幕不回顶栏。
+     * 内核切换与播放信息不显示在播放区（哥哥 2026-12-26），在更多面板内；此规则仅面板内核行图标口径。
      */
     fun kernelShowsIcon(mode: Mode, widthDp: Float): Boolean =
         mode == Mode.FULLSCREEN || widthDp >= 400f

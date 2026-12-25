@@ -37,7 +37,7 @@ import dev.yingzhou.app.ui.yzEdgeBrush
  */
 @Composable
 internal fun MediaPoster(pic: String, title: String, modifier: Modifier,
-    badges: List<String> = emptyList()) {
+    badges: List<String> = emptyList(), badgeMinRows: Int = 0) {
     val c = MaterialTheme.colorScheme
     val dark = LocalThemeDark.current
     val shape = YzShape.prowPoster
@@ -65,11 +65,11 @@ internal fun MediaPoster(pic: String, title: String, modifier: Modifier,
         if (!loaded) Column(Modifier.padding(horizontal = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            YzWakeMark(height = 13.dp, color = Color.White.copy(alpha = .75f))
+            YzWakeMark(height = 13.dp, color = c.onPrimary.copy(alpha = .78f))
             Text(dev.yingzhou.app.ui.search.posterPlaceholderTitle(title),
                 style = MaterialTheme.typography.titleSmall.copy(letterSpacing = .5.sp),
                 fontWeight = FontWeight.Bold,
-                color = Color.White, maxLines = 3,
+                color = c.onPrimary, maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         }
@@ -97,8 +97,16 @@ internal fun MediaPoster(pic: String, title: String, modifier: Modifier,
     }
     // 徽章在图外下方全显（不截断）：不压海报片名/主体，不遮标题；
     // 样式/大小/排列/分组单枚开关由共享 BadgeRow+MediaBadges 真消费。
-    if (badges.isNotEmpty()) {
-        BadgeRow(badges, Modifier.padding(top = 4.dp).fillMaxWidth())
+    if (badges.isNotEmpty() || badgeMinRows > 0) {
+        // 网格等高：徽章区至少预留固定行高（单排 1 行/双排 2 行），
+        // 无徽章的卡也占同样高度；徽章更多时整行一起长高不截断。
+        val settings = dev.yingzhou.app.data.BadgeSettingsState.current.normalized()
+        val rows = maxOf(badgeMinRows,
+            if (settings.layout == dev.yingzhou.app.data.BadgeLayout.DOUBLE_ROW) 2 else 1)
+        Box(Modifier.padding(top = 4.dp).fillMaxWidth()
+            .heightIn(min = (rows * (settings.sizePx + 10)).dp)) {
+            if (badges.isNotEmpty()) BadgeRow(badges, Modifier.fillMaxWidth())
+        }
     }
     }
 }

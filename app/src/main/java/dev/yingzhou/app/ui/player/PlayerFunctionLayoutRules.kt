@@ -18,9 +18,9 @@ package dev.yingzhou.app.ui.player
  *
  * 横竖屏分别设计：
  * - 竖屏：视频是上方小窗，控件紧凑档；功能面板底部贴边抽屉
- *   （宽吃满、上限 560dp、高 92%），行高宽松（拇指单手下滑够得着）。
+ *   （宽吃满、上限 560dp、高 68% 紧凑），行高宽松（拇指单手下滑够得着）。
  * - 横屏：全屏沉浸，左右留拇指边距、中央键放大、顶栏多出锁定与
- *   时钟电量；功能面板右侧贴边（宽取 min(400dp, 屏宽 46%)，不
+ *   时钟电量；功能面板右侧贴边（宽取 min(360dp, 屏宽 42%)、高 88%，不
  *   遮满画面），高度稀缺所以行高收紧一档，但触控目标恒 ≥48dp。
  *
  * 尺寸规格统一：一切可点目标 ≥48dp（Material 触控下限）；同层级
@@ -53,16 +53,18 @@ object PlayerFunctionLayoutRules {
         Entry("play-pause", Tier.HIGH, Zone.CENTER, Zone.CENTER, 64),
         Entry("prev-next-episode", Tier.HIGH, Zone.CENTER, Zone.CENTER, 56),
         Entry("progress-seek", Tier.HIGH, Zone.PROGRESS, Zone.PROGRESS, 44),
-        Entry("episodes", Tier.HIGH, Zone.BOTTOM_ACTION, Zone.BOTTOM_ACTION, 48),
+        // 选集恒播放区右上角（哥哥 2026-12-26 纠正）。
+        Entry("episodes", Tier.HIGH, Zone.TOP_RIGHT, Zone.TOP_RIGHT, 48),
         Entry("speed", Tier.HIGH, Zone.BOTTOM_ACTION, Zone.BOTTOM_ACTION, 48),
-        // 字幕沉入功能面板「声音字幕」组；功能入口自顶栏下沉行动行
-        // 「更多」，一级平面（顶栏+行动行）压到 7 个目标。
+        // 字幕沉入功能面板「声音字幕」组；「更多」在底边玻璃条
+        // （哥哥 2026-12-26：顶右不显示切换播放源/更多/播放信息）。
         Entry("subtitle-toggle", Tier.MID, Zone.PANEL_GROUP, Zone.PANEL_GROUP, 48),
         Entry("fullscreen", Tier.HIGH, Zone.BOTTOM_ACTION, Zone.BOTTOM_ACTION, 48),
         Entry("function-panel-entry", Tier.HIGH, Zone.BOTTOM_ACTION, Zone.BOTTOM_ACTION, 48),
-        // 用户点名顶栏例外（优化50）：切当前内核/看播放数据
-        Entry("kernel-switch", Tier.MID, Zone.TOP_RIGHT, Zone.TOP_RIGHT, 48),
-        Entry("playback-info", Tier.MID, Zone.TOP_RIGHT, Zone.TOP_RIGHT, 48),
+        // 内核切换/播放信息不显示在播放区，收进更多面板真入口：
+        // 内核在「画面」页签小下拉、播放信息在「播放」页签快捷卡。
+        Entry("kernel-switch", Tier.MID, Zone.PANEL_GROUP, Zone.PANEL_GROUP, 48),
+        Entry("playback-info", Tier.MID, Zone.PANEL_QUICK, Zone.PANEL_QUICK, 48),
         // 锁定只在横屏全屏出现：竖屏小窗锁了反而挡操作
         Entry("lock-controls", Tier.MID, Zone.SETTINGS_PAGE, Zone.TOP_RIGHT, 48),
         // 中频面板首屏
@@ -114,21 +116,32 @@ object PlayerFunctionLayoutRules {
     fun panelMetrics(landscape: Boolean): PanelMetrics =
         if (landscape) PanelMetrics(
             // 横屏高度稀缺：行高收一档，首屏尽量多露一组。
-            tileMinHeight = 64, shortcutMinHeight = 72, rowMinHeight = 52,
-            segmentedMinHeight = 48, sectionGap = 14,
-            horizontalPadding = 14, tileGap = 8,
+            tileMinHeight = 52, shortcutMinHeight = 58, rowMinHeight = 48,
+            segmentedMinHeight = 44, sectionGap = 8,
+            horizontalPadding = 10, tileGap = 6,
         ) else PanelMetrics(
-            tileMinHeight = 72, shortcutMinHeight = 84, rowMinHeight = 56,
-            segmentedMinHeight = 48, sectionGap = 20,
-            horizontalPadding = 16, tileGap = 10,
+            tileMinHeight = 54, shortcutMinHeight = 60, rowMinHeight = 50,
+            segmentedMinHeight = 44, sectionGap = 9,
+            horizontalPadding = 12, tileGap = 7,
         )
 
     /** 横屏面板宽：min(400, 屏宽 46%)，小横屏不遮满画面。 */
     fun landscapePanelWidthDp(screenWidthDp: Float): Float =
-        minOf(400f, screenWidthDp * 0.46f).coerceAtLeast(300f)
+        minOf(360f, screenWidthDp * 0.42f).coerceAtLeast(280f)
 
     /** 竖屏面板高占比：留一条画面可见，知道还在播什么。 */
-    const val PORTRAIT_PANEL_HEIGHT_FRACTION = 0.92f
+    const val PORTRAIT_PANEL_HEIGHT_FRACTION = 0.68f
+
+    /** 横屏面板高占比：不占满屏高，上下留画面。 */
+    const val LANDSCAPE_PANEL_HEIGHT_FRACTION = 0.88f
+
+    /**
+     * 播放功能面板专用高占比（哥哥 2026-12-26：点更多进去过高）：
+     * 比通用面板再收一档，竖屏 58%、横屏 80%，内容区内滚动，
+     * 上方画面多露一截；不连带压设置弹窗/选集抽屉。
+     */
+    const val FUNCTION_PANEL_PORTRAIT_FRACTION = 0.58f
+    const val FUNCTION_PANEL_LANDSCAPE_FRACTION = 0.80f
 
     /** 竖屏面板宽上限：平板/折叠展开不拉满。 */
     const val PORTRAIT_PANEL_MAX_WIDTH_DP = 560
@@ -164,12 +177,12 @@ object PlayerFunctionLayoutRules {
     /** 弹层背景遮罩不透明度：压暗下层，防文字重影又不全黑。 */
     const val SCRIM_ALPHA = 0.45f
 
-    /** 竖屏选集抽屉高占比：留画面可见，线路+分段+集区一屏够用。 */
-    const val PORTRAIT_EPISODE_SHEET_FRACTION = 0.85f
+    /** 竖屏选集抽屉高占比：紧凑 68%，留画面可见，集区内滚动。 */
+    const val PORTRAIT_EPISODE_SHEET_FRACTION = 0.68f
 
     /** 竖屏详情信息弹层默认/展开高占比（点把手切换）。 */
-    const val PORTRAIT_DETAIL_SHEET_FRACTION = 0.66f
-    const val PORTRAIT_DETAIL_SHEET_EXPANDED_FRACTION = 0.92f
+    const val PORTRAIT_DETAIL_SHEET_FRACTION = 0.58f
+    const val PORTRAIT_DETAIL_SHEET_EXPANDED_FRACTION = 0.78f
 
     /**
      * 横屏一切右侧面板/弹窗共用宽规则（功能面板、设置弹窗、选集
@@ -180,18 +193,15 @@ object PlayerFunctionLayoutRules {
         landscapePanelWidthDp(screenWidthDp)
 
     // ---- 优化55 路C 顶栏序/四宫格序/面板动效令牌 ----
-    // 遵 52 分层：顶栏右恒为内核切换→播放数据→(横屏锁定)→功能，
-    // 弹幕开关只在功能面板四宫格，绝不回顶栏（优化50/55 点名）。
+    // 顶栏右恒选集（哥哥 2026-12-26）；切换播放源/更多/播放信息
+    // 不显示在播放区顶右，弹幕开关不回顶栏。
     // 熟悉位置不乱动（Keenable：YouTube 改版被批不可预测）。
 
     /**
-     * 顶栏右键序（左→右，优化58 路3）：恒内核切换+播放数据，
-     * 横屏全屏多锁定；功能入口已下沉行动行「更多」，弹幕不回顶栏。
+     * 顶栏右键序：恒选集（哥哥 2026-12-26 纠正，竖横屏一样）；
+     * 锁定在右边中侧键，不占顶右。
      */
-    fun topRightKeys(landscape: Boolean): List<String> =
-        if (landscape) listOf(
-            "kernel-switch", "playback-info", "lock-controls")
-        else listOf("kernel-switch", "playback-info")
+    fun topRightKeys(landscape: Boolean): List<String> = listOf("episodes")
 
     /** 四宫格行优先序：倍速/比例上行，弹幕/定时下行，横竖同序。 */
     val quickTileOrder = listOf("speed", "ratio", "danmaku-toggle", "timer")

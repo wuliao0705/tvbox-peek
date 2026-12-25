@@ -40,6 +40,7 @@ import dev.yingzhou.app.ui.yzEdgeBrush
 import dev.yingzhou.app.ui.YzSubPageHeader
 import dev.yingzhou.app.ui.YzTextTabs
 import dev.yingzhou.app.ui.yzQuietBrush
+import dev.yingzhou.app.ui.yzLiquidGlass
 
 /**
  * 媒体列表共享件：只做签名适配，视觉全部委托设计系统共享组件
@@ -99,20 +100,13 @@ internal fun MediaQuery(
         value = value, onValueChange = onChange, singleLine = true,
         modifier = modifier.fillMaxWidth().semantics { contentDescription = hint }
             .onFocusChanged { focused = it.isFocused }
-            .shadow(if (focused) YzElevation.raised else YzElevation.card,
-                YzShape.prowControl, clip = false,
-                ambientColor = colors.primary.copy(
-                    alpha = if (focused) YzAlpha.glow else .14f),
-                spotColor = colors.primary.copy(
-                    alpha = if (focused) YzAlpha.glow else .10f))
-            .clip(YzShape.prowControl)
-            .background(yzQuietBrush(colors.surfaceContainerHigh, colors.surfaceContainer))
-            .border(if (focused) 2.dp else 1.dp,
-                if (focused) Brush.linearGradient(
-                    listOf(colors.primary, colors.tertiary))
-                else yzEdgeBrush(LocalThemeDark.current, colors.primary,
-                    colors.outlineVariant),
-                YzShape.prowControl),
+            // 液态玻璃搜索面：静默玻璃+受光+底光+高光描边，
+            // 聚焦升玻璃金描边与色影（哥哥 2026-12-26 整页液态玻璃）。
+            .yzLiquidGlass(colors, YzShape.prowControl, selected = false,
+                elevation = if (focused) YzElevation.raised else YzElevation.card)
+            .then(if (focused) Modifier.border(1.5.dp,
+                dev.yingzhou.app.ui.yzLiquidEdgeBrush(colors, selected = true),
+                YzShape.prowControl) else Modifier),
         textStyle = style, cursorBrush = SolidColor(colors.primary),
         keyboardOptions = KeyboardOptions(imeAction = if (onSubmit == null) ImeAction.Done else ImeAction.Search),
         keyboardActions = KeyboardActions(onSearch = { if (canSubmit) onSubmit?.invoke() },
@@ -121,14 +115,13 @@ internal fun MediaQuery(
             Row(Modifier.fillMaxWidth().heightIn(min = YzIcon.touch).padding(start = YzSpace.rowGap),
                 verticalAlignment = Alignment.CenterVertically) {
                 // 搜索图标进船头小座，聚焦时座面转主色容器，与描边同步升层级。
-                Box(Modifier.size(32.dp).clip(YzShape.prowBadge)
-                    .background(if (focused)
-                        colors.primaryContainer.copy(alpha = .85f)
-                        else colors.surfaceContainerHigh.copy(alpha = .55f)),
+                Box(Modifier.size(32.dp)
+                    .yzLiquidGlass(colors, YzShape.prowBadge,
+                        selected = focused, elevation = 1.dp),
                     contentAlignment = Alignment.Center) {
                     Icon(dev.yingzhou.app.ui.appGlyph("search"), null,
                         Modifier.size(YzIcon.inline),
-                        tint = if (focused) colors.primary
+                        tint = if (focused) colors.onPrimary
                             else colors.onSurfaceVariant)
                 }
                 Spacer(Modifier.width(YzSpace.chipGap))

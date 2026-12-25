@@ -93,11 +93,12 @@ internal object EpisodeCardRules {
         return ((hash % 4) + 4) % 4
     }
 
-    /** 集卡宽（dp）：竖屏 112 紧凑小卡同屏露约 3 张示意可滑（哥哥真机判 132 大黑卡），宽屏放大。 */
+    /** 集卡宽（dp）：选集只一列横滑、页面不大（哥哥 2026-12-26）：
+     *  竖屏 96 小卡同屏露约 3 张半示意可滑，宽屏 124/140。 */
     fun cardWidthDp(screenWidthDp: Int): Int = when {
-        screenWidthDp >= 960 -> 160
-        screenWidthDp >= 600 -> 140
-        else -> 112
+        screenWidthDp >= 960 -> 140
+        screenWidthDp >= 600 -> 124
+        else -> 96
     }
 
     /** 弹层卡片网格列数：按可用宽算（卡最小约 112dp + 10dp 间距），2–4 列。 */
@@ -261,8 +262,8 @@ internal fun EpisodeStillCard(
             fontWeight = if (highlighted) FontWeight.Bold else FontWeight.Medium,
             color = if (enabled) colors.onSurface
                 else colors.onSurfaceVariant.copy(alpha = .6f),
-            maxLines = 2, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.heightIn(min = 32.dp),
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.heightIn(min = 18.dp),
         )
         if (metaLine.isNotBlank()) Text(
             metaLine,

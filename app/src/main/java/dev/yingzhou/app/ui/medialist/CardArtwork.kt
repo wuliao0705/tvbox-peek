@@ -6,7 +6,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
-import androidx.compose.ui.graphics.Color
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
@@ -28,8 +30,11 @@ internal object CardArtworkRules {
     /** 氛围底模糊半径（dp）：只作填边，不与前景抢主体。 */
     const val BACKDROP_BLUR_DP = 18
 
-    /** 氛围底不透明度：压暗后前景完整图边缘一眼可分。 */
-    const val BACKDROP_ALPHA = .55f
+    /** 氛围底不透明度：夜间稍浓托前景，日间收淡不灰。 */
+    fun backdropAlpha(dark: Boolean): Float = if (dark) .52f else .38f
+
+    /** 主题色罩：夜间用页面底溶接，日间轻罩保海报原色。 */
+    fun themeVeilAlpha(dark: Boolean): Float = if (dark) .20f else .10f
 
     /** 图内底部渐变高度占比：0 = 不铺，集数等文字已移到图外。 */
     const val BOTTOM_SCRIM_FRACTION = 0f
@@ -74,18 +79,24 @@ internal fun CardArtworkImage(
     onSuccess: (() -> Unit)? = null,
     onError: (() -> Unit)? = null,
 ) {
-    Box(modifier) {
-        // 氛围底：同图放大裁切填满卡框，模糊压暗后只剩色调，
-        // 前景完整图的空边不再是空白/纯色块。
+    val scheme = MaterialTheme.colorScheme
+    val dark = scheme.background.luminance() < .5f
+    Box(modifier.background(scheme.surfaceContainer)) {
+        // 氛围底：同图放大裁切填满卡框，模糊后只剩色调；罩色跟
+        // 当前主题/内置主题走，夜间不再统一黑压、日间不再发灰。
         AsyncImage(
             model = model,
             contentDescription = null,
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize()
                 .blur(CardArtworkRules.BACKDROP_BLUR_DP.dp),
-            alpha = CardArtworkRules.BACKDROP_ALPHA,
+            alpha = CardArtworkRules.backdropAlpha(dark),
         )
-        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .18f)))
+        Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(
+            scheme.primary.copy(alpha = if (dark) .10f else .05f),
+            scheme.background.copy(alpha = CardArtworkRules.themeVeilAlpha(dark)),
+            scheme.tertiary.copy(alpha = if (dark) .08f else .04f),
+        ))))
         // 前景：完整显示全部内容，不裁主体、不裁海报片名、不拉伸。
         AsyncImage(
             model = model,

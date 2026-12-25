@@ -14,7 +14,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.SpanStyle
@@ -169,17 +168,8 @@ internal fun PlayerOverview(item: PlaybackItem, detail: EnrichedTitleDetail, gro
                             label = "找片源", glyph = "search", filled = false,
                             onClick = onSearchClick,
                             modifier = Modifier.weight(1f))
-                        val shareContext = LocalContext.current
-                        PlayerActionPill(
-                            label = "分享", glyph = "share", filled = false,
-                            onClick = { shareTitle(shareContext, item.vod.vodName,
-                                item.vod.vodRemarks, item.vod.typeName) },
-                            modifier = Modifier.weight(1f))
-                        // 详情预览保留入口：点卡直达起播后，预览从这里进。
-                        if (onOpenDetail != null) PlayerActionPill(
-                            label = "详情预览", glyph = "info", filled = false,
-                            onClick = onOpenDetail,
-                            modifier = Modifier.weight(1f))
+                        // 哥哥 2026-12-26：详情预览、分享键删除，
+                        // 行动行只留收藏/找片源。
                     }
                 },
             )
@@ -215,7 +205,7 @@ internal fun PlayerOverview(item: PlaybackItem, detail: EnrichedTitleDetail, gro
         // 定版顺序末段：豆瓣评论在推荐之后（选集→演职→剧照预告→推荐→评论）。
         if (showExternal) item(key = "comments") {
             Column(Modifier.fillMaxWidth().padding(top = 10.dp)) {
-                DetailCommentsSection(detail, heading = "豆瓣评论")
+                DetailCommentsSection(detail, showEmpty = true, heading = "豆瓣评论")
             }
         }
     }
@@ -223,9 +213,9 @@ internal fun PlayerOverview(item: PlaybackItem, detail: EnrichedTitleDetail, gro
 }
 
 /**
- * 播放源 + 选集（现样式，一式/二式共用同一组件）：线路行并入选集区、
+ * 播放源 + 选集：线路行并入选集区、
  * 剧照卡横滑（当前集自动滚入视口）、全部选集/全部线路入口、上下集
- * 大按钮。两种播放界面样式都调这里，切样式选集长相与行为不变。
+ * 大按钮。
  * 单集单线路整区隐藏；多线路保留线路切换。
  */
 @Composable

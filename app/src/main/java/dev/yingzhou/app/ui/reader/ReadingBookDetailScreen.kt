@@ -6,6 +6,10 @@ import dev.yingzhou.app.ui.YzShape
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -323,7 +327,9 @@ internal fun ReadingBookDetailScreen(initialTarget: SourceSearchResult, initialS
     val surface = pageAppearanceColor(true, MaterialTheme.colorScheme.surface)
     val stackButtons = LocalDensity.current.fontScale >= 1.5f && LocalConfiguration.current.screenWidthDp < 420
     val readLabel = (if ((saved?.lastReadAt ?: 0L) > 0) "继续" else "开始") + format.verb
-    Scaffold(containerColor = Color.Transparent, topBar = {
+    Scaffold(
+        // 顶部只垫一次：页头/TopAppBar 自带状态栏安全区，Scaffold 不再叠一层空区（哥哥 2026-12-26）。
+        contentWindowInsets = WindowInsets.navigationBars.only(WindowInsetsSides.Bottom),containerColor = Color.Transparent, topBar = {
         TopAppBar(colors = TopAppBarDefaults.topAppBarColors(containerColor = surface), title = {
             Text(if (showDirectory) format.directory else "作品详情", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }, navigationIcon = {

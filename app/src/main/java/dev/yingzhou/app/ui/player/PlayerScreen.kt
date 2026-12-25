@@ -193,7 +193,8 @@ fun PlayerScreen(vodId: String, groupIndex: Int, episodeIndex: Int, onBack: () -
                 error = null
             } catch (e: Exception) {
                 error = "开始播放失败：${e.javaClass.simpleName}"
-                AppLog.record("播放", "打开媒体失败", "ERROR", detail = e.javaClass.simpleName)
+                AppLog.record("播放", "打开媒体失败", "ERROR",
+                    detail = "${e.javaClass.name}: ${e.message.orEmpty()}")
             }
         }
     }

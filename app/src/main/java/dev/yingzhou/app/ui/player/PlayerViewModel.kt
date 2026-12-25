@@ -616,7 +616,7 @@ class PlayerViewModel : ViewModel() {
         if (gen != generation) return true
         loadedSourceId = origin.sourceId; pythonPath = origin.pythonPath; sourceExtend = origin.extend
         site = origin.site; sourceKind = origin.kind
-        // py 书架继续阅读带章节坐标：目录位落到上次章节（越界钳制到
+        // 书阁继续阅读带章节坐标：目录位落到上次章节（越界钳制到
         // 可用范围），不再恒回第 1 章；无坐标仍从首章目录开始。
         val safeGroup = groupIndex.takeIf { it in groups.indices } ?: 0
         val episodes = groups.getOrNull(safeGroup)?.episodes.orEmpty()

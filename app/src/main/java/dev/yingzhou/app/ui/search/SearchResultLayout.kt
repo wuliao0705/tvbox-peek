@@ -17,13 +17,15 @@ internal enum class SearchResultLayout(val preference: String, val label: String
     }
 }
 
-private const val LAYOUT_KEY = "result_layout"
+private const val LAYOUT_KEY = "result_layout_v2"
 
 /** Shared by standalone search and inline player search; legacy preference is migrated. */
 @Composable
 internal fun rememberSearchResultLayout(): Pair<SearchResultLayout, (SearchResultLayout) -> Unit> {
+    // 默认三卡一行（哥哥定稿）；换 v2 键，旧存量双列不压过新默认，
+    // 之后切双列/列表照常落盘保留。
     val (layout, setLayout) = rememberMediaListLayout(
-        preferenceFile = "search_ui", key = LAYOUT_KEY, default = MediaListLayout.TWO,
+        preferenceFile = "search_ui", key = LAYOUT_KEY, default = MediaListLayout.THREE,
         legacyPreferenceFile = "yingzhou_ui", legacyKey = "search_result_layout",
     )
     return SearchResultLayout.fromPreference(layout.preference) to { value ->
@@ -49,4 +51,11 @@ internal object SearchCompactSpec {
 internal fun posterPlaceholderTitle(title: String): String {
     val clean = title.trim()
     return if (clean.length <= 12) clean else clean.take(12)
+}
+
+/** 搜索结果实际列数：手机按所选三列/双列/列表，宽窗网格再增一列。 */
+internal fun searchEffectiveColumns(layout: SearchResultLayout, containerWidthDp: Int): Int = when {
+    layout == SearchResultLayout.LIST -> 1
+    containerWidthDp >= 620 -> layout.columns + 1
+    else -> layout.columns
 }

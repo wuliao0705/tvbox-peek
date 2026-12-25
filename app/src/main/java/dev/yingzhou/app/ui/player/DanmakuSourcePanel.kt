@@ -33,10 +33,9 @@ import kotlinx.coroutines.launch
 // 两处改一处另一处打开即同步；保存/切换/清除后立即按新地址重载
 // 当前播放弹幕，不用退出重进。探活复用 02 的 DanmakuRepository.probe
 // （20 秒预算、本机/公网文案、失败具体原因）。
-// 优化41 重排：旧版五颗按钮两行挤（粘贴/保存/探活/一键本机/清除
+// 优化41 重排：旧版五颗按钮两行挤（粘贴/保存/探活/清除
 // 全部同权重）、输入框默认样式与面板脱节、反馈只是裸文字。新版
-// 主行动「保存并应用」独占一行，粘贴/探活/一键本机降为等宽次级
-// 三格，无可清除内容时不渲染清除钮，反馈进状态横幅。逻辑不变。
+// 主行动「保存并应用」独占一行，粘贴/探活降为等宽次级两格，无可清除内容时不渲染清除钮，反馈进状态横幅。逻辑不变。
 
 @Composable
 internal fun DanmakuSourcePanel(
@@ -170,7 +169,7 @@ internal fun DanmakuSourcePanel(
         OutlinedTextField(
             value = input, onValueChange = { input = it },
             label = { Text("弹幕链接 / 服务地址") },
-            placeholder = { Text("https://example.com/TOKEN 或 127.0.0.1:9321") },
+            placeholder = { Text("https://example.com/TOKEN") },
             singleLine = false, maxLines = 2,
             isError = feedbackError && feedback.isNotBlank(),
             modifier = Modifier.fillMaxWidth(),
@@ -199,11 +198,6 @@ internal fun DanmakuSourcePanel(
                 enabled = !probing) {
                 val check = DanmakuConfigs.validateInput(input)
                 if (!check.ok) say(check.error, error = true) else probe(check.base)
-            }
-            SecondaryAction(appGlyph("home"), "一键本机", enabled = !probing) {
-                input = DanmuApi.LOCAL_BASE
-                applyBase(DanmuApi.LOCAL_BASE, "已连接本机 danmu-api")
-                probe(DanmuApi.LOCAL_BASE)
             }
         }
         if (feedback.isNotBlank()) Row(
@@ -290,7 +284,7 @@ internal fun DanmakuSourcePanel(
             // 无可清除内容时整钮不渲染，不留假按钮。
             TextButton(onClick = {
                 configStore.clearAll(); refresh(); input = ""
-                say("已清除全部弹幕链接，暂用本机默认口加载")
+                say("已清除全部弹幕链接")
                 onReloadDanmaku()
             }, modifier = Modifier.align(Alignment.End).heightIn(min = 48.dp),
                 colors = ButtonDefaults.textButtonColors(contentColor = colors.error)) {

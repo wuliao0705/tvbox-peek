@@ -63,6 +63,8 @@ import androidx.compose.ui.unit.sp
 import androidx.media3.common.Player
 import dev.yingzhou.app.player.*
 import dev.yingzhou.app.ui.rememberYzTapHaptic
+import dev.yingzhou.app.ui.yzLiquidEdgeBrush
+import dev.yingzhou.app.ui.yzLiquidSheenBrush
 import dev.yingzhou.app.ui.yzPressScale
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -78,7 +80,7 @@ import kotlinx.coroutines.isActive
  * 挤短拖动行程；水痕装饰线压在 dock 上纯噪音。
  *
  * 新结构：上下渐变压暗带（只盖边缘、中央不糊）+ 顶栏一行
- * （返回/片名集名/时钟电量/内核切换/播放数据/锁定/功能，同一种无底键；优化50 弹幕键撤下顶栏，开关在功能面板）→
+ * （返回/片名集名/时钟电量，同一种无底键；切换播放源/更多/播放信息不显示在播放区顶右，更多在底边玻璃条、内核与播放信息在更多面板内）→
  * 中央（上下集实心大图标+半透明暗盘，播放唯一实心白圆）→ 底部
  * 进度行（时间合并左侧、进度条吃满宽度、已播段主题强调色）+
  * 行动行（选集显当前集/倍速显当前值/字幕/全屏，无底文字键，
@@ -102,7 +104,12 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
     canPrevious: Boolean, canNext: Boolean, holdSpeed: Float, display: PlaybackDisplayOptions,
     onBack: () -> Unit, onPrevious: () -> Unit, onNext: () -> Unit, onFullscreen: () -> Unit,
     onOptions: () -> Unit, onEpisodes: () -> Unit,
-    kernelId: String = "exo", onKernel: () -> Unit = {}, onInfo: () -> Unit = {},
+    kernelId: String = "exo",
+    // 内核小下拉（哥哥 2026-12-26）：点内核名只弹锚定小筛选，
+    // 不跳转页面；选中当场切、失败回滚由调用方 selectKernelSelection。
+    kernelSelection: String = kernelId,
+    kernelCapabilities: List<dev.yingzhou.app.player.kernel.KernelCapability> = emptyList(),
+    onSelectKernel: (String) -> Unit = {}, onInfo: () -> Unit = {},
     onVisibleChanged: (Boolean) -> Unit = {}, modifier: Modifier = Modifier,
     feedback: String? = null, feedbackLoading: Boolean = false,
     progressAlwaysVisible: Boolean = false,
@@ -119,6 +126,8 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
     // 横屏行动行字幕开关/音轨选择真键（与功能面板同源回调）。
     onAudioTrack: () -> Unit = {},
     onRatio: () -> Unit = {}, ratioLabel: String = "比例",
+    // 横屏底边弹幕开关真键（哥哥 2026-12-26：横屏缺弹幕），与功能面板同源。
+    onDanmaku: () -> Unit = {}, danmakuOn: Boolean = false,
     centerOverlay: @Composable () -> Unit = {}) {
     val context = LocalContext.current
     var visible by remember { mutableStateOf(true) }
@@ -562,7 +571,7 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
                 Box(Modifier.align(Alignment.TopCenter).fillMaxWidth()
                     // 徽章行在场时压暗带顺延一截，徽章不压在亮画面上。
                     .height((m.scrimTop +
-                        if (immersiveBadges.isNotEmpty() || codecBadges.isNotEmpty()) 34 else 0).dp)
+                        if (PlayerControlsRules.showBadgeRow(mode) && (immersiveBadges.isNotEmpty() || codecBadges.isNotEmpty())) 34 else 0).dp)
                     .background(Brush.verticalGradient(listOf(
                         0f to Color.Black.copy(alpha = .48f),
                         .55f to Color.Black.copy(alpha = .22f),
@@ -575,21 +584,24 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
                         1f to Color.Black.copy(alpha = .60f)))))
                 Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
                     .padding(horizontal = m.horizontalPadding.dp)) {
-                    // 顶栏一行同解剖（优化58 路3 一级平面≤7）：
-                    // 返回 / 片名+集名 / 时钟电量小字 / 右上恒内核
-                    // 切换+播放数据（全屏多锁定）。弹幕/字幕/功能
-                    // 入口不在顶栏：功能下沉行动行「更多」，弹幕/
-                    // 字幕在功能面板内。优化59 路C：全屏也保留左上
+                    // 顶栏一行同解剖：返回 / 片名+集名 / 时钟电量
+                    // 小字 / 右上角恒选集；顶右不摆切换播放源/更多/
+                    // 播放信息（哥哥 2026-12-26）。优化59 路C：全屏也保留左上
                     // 返回键（预览口径）——点它走同一返回链先退全屏
                     // 回分屏，再返回落小窗，不靠系统手势猜出口；
                     // 行动行「退出」保留拇指区同义入口。
                     Row(Modifier.fillMaxWidth().height(m.topBarHeight.dp),
                         verticalAlignment = Alignment.CenterVertically) {
+                        // 左上贴最边上（哥哥 2026-12-26，竖横屏一样）：
+                        // 返回图标在 48 触控区内靠左对齐，剧名左移贴近，
+                        // 边距只剩 horizontalPadding（竖 2 / 横 4）。
                         PlayerIconButton(
                             dev.yingzhou.app.ui.appGlyph("left"),
                             if (fullscreen) "退出全屏" else "返回",
-                            { action(onBack) }, target = 48.dp, iconSize = PlayerControlsRules.TOP_ICON_DP.dp)
-                        Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                            { action(onBack) }, target = 48.dp, iconSize = PlayerControlsRules.TOP_ICON_DP.dp,
+                            iconAlignment = Alignment.CenterStart)
+                        Column(Modifier.weight(1f).offset(x = (-12).dp)
+                            .padding(end = 8.dp)) {
                             if (display.showTitle) Text(
                                 item?.title?.ifBlank { "正在加载…" } ?: "正在加载…",
                                 color = Color.White, fontSize = m.titleSp.sp,
@@ -608,6 +620,10 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
                                     ""
                                 },
                                 if (subtitlesOn) "字幕开" else "",
+                                // 紧凑档徽章并入副行（不单独成行防重叠）。
+                                if (!PlayerControlsRules.showBadgeRow(mode))
+                                    (immersiveBadges.map { it.label } + codecBadges)
+                                        .distinct().joinToString(" · ") else "",
                             ).filter { it.isNotBlank() }.joinToString("  ·  ")
                             when {
                                 compactFeedback && feedback != null -> Text(feedback,
@@ -615,8 +631,8 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
                                     lineHeight = 16.sp, style = playerTextShadow,
                                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 meta.isNotBlank() -> Text(meta,
-                                    color = Color.White.copy(alpha = .75f), fontSize = 12.sp,
-                                    lineHeight = 16.sp, style = playerTextShadow,
+                                    color = Color.White.copy(alpha = .75f), fontSize = 11.sp,
+                                    lineHeight = 14.sp, style = playerTextShadow,
                                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
@@ -629,26 +645,31 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
                             color = Color.White.copy(alpha = .75f), fontSize = 12.sp,
                             fontFamily = FontFamily.Monospace, style = playerTextShadow,
                             maxLines = 1, modifier = Modifier.padding(end = 2.dp))
+                        // 选集恒播放区右上角（哥哥 2026-12-26 纠正）：
+                        // 顶右只留选集，显当前集；切换播放源/更多/
+                        // 播放信息不显示在这——「更多」在下方底边玻璃
+                        // 条，内核切换在更多面板「画面」页签小下拉、
+                        // 播放信息在更多面板「播放」页签快捷卡，
+                        // 均为真入口，不留假键。
                         PlayerTextAction(
-                            // 窄竖屏只显内核名让宽给片名，横屏/宽屏图标+名。
-                            iconName = if (PlayerControlsRules.kernelShowsIcon(
-                                    mode, maxWidth.value)) "kernel" else null,
-                            label = PlayerLayoutRules.kernelTopLabel(kernelId),
-                            seed = "内核", description = "切换播放内核，当前 ${PlayerLayoutRules.kernelTopLabel(kernelId)}",
+                            iconName = "list",
+                            label = PlayerLayoutRules.episodeDockLabel(
+                                item?.episodeName.orEmpty(),
+                                item?.groups?.getOrNull(item.groupIndex)
+                                    ?.episodes?.size ?: 0),
+                            description = "选集与线路", seed = "选集",
                             active = false, accent = accent,
                             iconSize = m.actionIcon.dp, labelSp = m.actionLabelSp,
-                        ) { action(onKernel) }
-                        PlayerIconButton(dev.yingzhou.app.ui.appGlyph("info"), "播放数据",
-                            { action(onInfo) }, target = 48.dp, iconSize = PlayerControlsRules.TOP_ICON_DP.dp)
+                        ) { action(onEpisodes) }
                     }
                     // 优化59 路C 横屏全屏沉浸徽章行：压在顶栏渐变
                     // 压暗带内、与片名左对齐（让开返回键宽），玻璃
                     // 小片无面板盒子；无数据整行消失不占高。
                     // 徽章都显示：横滑容纳全部，不截断不折叠。
-                    if (immersiveBadges.isNotEmpty() || codecBadges.isNotEmpty()) Row(
+                    if (PlayerControlsRules.showBadgeRow(mode) && (immersiveBadges.isNotEmpty() || codecBadges.isNotEmpty())) Row(
                         Modifier.fillMaxWidth()
                             .horizontalScroll(rememberScrollState())
-                            .padding(start = 48.dp, end = 8.dp)
+                            .padding(start = 36.dp, end = 2.dp, top = 2.dp, bottom = 2.dp)
                             .semantics {
                                 contentDescription = immersiveBadges
                                     .joinToString("，") { it.label }
@@ -687,6 +708,7 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
                             PlayerIconButton(dev.yingzhou.app.ui.appGlyph("previous-filled"),
                                 "上一集", { action(onPrevious) }, enabled = canPrevious,
                                 target = m.skipTarget.dp, iconSize = m.skipIcon.dp,
+                                discSize = PlayerControlsRules.centerDiscDp(mode, false).dp,
                                 discAlpha = if (canPrevious) .30f else .14f, haptic = true)
                             Spacer(Modifier.width(m.centerGap.dp))
                             PlayerIconButton(
@@ -695,11 +717,13 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
                                 if (playing) "暂停" else "播放",
                                 { action { if (player.playWhenReady) player.pause() else player.play() } },
                                 target = m.playDisc.dp, iconSize = m.playIcon.dp,
+                                discSize = PlayerControlsRules.centerDiscDp(mode, true).dp,
                                 solid = true, haptic = true)
                             Spacer(Modifier.width(m.centerGap.dp))
                             PlayerIconButton(dev.yingzhou.app.ui.appGlyph("next-filled"),
                                 "下一集", { action(onNext) }, enabled = canNext,
                                 target = m.skipTarget.dp, iconSize = m.skipIcon.dp,
+                                discSize = PlayerControlsRules.centerDiscDp(mode, false).dp,
                                 discAlpha = if (canNext) .30f else .14f, haptic = true)
                         }
                     }
@@ -758,23 +782,23 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
                             fontFamily = FontFamily.Monospace, style = playerTextShadow,
                             maxLines = 1, modifier = Modifier.padding(start = 12.dp))
                     }
-                    // 行动行无底文字键（优化58 路3）：选集（显当前集、
-                    // 左对齐吃剩余宽）/ 倍速（显当前值）/ 更多（功能
-                    // 面板：弹幕/字幕/比例/定时等全保留只挪位）/
-                    // 全屏靠右拇指区。线路入口在选集面板顶部。
-                    Row(Modifier.fillMaxWidth().height(m.actionRowHeight.dp),
+                    // 行动行底边只留必要（哥哥 2026-12-26）：
+                    // 左-10/+10（竖屏左组空），右倍速/弹幕/更多/退出
+                    // （竖屏倍速/更多/全屏），选集在右上角；定时/字幕/音轨与
+                    // 内核切换/播放信息收进「更多」面板，顶右不显示。
+                    // 底边液态玻璃条贴底边，两组分贴左右、中间留空。
+                    val glassShape = RoundedCornerShape(16.dp)
+                    Row(Modifier.fillMaxWidth().height(m.actionRowHeight.dp)
+                        .clip(glassShape)
+                        .background(Brush.verticalGradient(listOf(
+                            Color.White.copy(alpha = .14f),
+                            Color.Black.copy(alpha = .30f),
+                            Color.Black.copy(alpha = .46f))))
+                        .background(yzLiquidSheenBrush())
+                        .border(1.dp, yzLiquidEdgeBrush(
+                            MaterialTheme.colorScheme), glassShape)
+                        .padding(horizontal = 4.dp),
                         verticalAlignment = Alignment.CenterVertically) {
-                        PlayerTextAction(
-                            iconName = "list",
-                            label = PlayerLayoutRules.episodeDockLabel(
-                                item?.episodeName.orEmpty(),
-                                item?.groups?.getOrNull(item.groupIndex)
-                                    ?.episodes?.size ?: 0),
-                            description = "选集与线路", seed = "选集",
-                            active = false, accent = accent, alignStart = true,
-                            iconSize = m.actionIcon.dp, labelSp = m.actionLabelSp,
-                            modifier = Modifier.weight(1f),
-                        ) { action(onEpisodes) }
                         if (PlayerReferenceChromeRules.showSeekStepKeys(fullscreen)) {
                             PlayerTextAction(iconName = null, label = "-10s",
                                 description = "快退10秒", active = false, accent = accent,
@@ -791,16 +815,7 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
                                     .seekStepTargetMs(player.currentPosition,
                                         player.duration, true)) } }
                         }
-                        if (PlayerReferenceChromeRules.showTimerKey(
-                                fullscreen, timerLabel.isNotBlank() &&
-                                    timerLabel != "未设置"))
-                            PlayerTextAction(
-                                iconName = "timer",
-                                label = timerLabel.takeIf { it.isNotBlank() && it != "未设置" } ?: "定时",
-                                description = "定时关闭", seed = "定时", active = timerLabel.isNotBlank() &&
-                                    timerLabel != "未设置", accent = accent,
-                                iconSize = m.actionIcon.dp, labelSp = m.actionLabelSp,
-                            ) { action(onTimer) }
+                        Spacer(Modifier.weight(1f))
                         PlayerTextAction(
                             iconName = "speed",
                             label = PlayerLayoutRules.speedDockLabel(currentSpeed),
@@ -811,25 +826,19 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
                         ) { action(onSpeed) }
                         if (fullscreen) {
                             PlayerTextAction(
-                                iconName = "subtitle",
-                                label = "字幕",
-                                description = if (!subtitlesAvailable) "无可用字幕轨道"
-                                    else if (subtitlesOn) "关闭字幕" else "开启字幕",
-                                seed = "字幕", active = subtitlesOn,
-                                accent = accent, enabled = subtitlesAvailable,
+                                iconName = if (danmakuOn) "danmaku" else "danmaku-off",
+                                label = "弹幕",
+                                description = if (danmakuOn) "关闭弹幕" else "开启弹幕",
+                                seed = "弹幕", active = danmakuOn, accent = accent,
                                 iconSize = m.actionIcon.dp, labelSp = m.actionLabelSp,
-                            ) { action(onSubtitle) }
-                            PlayerTextAction(
-                                iconName = "equalizer",
-                                label = "音轨",
-                                description = "选择音轨", seed = "音轨",
-                                active = false, accent = accent,
-                                iconSize = m.actionIcon.dp, labelSp = m.actionLabelSp,
-                            ) { action(onAudioTrack) }
+                            ) { action(onDanmaku) }
                         }
+                        // 「更多」底边玻璃条入口（哥哥 2026-12-26：
+                        // 顶右不显示）：点开液态玻璃功能面板，内核
+                        // 切换（画面页签小下拉）/播放信息（播放页签
+                        // 快捷卡）/定时字幕音轨都在面板内真生效。
                         PlayerTextAction(
-                            iconName = "settings",
-                            label = "更多",
+                            iconName = "settings", label = "更多",
                             description = "更多播放功能", seed = "更多",
                             active = false, accent = accent,
                             iconSize = m.actionIcon.dp, labelSp = m.actionLabelSp,
@@ -850,13 +859,13 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
                         "画面比例，当前 $ratioLabel", { action(onRatio) },
                         Modifier.align(Alignment.CenterStart)
                             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
-                            .padding(start = 12.dp),
+                            .padding(start = 6.dp),
                         target = 48.dp, iconSize = 22.dp, discAlpha = .30f)
                     PlayerIconButton(dev.yingzhou.app.ui.appGlyph("unlock"),
                         "锁定控件", { locked = true; interaction++ },
                         Modifier.align(Alignment.CenterEnd)
                             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
-                            .padding(end = 12.dp),
+                            .padding(end = 6.dp),
                         target = 48.dp, iconSize = 22.dp, discAlpha = .30f)
                 }
                 // 拖动预览气泡浮在进度行上方，不占流内高度挤压中央键。
@@ -984,10 +993,10 @@ private fun ImmersiveBadgeChip(
         Modifier.height(PlayerControlsRules.BADGE_HEIGHT_DP.dp).clip(shape)
             .background(fill)
             .border(1.dp, stroke, shape)
-            .padding(horizontal = 7.dp),
+            .padding(horizontal = 5.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(badge.label, color = fg, fontSize = PlayerControlsRules.BADGE_SP.sp, lineHeight = 14.sp,
+        Text(badge.label, color = fg, fontSize = PlayerControlsRules.BADGE_SP.sp, lineHeight = 12.sp,
             fontWeight = FontWeight.Medium, style = playerTextShadow,
             maxLines = 1, softWrap = false)
     }
@@ -1022,7 +1031,7 @@ private fun PlayerTextAction(
                 interactionSource = interaction, indication = null,
                 role = androidx.compose.ui.semantics.Role.Button,
                 onClickLabel = description) { onClick() }
-            .padding(horizontal = 8.dp, vertical = 8.dp),
+            .padding(horizontal = 6.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = if (alignStart) Arrangement.Start else Arrangement.Center,
     ) {
@@ -1049,7 +1058,10 @@ private fun PlayerTextAction(
 private fun PlayerIconButton(
     icon: ImageVector, label: String, click: () -> Unit, modifier: Modifier = Modifier,
     enabled: Boolean = true, iconSize: Dp = 24.dp, target: Dp = 48.dp,
-    discAlpha: Float = 0f, solid: Boolean = false, haptic: Boolean = false
+    discAlpha: Float = 0f, solid: Boolean = false, haptic: Boolean = false,
+    discSize: Dp = target,
+    // 顶栏边缘键图标靠边对齐（触控区不变、视觉贴边）。
+    iconAlignment: Alignment = Alignment.Center
 ) {
     val tint = if (solid) Color(0xFF14181F)
         else Color.White.copy(alpha = if (enabled) 1f else .32f)
@@ -1059,15 +1071,20 @@ private fun PlayerIconButton(
         onClick = { if (haptic) tapHaptic(); click() },
         enabled = enabled, interactionSource = interaction,
         modifier = modifier.size(target)
-            .yzPressScale(interaction, if (solid || discAlpha > 0f) .93f else .88f)
-            .then(when {
+            .yzPressScale(interaction, if (solid || discAlpha > 0f) .93f else .88f)) {
+        // 盘面可小于触控 target（紧凑档收盘面不收热区）。
+        Box(Modifier.size(discSize).then(when {
                 solid -> Modifier.shadow(12.dp, CircleShape)
                     .background(Color.White, CircleShape)
-                discAlpha > 0f -> Modifier.background(
-                    Color.Black.copy(alpha = discAlpha), CircleShape)
+                discAlpha > 0f -> Modifier
+                    .background(Brush.verticalGradient(listOf(
+                        Color.White.copy(alpha = .20f),
+                        Color.Black.copy(alpha = discAlpha + .14f))), CircleShape)
+                    .border(1.dp, Color.White.copy(alpha = .38f), CircleShape)
                 else -> Modifier
-            })) {
-        Icon(icon, label, Modifier.size(iconSize), tint = tint)
+            }), contentAlignment = iconAlignment) {
+            Icon(icon, label, Modifier.size(iconSize), tint = tint)
+        }
     }
 }
 

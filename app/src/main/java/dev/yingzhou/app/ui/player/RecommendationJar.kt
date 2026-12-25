@@ -16,7 +16,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
-import java.io.File
 import java.lang.reflect.Modifier
 import java.util.UUID
 
@@ -36,17 +35,14 @@ internal class RecommendationJar(private val site: SubscriptionSite) {
         val context = YingzhouApp.instance.applicationContext
         // jarFile uses the retained owner of this exact site, never current selected site.
         val file = subscriptions.jarFile(site)
-        val trusted = File(context.filesDir, "subscriptions/resources").canonicalFile
-        require(file.canonicalFile.parentFile == trusted) { "JAR不在可信私有目录" }
-        check(file.setReadOnly()) { "动态代码只读策略失败" }
-        val optimized = File(context.codeCacheDir, "catvod-recommendations").apply { mkdirs() }
-        val dex = DexClassLoader(file.absolutePath, optimized.absolutePath,
-            dev.yingzhou.app.jar.JarNativeAssets.extract(context, file), context.classLoader)
-        val init = try { dex.loadClass("com.github.catvod.spider.Init") } catch (_: ClassNotFoundException) { null }
-        init?.getMethod("init", Context::class.java)?.invoke(null, context)
+        // Shared process-wide loader: a second DexClassLoader for a Guard
+        // jar breaks its JNI natives (see JarLoaderRegistry).
+        val dex = dev.yingzhou.app.jar.JarLoaderRegistry.loader(context, file, context)
         val name = if (site.api.startsWith("csp_")) "com.github.catvod.spider.${site.api.removePrefix("csp_")}" else site.api
         val klass = dex.loadClass(name)
-        val instance = klass.getDeclaredConstructor().newInstance()
+        val instance = dev.yingzhou.app.jar.JarLoaderRegistry.withContextClassLoader(dex) {
+            klass.getDeclaredConstructor().newInstance()
+        }
         loader = dex
         spider = instance // Keep failures reachable for close().
         val api = object : SpiderApi() {
@@ -64,8 +60,10 @@ internal class RecommendationJar(private val site: SubscriptionSite) {
         val extend = dev.yingzhou.app.cloudpan.CloudPanCredentialDistributor.distributeForSite(
                 site.name, site.api, rawExtend,
                 dev.yingzhou.app.cloudpan.CloudPanStore(context))
+        dev.yingzhou.app.jar.JarLoaderRegistry.withContextClassLoader(dex) {
             if (initializer != null) initializer.invoke(instance, context, extend)
-        else klass.getMethod("init", Context::class.java).invoke(instance, context)
+            else klass.getMethod("init", Context::class.java).invoke(instance, context)
+        }
         // Guard 内层也可能在 init() 里才创建：init 后再绑一次（幂等）。
         SpiderBridge.bindHost(instance, site.key, api)
         JarProxyRegistry.bind(key) { params -> synchronized(lock) {
@@ -94,7 +92,9 @@ internal class RecommendationJar(private val site: SubscriptionSite) {
                     (m.parameterTypes[i] == Int::class.javaPrimitiveType && args[i] is Int) } }
             // Unimplemented/blank content methods are empty results (FongMi semantics).
             if (method == null) return@synchronized JSONObject()
-            SpiderBridge.parseResult(method.invoke(instance, *args)?.toString())
+            SpiderBridge.parseResult(dev.yingzhou.app.jar.JarLoaderRegistry.withContextClassLoader(loader) {
+                method.invoke(instance, *args)?.toString()
+            })
         } }
     }
     private suspend fun homeJar(): HomeData {

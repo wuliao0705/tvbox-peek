@@ -4,6 +4,10 @@ import dev.yingzhou.app.ui.YzBottomSheet
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -22,6 +26,8 @@ import dev.yingzhou.app.ui.selection.SelectionIcon
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import dev.yingzhou.app.ui.rememberYzTapHaptic
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import dev.yingzhou.app.data.PyShelfRules
 import dev.yingzhou.app.data.PyShelfStore
 import dev.yingzhou.app.ui.YzGlassIconTile
@@ -50,6 +56,16 @@ fun ReaderEntryScreen(item: PlaybackItem, onSelect: (Int, Int) -> Unit, onBack: 
             runCatching { pyShelf.contains(item.sourceId, item.vodId) }.getOrDefault(false)
         }
     }
+    // 正文退出弹窗加入书架后回到详情：已在架状态必须同步刷新，
+    // 不能还显示「加入书架」让人再点一次。
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        scope.launch {
+            onPyShelf = withContext(Dispatchers.IO) {
+                runCatching { pyShelf.contains(item.sourceId, item.vodId) }
+                    .getOrDefault(onPyShelf ?: false)
+            }
+        }
+    }
     fun togglePyShelf() {
         val currently = onPyShelf ?: return
         scope.launch {
@@ -70,13 +86,15 @@ fun ReaderEntryScreen(item: PlaybackItem, onSelect: (Int, Int) -> Unit, onBack: 
             }
             if (ok) {
                 onPyShelf = !currently
-                shelfMessage = if (currently) "已移出 py 书架" else "已加入 py 书架"
+                shelfMessage = if (currently) "已移出书阁" else "已加入书阁"
             } else shelfMessage = "书架保存失败，请重试"
         }
     }
     val declared = remember(item.vod.vodRemarks) { SelectionRules.declaredCount(item.vod.vodRemarks) }
     BackHandler(onBack = onBack)
-    Scaffold(containerColor = Color.Transparent, topBar = {
+    Scaffold(
+        // 顶部只垫一次：页头/TopAppBar 自带状态栏安全区，Scaffold 不再叠一层空区（哥哥 2026-12-26）。
+        contentWindowInsets = WindowInsets.navigationBars.only(WindowInsetsSides.Bottom),containerColor = Color.Transparent, topBar = {
         TopAppBar(title = { Text(if (text) "小说详情" else "漫画与图集详情", maxLines = 1, overflow = TextOverflow.Ellipsis) },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent), navigationIcon = {
                 val backInteraction = remember { MutableInteractionSource() }
@@ -85,7 +103,7 @@ fun ReaderEntryScreen(item: PlaybackItem, onSelect: (Int, Int) -> Unit, onBack: 
                     Icon(dev.yingzhou.app.ui.appGlyph("arrow"), "返回列表", Modifier.size(22.dp))
                 }
             }, actions = {
-                // py 书架：加入/移出 + 打开书架（查看/继续/移除）。
+                // 书阁：加入/移出 + 打开书架（查看/继续/移除）。
                 val shelfInteraction = remember { MutableInteractionSource() }
                 val shelfHaptic = rememberYzTapHaptic()
                 TextButton(onClick = { shelfHaptic(); togglePyShelf() },
@@ -100,7 +118,7 @@ fun ReaderEntryScreen(item: PlaybackItem, onSelect: (Int, Int) -> Unit, onBack: 
                 }
                 IconButton(onClick = { showPyShelf = true },
                     modifier = Modifier.size(48.dp)) {
-                    Icon(dev.yingzhou.app.ui.appGlyph("library"), "打开 py 书架",
+                    Icon(dev.yingzhou.app.ui.appGlyph("library"), "打开书阁",
                         Modifier.size(22.dp))
                 }
                 // 收藏是本页次主行动：心形图标+文案双信号（旧版纯文字，
@@ -138,7 +156,7 @@ fun ReaderEntryScreen(item: PlaybackItem, onSelect: (Int, Int) -> Unit, onBack: 
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp))
                 SelectionPanel(item.groups, item.groupIndex, item.episodeIndex,
                     { group, episode ->
-                        // 选章即回写 py 书架进度（不在架时 recordProgress 不写）。
+                        // 选章即回写 书阁进度（不在架时 recordProgress 不写）。
                         scope.launch(Dispatchers.IO) {
                             runCatching {
                                 pyShelf.recordProgress(item.sourceId, item.vodId, group, episode,
@@ -149,8 +167,8 @@ fun ReaderEntryScreen(item: PlaybackItem, onSelect: (Int, Int) -> Unit, onBack: 
                         onSelect(group, episode)
                     },
                     modifier = Modifier.fillMaxWidth().weight(1f), title = if (text) "章节目录" else "话数 / 图集",
-                    unit = if (text) "章" else "项", preferList = text,
-                    stateKey = "${item.sourceId}:${item.vodId}", declaredCount = declared)
+                    unit = if (text) "章" else "话", preferList = true,
+                    stateKey = "reader:${item.sourceId}:${item.vodId}", declaredCount = declared)
             }
         }
     }
@@ -182,7 +200,7 @@ fun ReaderEntryScreen(item: PlaybackItem, onSelect: (Int, Int) -> Unit, onBack: 
                 YzGlassIconTile(glyph = "book", seed = "py-shelf", size = 34.dp)
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("py 书架", style = MaterialTheme.typography.titleLarge)
+                    Text("书阁", style = MaterialTheme.typography.titleLarge)
                     Text("小说/漫画独立书架，与阅读专区书架分开",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)

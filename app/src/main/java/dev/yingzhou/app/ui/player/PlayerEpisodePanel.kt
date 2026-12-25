@@ -177,6 +177,8 @@ fun PlayerEpisodePanel(
     title: String = "",
     posterUrl: String = "",
     stills: Map<Int, String> = emptyMap(),
+    episodeInfos: Map<Int, dev.yingzhou.app.ui.selection.AllEpisodeInfo> = emptyMap(),
+    episodeInfoNote: String = "",
     statusLabel: String? = "正在播放",
     resumeEpisode: Int? = null,
     resumeFraction: Float? = null,
@@ -236,9 +238,12 @@ fun PlayerEpisodePanel(
             modifier = modifier,
             title = title,
             posterUrl = posterUrl,
-            infos = stills.mapValues { (_, still) ->
-                dev.yingzhou.app.ui.selection.AllEpisodeInfo(stillUrl = still)
+            infos = episodeInfos.ifEmpty {
+                stills.mapValues { (_, still) ->
+                    dev.yingzhou.app.ui.selection.AllEpisodeInfo(stillUrl = still)
+                }
             },
+            infoNote = episodeInfoNote,
             statusLabel = statusLabel,
             resumeEpisode = resumeEpisode,
             resumeFraction = resumeFraction,
@@ -593,12 +598,12 @@ internal fun EpisodeSegmentRow(total: Int, segment: Int, onSegment: (Int) -> Uni
                 // 次选中：实心主色无徽标，不与线路/当前集抢层级；
                 // 未选不透明底，抽屉内不透底。
                 color = if (selected) {
-                    MaterialTheme.colorScheme.primary
+                    MaterialTheme.colorScheme.primaryContainer
                 } else {
                     MaterialTheme.colorScheme.surfaceContainerHigh
                 },
                 contentColor = if (selected) {
-                    MaterialTheme.colorScheme.onPrimary
+                    MaterialTheme.colorScheme.onPrimaryContainer
                 } else {
                     MaterialTheme.colorScheme.onSurfaceVariant
                 },
@@ -651,12 +656,12 @@ internal fun PlayerSourceRow(groups: List<PlayGroup>, selected: Int, onSelect: (
                 interactionSource = interaction,
                 shape = episodePillShape,
                 color = if (isSelected) {
-                    MaterialTheme.colorScheme.primary
+                    MaterialTheme.colorScheme.primaryContainer
                 } else {
                     MaterialTheme.colorScheme.surfaceContainerHigh
                 },
                 contentColor = if (isSelected) {
-                    MaterialTheme.colorScheme.onPrimary
+                    MaterialTheme.colorScheme.onPrimaryContainer
                 } else {
                     MaterialTheme.colorScheme.onSurface
                 },
@@ -675,7 +680,7 @@ internal fun PlayerSourceRow(groups: List<PlayGroup>, selected: Int, onSelect: (
                     if (isSelected) Icon(
                         dev.yingzhou.app.ui.appGlyph("check"), null,
                         Modifier.size(16.dp),
-                        tint = MaterialTheme.colorScheme.onPrimary)
+                        tint = MaterialTheme.colorScheme.primary)
                     Text(
                         group.name.ifBlank { "线路${index + 1}" },
                         style = MaterialTheme.typography.labelMedium,
@@ -688,7 +693,7 @@ internal fun PlayerSourceRow(groups: List<PlayGroup>, selected: Int, onSelect: (
                         fontFamily = FontFamily.Monospace,
                         style = MaterialTheme.typography.labelSmall,
                         color = if (isSelected) {
-                            MaterialTheme.colorScheme.onPrimary.copy(alpha = .78f)
+                            MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = .78f)
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .85f)
                         },
@@ -719,9 +724,9 @@ internal fun EpisodeCell(
         onClick = { tapHaptic(); onClick() }, enabled = enabled,
         interactionSource = interaction,
         shape = episodeCellShape,
-        color = if (selected) colors.primary else colors.surfaceContainerHigh,
+        color = if (selected) colors.primaryContainer else colors.surfaceContainerHigh,
         contentColor = when {
-            selected -> colors.onPrimary
+            selected -> colors.onPrimaryContainer
             !enabled -> colors.outline
             else -> colors.onSurface
         },
@@ -747,10 +752,10 @@ internal fun EpisodeCell(
                 Modifier.align(Alignment.TopEnd).padding(3.dp)
                     .size(16.dp)
                     .clip(androidx.compose.foundation.shape.CircleShape)
-                    .background(colors.onPrimary),
+                    .background(colors.primary),
                 contentAlignment = Alignment.Center) {
                 Icon(dev.yingzhou.app.ui.appGlyph("check"), null,
-                    Modifier.size(11.dp), tint = colors.primary)
+                    Modifier.size(11.dp), tint = colors.onPrimary)
             }
         }
     }
@@ -776,10 +781,10 @@ internal fun EpisodeRow(
         shape = episodeCellShape,
         // 优化53：当前集行实心主色（旧 12% 浅底与集格实心两套语言），
         // 未选不透明容器底，行高与单选行统一 56。
-        color = if (selected) colors.primary
+        color = if (selected) colors.primaryContainer
             else colors.surfaceContainerLow,
         contentColor = when {
-            selected -> colors.onPrimary
+            selected -> colors.onPrimaryContainer
             !enabled -> colors.outline
             else -> colors.onSurface
         },
@@ -802,7 +807,7 @@ internal fun EpisodeRow(
                 fontFamily = FontFamily.Monospace,
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.Bold,
-                color = if (selected) colors.onPrimary else colors.onSurfaceVariant,
+                color = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
                 modifier = Modifier.width(34.dp),
             )
             Text(
@@ -814,8 +819,8 @@ internal fun EpisodeRow(
             )
             if (selected && selectedTag != null) {
                 Spacer(Modifier.width(8.dp))
-                Surface(shape = episodePillShape, color = colors.onPrimary,
-                    contentColor = colors.primary) {
+                Surface(shape = episodePillShape, color = colors.primary,
+                    contentColor = colors.onPrimary) {
                     Text(
                         "✓ $selectedTag",
                         Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
@@ -851,7 +856,8 @@ fun EpisodeSheetHost(
     val landscape = androidx.compose.ui.platform.LocalConfiguration.current
         .orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
     if (!landscape) {
-        dev.yingzhou.app.ui.YzBottomSheet(onDismissRequest = onDismiss) {
+        dev.yingzhou.app.ui.YzBottomSheet(onDismissRequest = onDismiss,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
             Box(
                 Modifier.fillMaxWidth()
                     .fillMaxHeight(
@@ -883,14 +889,17 @@ fun EpisodeSheetHost(
                     .width(
                         PlayerFunctionLayoutRules
                             .landscapeInnerPanelWidthDp(maxWidth.value).dp)
-                    .fillMaxHeight()
+                    .fillMaxHeight(PlayerFunctionLayoutRules
+                        .LANDSCAPE_PANEL_HEIGHT_FRACTION)
                     .windowInsetsPadding(WindowInsets.safeDrawing)
                     .imePadding()
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
-                        indication = null, onClick = {}),
-                shape = RoundedCornerShape(topStart = 18.dp, bottomStart = 18.dp),
-                color = MaterialTheme.colorScheme.surface,
+                        indication = null, onClick = {})
+                    .playerPanelSurface(MaterialTheme.colorScheme,
+                        RoundedCornerShape(18.dp)),
+                shape = RoundedCornerShape(18.dp),
+                color = androidx.compose.ui.graphics.Color.Transparent,
                 contentColor = MaterialTheme.colorScheme.onSurface,
                 tonalElevation = 2.dp, shadowElevation = 12.dp,
             ) { content() }

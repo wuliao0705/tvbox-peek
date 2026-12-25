@@ -93,6 +93,7 @@ fun AllEpisodesScreen(
     remarks: String = "",
     posterUrl: String = "",
     infos: Map<Int, AllEpisodeInfo> = emptyMap(),
+    infoNote: String = "",
     statusLabel: String? = "正在播放",
     resumeEpisode: Int? = null,
     resumeFraction: Float? = null,
@@ -181,7 +182,8 @@ fun AllEpisodesScreen(
             }
             Column(Modifier.weight(1f)) {
                 Text(
-                    "全部选集", fontSize = SelectionPresentation.PAGE_TITLE_SP.sp, lineHeight = 22.sp,
+                    if (total > 0) "全部选集 · $total" else "全部选集",
+                    fontSize = SelectionPresentation.PAGE_TITLE_SP.sp, lineHeight = 22.sp,
                     fontWeight = FontWeight.Bold, maxLines = 1)
                 val subtitle = AllEpisodesRules.headerSubtitle(
                     title = title, total = total, remarks = remarks,
@@ -193,6 +195,16 @@ fun AllEpisodesScreen(
                     color = colors.onSurfaceVariant,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
+            if (anyOverview) ToolPill(
+                label = if (expandAll) "收起简介" else "展开简介",
+                description = if (expandAll) "收起全部单集简介" else "展开全部单集简介",
+            ) { expandAll = !expandAll; synopsisOverrides = emptySet() }
+            Text(
+                "完成", style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Bold, color = colors.primary,
+                modifier = Modifier.clip(RoundedCornerShape(50))
+                    .clickable(role = Role.Button, onClickLabel = "完成选集") { onBack() }
+                    .padding(horizontal = 10.dp, vertical = 12.dp))
         }
         if (groups.size > 1) {
             PlayerSourceRow(groups, safeGroup) { target ->
@@ -241,6 +253,14 @@ fun AllEpisodesScreen(
                                 .takeIf { browsingSelected })
                         }
                     }
+                }
+            }
+            if (browsingSelected && selectedEpisode in 0 until total) item(key = "locate") {
+                ToolPill(label = "定位", description = "定位到当前集") {
+                    group = AllEpisodesRules.groupOf(selectedEpisode)
+                    scrollRequest = AllEpisodesRules.positionOf(
+                        total, AllEpisodesRules.groupOf(selectedEpisode),
+                        descending == 1, selectedEpisode).coerceAtLeast(0)
                 }
             }
             if (total > 1) item(key = "sort") {
@@ -306,7 +326,7 @@ fun AllEpisodesScreen(
                                 imeAction = ImeAction.Go),
                             keyboardActions = KeyboardActions(
                                 onGo = { doJump() }),
-                            modifier = Modifier.width(76.dp)
+                            modifier = Modifier.width(128.dp)
                                 .semantics { contentDescription = "跳转集数" },
                             decorationBox = { inner ->
                                 Box(
@@ -315,7 +335,7 @@ fun AllEpisodesScreen(
                                     contentAlignment = Alignment.CenterStart,
                                 ) {
                                     if (jumpText.isEmpty()) Text(
-                                        "集数",
+                                        "跳转到集数",
                                         style = MaterialTheme.typography
                                             .bodyMedium,
                                         color = colors.onSurfaceVariant)
@@ -330,6 +350,10 @@ fun AllEpisodesScreen(
                 }
             }
         }
+        if (infoNote.isNotBlank() && !anyOverview) Text(
+            infoNote, style = MaterialTheme.typography.bodySmall,
+            color = colors.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = YzSpace.page, vertical = 2.dp))
         jumpError?.let { error ->
             Text(
                 error,
@@ -681,7 +705,7 @@ private fun AllEpisodeRow(
         enabled = enabled,
         interactionSource = interaction,
         shape = shape,
-        color = if (current) colors.primary.copy(alpha = .12f)
+        color = if (current) colors.primary.copy(alpha = .24f)
             else colors.surfaceContainerLow,
         contentColor = colors.onSurface,
         modifier = Modifier.fillMaxWidth()
@@ -705,66 +729,31 @@ private fun AllEpisodeRow(
             },
     ) {
         Row(
-            Modifier.padding(10.dp),
+            Modifier.padding(12.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            EpisodeArtThumb(
-                episodeNumber = index + 1,
-                titleForAmbient = titleForAmbient,
-                stillUrl = info?.stillUrl.orEmpty(),
-                posterUrl = posterUrl,
-                posterShared = posterShared,
-                runtimeLabel = info?.runtimeLabel.orEmpty(),
-                progressFraction = progressFraction,
-                enabled = enabled,
-                modifier = Modifier.width(112.dp),
-            )
+            // 集号座（截图式）：左小方座只放集号。
+            Box(
+                Modifier.size(36.dp).clip(RoundedCornerShape(9.dp))
+                    .background(colors.surfaceContainerHigh.copy(alpha = .8f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("${index + 1}", fontFamily = FontFamily.Monospace,
+                    fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                    color = if (enabled) colors.onSurface else colors.outline)
+            }
             Column(
                 Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(7.dp),
-                ) {
-                    Text(
-                        "第 ${index + 1} 集",
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = if (enabled) colors.onSurface
-                            else colors.outline)
-                    when {
-                        !enabled -> Text(
-                            "不可播",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.outline)
-                        current && !statusLabel.isNullOrBlank() -> Surface(
-                            shape = RoundedCornerShape(50),
-                            color = colors.primary,
-                            contentColor = colors.onPrimary,
-                        ) {
-                            Text(
-                                statusLabel,
-                                Modifier.padding(
-                                    horizontal = 8.dp, vertical = 2.dp),
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1, softWrap = false)
-                        }
-                    }
-                }
-                if (rowTitle.isNotBlank()) Text(
-                    rowTitle,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
+                Text(
+                    rowTitle.ifBlank { "第 ${index + 1} 集" },
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.SemiBold,
                     color = if (enabled) colors.onSurface
                         else colors.onSurfaceVariant.copy(alpha = .6f),
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
-                if (meta.isNotBlank()) Text(
-                    meta,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.onSurfaceVariant,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (overview.isNotBlank()) {
                     Text(
                         overview,
@@ -775,8 +764,7 @@ private fun AllEpisodeRow(
                     Text(
                         if (synopsisExpanded) "收起简介 ▴" else "展开简介 ▾",
                         style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Medium,
-                        color = colors.primary,
+                        fontWeight = FontWeight.Medium, color = colors.primary,
                         modifier = Modifier
                             .clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.badge))
                             .clickable(
@@ -789,7 +777,35 @@ private fun AllEpisodeRow(
                             ) { onToggleSynopsis() }
                             .padding(vertical = 4.dp, horizontal = 2.dp))
                 }
+                if (meta.isNotBlank()) Text(
+                    meta, style = MaterialTheme.typography.labelSmall,
+                    color = colors.onSurfaceVariant,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                when {
+                    !enabled -> Text("不可播",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.outline)
+                    current && !statusLabel.isNullOrBlank() -> Text(
+                        statusLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold, color = colors.primary)
+                }
             }
+            if (current) Icon(
+                appGlyph("check"), "当前集",
+                Modifier.size(22.dp), tint = colors.primary)
+            // 剧照在右（截图式），真剧照才显图，无图集号氛围底不冒充。
+            EpisodeArtThumb(
+                episodeNumber = index + 1,
+                titleForAmbient = titleForAmbient,
+                stillUrl = info?.stillUrl.orEmpty(),
+                posterUrl = posterUrl,
+                posterShared = posterShared,
+                runtimeLabel = info?.runtimeLabel.orEmpty(),
+                progressFraction = progressFraction,
+                enabled = enabled,
+                modifier = Modifier.width(104.dp),
+            )
         }
     }
 }
