@@ -7,21 +7,27 @@ import org.junit.Test
 
 class DashboardInterfaceRulesTest {
     @Test fun `主卡分组入口不丢不重复且无插件入口`() {
-        assertEquals(
-            listOf("interfaces", "player", "appearance", "danmaku",
-                "tmdb", "backup", "update"),
-            SettingsDashboardRules.MAIN_KEYS)
-        assertEquals(SettingsDashboardRules.MAIN_KEYS,
-            SettingsDashboardRules.mainEntries().map { it.key })
-        assertEquals(
-            listOf("配置管理", "播放源", "主题个性化", "弹幕",
-                "TMDB 增强", "备份与恢复", "应用更新"),
-            SettingsDashboardRules.mainEntries().map { it.title })
+        // 2026-12-26 重新划分：无常用功能主卡，四组摊开全部入口。
+        assertEquals(emptyList<String>(), SettingsDashboardRules.MAIN_KEYS)
+        assertEquals(listOf("内容与播放", "外观与显示", "数据与隐私", "系统维护"),
+            SettingsCatalog.CATEGORIES.map { it.title })
+        assertEquals(listOf("interfaces", "player", "danmaku", "tmdb"),
+            SettingsDashboardRules.groupEntries("content").map { it.key })
+        assertEquals(listOf("appearance", "badge"),
+            SettingsDashboardRules.groupEntries("appearance").map { it.key })
+        assertEquals(listOf("cache", "incognito"),
+            SettingsDashboardRules.groupEntries("data").map { it.key })
         val grouped = SettingsCatalog.CATEGORIES.flatMap {
             SettingsDashboardRules.groupEntries(it.key) }.map { it.key }
-        assertEquals(listOf("badge", "categorydisplay", "cache", "incognito", "logs"),
+        assertEquals(listOf("interfaces", "player", "danmaku", "tmdb",
+            "appearance", "badge", "cache", "incognito",
+            "logs", "backup", "update"),
             grouped.sortedBy { SettingsCatalog.ENTRIES.indexOfFirst { e -> e.key == it } })
         assertTrue(grouped.none { it in SettingsDashboardRules.MAIN_KEYS })
+        // 最后组系统维护，调试日志/备份/应用更新，更新最后。
+        assertEquals("系统维护", SettingsCatalog.category("about")?.title)
+        assertEquals(listOf("logs", "backup", "update"),
+            SettingsDashboardRules.groupEntries("about").map { it.key })
         // 插件模式已删：无插件入口，主卡+分组即全部入口。
         assertTrue("plugins" !in grouped)
         assertTrue(SettingsCatalog.search("插件仓库").isEmpty())

@@ -17,7 +17,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 2026-12-24 设置各页预览核对补齐：播放源/配置/主题(TMDB弹幕徽章)/更新/日志纯逻辑。 */
+/** 2026-12-24 设置各页预览核对补齐：播放内核/配置/主题(TMDB弹幕徽章)/更新/日志纯逻辑。 */
 class SettingsGap20261224Test {
 
     @Test fun `内核四档归一与自动选核`() {
@@ -197,7 +197,7 @@ class SettingsGap20261224Test {
 
     @Test fun `设置目录含徽章且标题按总预览`() {
         val titles = SettingsCatalog.ENTRIES.associate { it.key to it.title }
-        assertEquals("播放源", titles["player"])
+        assertEquals("播放内核", titles["player"])
         assertEquals("配置管理", titles["interfaces"])
         assertEquals("TMDB 增强", titles["tmdb"])
         assertEquals("徽章", titles["badge"])

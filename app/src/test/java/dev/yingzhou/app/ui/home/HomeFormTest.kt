@@ -138,6 +138,10 @@ class HomeFormTest {
             homeForm = "carousel",
             detail = HomeDetail().edit("heroWidth", 0.9)))
         assertEquals(0.9f, explicit.detail.n("heroWidth"), 0.001f)
+        // 倾斜叠层自带 0.64 宽度，不补 0.82 撑变形（青瓷/森野 deck）。
+        val deck = HomeFormRules.carouselSpec(HomeLayoutSpec(
+            homeForm = "carousel", heroStyle = "deck"))
+        assertFalse(deck.detail.has("heroWidth"))
     }
 
     @Test fun `形态预设齐全且id不被归一吞掉`() {

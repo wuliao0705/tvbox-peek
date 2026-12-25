@@ -263,7 +263,19 @@ class BestMatchSplitTest {
     @Test fun sourceRailShowsOnlyWithRoomAndManyGroups() {
         assertTrue(SearchSourceRailSpec.showRail(360, 12))
         assertTrue(!SearchSourceRailSpec.showRail(320, 12))
-        assertTrue(!SearchSourceRailSpec.showRail(800, 1))
+        // 单源也显示左栏；独立搜索页恒显示（搜中零组/窄窗也不消失）。
+        assertTrue(SearchSourceRailSpec.showRail(800, 1))
+        assertTrue(SearchSourceRailSpec.showRail(360, 0, always = true))
+        assertTrue(SearchSourceRailSpec.showRail(320, 1, always = true))
         assertTrue(SearchSourceRailSpec.RAIL_WIDTH_DP in 100..124)
+    }
+
+    @Test fun searchLayoutDefaultsThreeCardsRow() {
+        // 默认三卡一行；可切双列/列表；宽窗网格增一列、列表恒一列。
+        assertEquals(3, searchEffectiveColumns(SearchResultLayout.THREE, 360))
+        assertEquals(2, searchEffectiveColumns(SearchResultLayout.CARDS, 360))
+        assertEquals(1, searchEffectiveColumns(SearchResultLayout.LIST, 360))
+        assertEquals(4, searchEffectiveColumns(SearchResultLayout.THREE, 800))
+        assertEquals(1, searchEffectiveColumns(SearchResultLayout.LIST, 800))
     }
 }

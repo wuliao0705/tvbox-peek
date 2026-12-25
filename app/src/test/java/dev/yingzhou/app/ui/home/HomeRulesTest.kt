@@ -43,6 +43,21 @@ class HomeRulesTest {
     }
 
     @Test
+    fun `主视觉文字徽章全显真实有才显`() {
+        val vod = Vod(vodName = "云初令", vodRemarks = "已完结 4K 中字",
+            vodYear = "2026", vodArea = "中国大陆", typeName = "电视剧",
+            vodDoubanScore = "8.2", vodContent = "<p>真实简介两行。</p>")
+        assertEquals("已完结  ·  2026  ·  电视剧", HomeRules.heroStatusLine(vod))
+        val badges = HomeRules.heroBadges(vod)
+        assertTrue(badges.containsAll(listOf("豆瓣 8.2", "4K", "中字", "中国大陆", "完结")))
+        assertEquals("真实简介两行。", HomeRules.heroSynopsis(vod))
+        // 无数据不编造：状态/徽章/简介全空，UI 据此隐藏。
+        assertEquals("", HomeRules.heroStatusLine(Vod()))
+        assertTrue(HomeRules.heroBadges(Vod(vodName = "普通片")).isEmpty())
+        assertEquals("", HomeRules.heroSynopsis(Vod(vodContent = "暂无简介")))
+    }
+
+    @Test
     fun `站点胶囊副标优先明确画质`() {
         assertEquals("4K", HomeRules.siteCapsuleMeta("泡沫 4K", "唐门"))
         assertEquals("唐门", HomeRules.siteCapsuleMeta("泡沫", "唐门"))

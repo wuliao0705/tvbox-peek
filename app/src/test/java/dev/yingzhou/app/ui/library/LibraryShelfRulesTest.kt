@@ -4,6 +4,12 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class LibraryShelfRulesTest {
+    @Test fun `功能页默认三卡一行且卡片固定区`() {
+        assertEquals(3, LibraryShelfRules.DEFAULT_COLUMNS)
+        assertEquals(40, LibraryShelfRules.CARD_TITLE_HEIGHT_DP)
+        assertEquals(32, LibraryShelfRules.CARD_CAPTION_HEIGHT_DP)
+        assertEquals(24, LibraryShelfRules.CARD_PROGRESS_ZONE_DP)
+    }
     @Test fun `继续观看优先可续播`() {
         assertEquals(1, LibraryShelfRules.continueHeroIndex(
             listOf(0L, 500L, 900L), listOf(1000L, 1000L, 1000L)))

@@ -7,44 +7,40 @@ import org.junit.Test
 
 /**
  * 优化55 路C 播放界面横竖屏：顶栏序/四宫格/手势带/动效令牌。
- * 遵 52 分层；内核切换与播放数据恒顶栏右，弹幕不回顶栏。
+ * 选集恒顶栏右上角；切换播放源/更多/播放信息不显示在顶右。
  */
 class PlayerStage55RulesTest {
 
     private fun entry(id: String) =
         PlayerFunctionLayoutRules.entries.first { it.id == id }
 
-    @Test fun `top right order kernel info then function danmaku absent`() {
-        // 优化58 路3：右上恒内核+播放数据（横屏多锁定），
-        // 功能入口下沉行动行「更多」。
-        assertEquals(
-            listOf("kernel-switch", "playback-info"),
-            PlayerFunctionLayoutRules.topRightKeys(landscape = false))
-        assertEquals(
-            listOf("kernel-switch", "playback-info", "lock-controls"),
-            PlayerFunctionLayoutRules.topRightKeys(landscape = true))
-        // 弹幕绝不回顶栏：两种朝向顶栏序里都没有，落位恒面板四宫格。
+    @Test fun `top right episodes only kernel info more elsewhere`() {
+        // 哥哥 2026-12-26：选集移到右上角恒定；切换播放源/更多/
+        // 播放信息不显示在这，更多在底边、内核与播放信息在面板内。
         for (landscape in listOf(false, true)) {
+            assertEquals(listOf("episodes"),
+                PlayerFunctionLayoutRules.topRightKeys(landscape))
             assertFalse(PlayerFunctionLayoutRules.topRightKeys(landscape)
-                .any { it.contains("danmaku") })
+                .any { it.contains("danmaku") || it == "kernel-switch" ||
+                    it == "playback-info" || it == "function-panel-entry" })
         }
         val danmaku = entry("danmaku-toggle")
         assertEquals(PlayerFunctionLayoutRules.Zone.PANEL_QUICK, danmaku.portraitZone)
         assertEquals(PlayerFunctionLayoutRules.Zone.PANEL_QUICK, danmaku.landscapeZone)
-        // 内核/数据恒顶栏右，锁定只横屏；功能入口在行动行「更多」。
-        for (id in listOf("kernel-switch", "playback-info")) {
-            assertEquals(PlayerFunctionLayoutRules.Zone.TOP_RIGHT, entry(id).portraitZone)
-            assertEquals(PlayerFunctionLayoutRules.Zone.TOP_RIGHT, entry(id).landscapeZone)
-        }
+        assertEquals(PlayerFunctionLayoutRules.Zone.TOP_RIGHT,
+            entry("episodes").portraitZone)
+        assertEquals(PlayerFunctionLayoutRules.Zone.TOP_RIGHT,
+            entry("episodes").landscapeZone)
         assertEquals(PlayerFunctionLayoutRules.Zone.BOTTOM_ACTION,
             entry("function-panel-entry").portraitZone)
         assertEquals(PlayerFunctionLayoutRules.Zone.BOTTOM_ACTION,
             entry("function-panel-entry").landscapeZone)
-        // 字幕沉入功能面板分组，功能不删。
+        assertEquals(PlayerFunctionLayoutRules.Zone.PANEL_GROUP,
+            entry("kernel-switch").portraitZone)
+        assertEquals(PlayerFunctionLayoutRules.Zone.PANEL_QUICK,
+            entry("playback-info").portraitZone)
         assertEquals(PlayerFunctionLayoutRules.Zone.PANEL_GROUP,
             entry("subtitle-toggle").portraitZone)
-        assertEquals(PlayerFunctionLayoutRules.Zone.TOP_RIGHT,
-            entry("lock-controls").landscapeZone)
         assertFalse(entry("lock-controls").portraitZone ==
             PlayerFunctionLayoutRules.Zone.TOP_RIGHT)
     }
@@ -70,19 +66,21 @@ class PlayerStage55RulesTest {
         val pt = PlayerFunctionLayoutRules.panelMetrics(false)
         val ls = PlayerFunctionLayoutRules.panelMetrics(true)
         assertTrue(ls.tileGap < pt.tileGap)
-        assertTrue(ls.segmentedMinHeight >= 48 && pt.segmentedMinHeight >= 48)
+        assertTrue(ls.segmentedMinHeight >= 44 && pt.segmentedMinHeight >= 44)
     }
 
     @Test fun `center and action key order stable across orientations`() {
         assertEquals(listOf("prev-episode", "play-pause", "next-episode"),
             PlayerControlsRules.centerKeyOrder)
-        assertEquals(listOf("episodes", "speed", "more", "fullscreen"),
+        assertEquals(listOf("speed", "more", "fullscreen"),
             PlayerControlsRules.actionKeyOrder)
-        // 每屏一 hero：播放盘恒中央最大件（横竖三档皆然）。
+        // 中央三键同等小盘（哥哥 2026-12-26 不能一大一小），触控≥48。
         for (mode in PlayerControlsRules.Mode.values()) {
             val m = PlayerControlsRules.metrics(mode)
-            assertTrue(m.playDisc > m.skipTarget)
-            assertTrue(m.skipTarget >= 56 && m.actionRowHeight >= 48)
+            assertEquals(m.playDisc, m.skipTarget)
+            assertEquals(PlayerControlsRules.centerDiscDp(mode, true),
+                PlayerControlsRules.centerDiscDp(mode, false))
+            assertTrue(m.skipTarget >= 48 && m.actionRowHeight >= 48)
         }
     }
 

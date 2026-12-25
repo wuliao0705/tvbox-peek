@@ -14,5 +14,7 @@ class MusicCompactDesignTest {
         assertEquals(20f, musicTitleSp(29f, hero = true), 0f)
         assertEquals(15f, MUSIC_SECTION_TITLE_SP, 0f)
         assertEquals(18f, MUSIC_LYRIC_SP, 0f)
+        assertEquals(58, MUSIC_SOURCE_ROW_MIN_DP)
+        assertEquals(58, MUSIC_MINE_ENTRY_MIN_DP)
     }
 }

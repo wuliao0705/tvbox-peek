@@ -13,7 +13,7 @@ class SettingsVisualRulesTest {
 
     @Test fun compactTokensAreUnifiedAndTouchSafe() {
         // 2026-12-25 全页紧凑令牌：各页共用，不再自写大间距/大图标座。
-        assertEquals(10, SettingsVisualRules.PAGE_TOP_DP)
+        assertEquals(4, SettingsVisualRules.PAGE_TOP_DP)
         assertEquals(10, SettingsVisualRules.SECTION_GAP_DP)
         assertEquals(8, SettingsVisualRules.INNER_GAP_DP)
         assertEquals(6, SettingsVisualRules.CHIP_GAP_DP)

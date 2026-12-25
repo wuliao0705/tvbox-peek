@@ -3,6 +3,8 @@ package dev.yingzhou.app.ui.player
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import androidx.compose.ui.unit.dp
+import dev.yingzhou.app.ui.YzGlassSpec
 
 /** 优化52 播放功能布局规范：分层/横竖屏尺寸/触控下限。 */
 class PlayerFunctionLayoutRulesTest {
@@ -51,7 +53,7 @@ class PlayerFunctionLayoutRulesTest {
         assertTrue(ls.tileGap < pt.tileGap)
         assertTrue(ls.horizontalPadding < pt.horizontalPadding)
         for (m in listOf(pt, ls)) {
-            assertTrue(m.segmentedMinHeight >= 48)
+            assertTrue(m.segmentedMinHeight >= 44) // 视觉44，触控由 minimumInteractiveComponentSize 撑48
             assertTrue(m.rowMinHeight >= 48)
             assertTrue(m.tileMinHeight >= 48)
             assertTrue(m.shortcutMinHeight >= 48)
@@ -59,9 +61,9 @@ class PlayerFunctionLayoutRulesTest {
     }
 
     @Test fun `landscape panel width capped and floored`() {
-        assertEquals(400f, PlayerFunctionLayoutRules.landscapePanelWidthDp(1200f), 0.1f)
-        assertEquals(368f, PlayerFunctionLayoutRules.landscapePanelWidthDp(800f), 0.1f)
-        assertEquals(300f, PlayerFunctionLayoutRules.landscapePanelWidthDp(560f), 0.1f)
+        assertEquals(360f, PlayerFunctionLayoutRules.landscapePanelWidthDp(1200f), 0.1f)
+        assertEquals(336f, PlayerFunctionLayoutRules.landscapePanelWidthDp(800f), 0.1f)
+        assertEquals(280f, PlayerFunctionLayoutRules.landscapePanelWidthDp(560f), 0.1f)
     }
 
     @Test fun `inner page specs keep touch floor and unified rows`() {
@@ -81,10 +83,19 @@ class PlayerFunctionLayoutRulesTest {
         assertEquals(r.SELECTION_ROW_MIN_HEIGHT, r.EPISODE_ROW_MIN_HEIGHT)
         // 遮罩压暗但不全黑；竖屏抽屉留画面可见。
         assertTrue(r.SCRIM_ALPHA in 0.3f..0.6f)
-        assertTrue(r.PORTRAIT_EPISODE_SHEET_FRACTION in 0.7f..0.92f)
+        assertTrue(r.PORTRAIT_EPISODE_SHEET_FRACTION in 0.6f..0.75f)
+        assertTrue(r.PORTRAIT_PANEL_HEIGHT_FRACTION in 0.6f..0.75f)
+        assertTrue(r.LANDSCAPE_PANEL_HEIGHT_FRACTION in 0.8f..0.92f)
+        // 功能面板专用高比通用面板再收一档（哥哥：点更多过高）。
+        assertTrue(r.FUNCTION_PANEL_PORTRAIT_FRACTION in 0.5f..0.62f)
+        assertTrue(r.FUNCTION_PANEL_PORTRAIT_FRACTION <
+            r.PORTRAIT_PANEL_HEIGHT_FRACTION)
+        assertTrue(r.FUNCTION_PANEL_LANDSCAPE_FRACTION in 0.72f..0.84f)
+        assertTrue(r.FUNCTION_PANEL_LANDSCAPE_FRACTION <
+            r.LANDSCAPE_PANEL_HEIGHT_FRACTION)
         assertTrue(r.PORTRAIT_DETAIL_SHEET_FRACTION <
             r.PORTRAIT_DETAIL_SHEET_EXPANDED_FRACTION)
-        assertTrue(r.PORTRAIT_DETAIL_SHEET_EXPANDED_FRACTION <= 0.92f)
+        assertTrue(r.PORTRAIT_DETAIL_SHEET_EXPANDED_FRACTION <= 0.82f)
     }
 
     @Test fun `landscape inner panels share one width rule`() {
@@ -93,9 +104,9 @@ class PlayerFunctionLayoutRulesTest {
             assertEquals(PlayerFunctionLayoutRules.landscapePanelWidthDp(w),
                 PlayerFunctionLayoutRules.landscapeInnerPanelWidthDp(w), 0.1f)
         }
-        assertEquals(300f,
+        assertEquals(280f,
             PlayerFunctionLayoutRules.landscapeInnerPanelWidthDp(560f), 0.1f)
-        assertEquals(400f,
+        assertEquals(360f,
             PlayerFunctionLayoutRules.landscapeInnerPanelWidthDp(1200f), 0.1f)
     }
 
@@ -106,5 +117,13 @@ class PlayerFunctionLayoutRulesTest {
             PlayerControlsRules.Mode.PORTRAIT).progressRowHeight >= 48)
         assertTrue(PlayerControlsRules.metrics(
             PlayerControlsRules.Mode.FULLSCREEN).progressRowHeight >= 48)
+    }
+
+    @Test fun `liquid glass spec compact margins`() {
+        // 哥哥 2026-12-26：边距过远收近，面板12/区块8/chip6。
+        assertEquals(12.dp, YzGlassSpec.panelPadding)
+        assertEquals(8.dp, YzGlassSpec.sectionGap)
+        assertEquals(6.dp, YzGlassSpec.chipGap)
+        assertEquals(1.dp, YzGlassSpec.edgeWidth)
     }
 }

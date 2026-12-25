@@ -29,13 +29,20 @@ class HomeScrollMotionTest {
             HomeScrollMotionRules.heroAlpha(0f, CategoryMotionTier.EXPRESSIVE), .001f)
         assertEquals(1f,
             HomeScrollMotionRules.heroAlpha(1f, CategoryMotionTier.OFF), .001f)
+        // 图先退文字后淡：前 30% 进度文字全显可读。
+        assertEquals(1f,
+            HomeScrollMotionRules.heroAlpha(.3f, CategoryMotionTier.EXPRESSIVE), .001f)
+        assertTrue(HomeScrollMotionRules.heroAlpha(.65f, CategoryMotionTier.EXPRESSIVE) in .6f.. .8f)
+        // 平滑曲线两端慢：中点 .5、起步小于线性。
+        assertEquals(.5f, HomeScrollMotionRules.eased(.5f), .001f)
+        assertTrue(HomeScrollMotionRules.eased(.2f) < .2f)
     }
 
     @Test fun `视差抵消封顶不露底`() {
-        assertEquals(175f,
+        assertEquals(225f,
             HomeScrollMotionRules.heroParallaxPx(500, 1000, CategoryMotionTier.EXPRESSIVE),
             .001f)
-        assertEquals(400f,
+        assertEquals(450f,
             HomeScrollMotionRules.heroParallaxPx(5000, 1000, CategoryMotionTier.EXPRESSIVE),
             .001f)
         assertEquals(0f,

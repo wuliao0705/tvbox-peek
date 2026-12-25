@@ -26,12 +26,12 @@ class PlayerControlsRulesTest {
             val m = PlayerControlsRules.metrics(mode)
             // 行动行触控不低于 48dp；上下集热区恒 ≥56dp（优化58 路3）。
             assertTrue(m.actionRowHeight >= 48)
-            assertTrue(m.skipTarget >= 56)
-            assertTrue(m.playDisc >= 64)
-            // 播放键恒为中央最大件，上下集图标保持大图标不缩水。
-            assertTrue(m.playDisc > m.skipTarget)
-            assertTrue(m.skipIcon >= 30)
-            assertTrue(m.playIcon > m.skipIcon || mode == PlayerControlsRules.Mode.COMPACT)
+            assertTrue(m.skipTarget >= 48)
+            assertTrue(m.playDisc >= 48)
+            // 中央三键同等小尺寸，图标一致，触控热区保留。
+            assertEquals(m.playDisc, m.skipTarget)
+            assertEquals(m.playIcon, m.skipIcon)
+            assertEquals(PlayerControlsRules.centerDiscDp(mode, true), PlayerControlsRules.centerDiscDp(mode, false))
             // 压暗带只盖上下带，不糊画面中央：顶带小于底带且有上限。
             assertTrue(m.scrimTop < m.scrimBottom)
             assertTrue(m.scrimTop <= 96)
@@ -44,6 +44,14 @@ class PlayerControlsRulesTest {
         assertTrue(fs.centerGap > pt.centerGap)
         assertTrue(cp.chromeHeight < pt.chromeHeight)
         assertTrue(pt.chromeHeight < fs.chromeHeight)
+    }
+
+    @Test fun `compact chrome fits small portrait without overlap`() {
+        assertFalse(PlayerControlsRules.showBadgeRow(PlayerControlsRules.Mode.COMPACT))
+        assertTrue(PlayerControlsRules.showBadgeRow(PlayerControlsRules.Mode.FULLSCREEN))
+        assertTrue(PlayerControlsRules.compactChromeVisualHeight() <= 202)
+        assertEquals(36, PlayerControlsRules.centerDiscDp(PlayerControlsRules.Mode.COMPACT, true))
+        assertEquals(36, PlayerControlsRules.centerDiscDp(PlayerControlsRules.Mode.COMPACT, false))
     }
 
     @Test fun `progress fraction and seek position clamp`() {
@@ -170,20 +178,38 @@ class PlayerControlsRulesTest {
         assertEquals(0f, PlayerControlsRules.accentLightenFraction(0.60f), 0.001f)
     }
 
-    @Test fun `plane targets at most seven kernel and info top right`() {
-        for (fullscreen in listOf(false, true)) {
-            val keys = PlayerControlsRules.planeKeys(fullscreen)
-            assertTrue(keys.size <= PlayerControlsRules.MAX_PLANE_TARGETS)
-            assertEquals(keys.size, keys.toSet().size)
-            // 右上恒内核+播放数据；弹幕/字幕不回一级平面。
-            assertTrue(keys.containsAll(listOf("kernel-switch", "playback-info")))
-            assertFalse(keys.any { it.contains("danmaku") || it.contains("subtitle") })
-        }
-        // 竖屏有返回无锁定；全屏有锁定无重复返回（退出同义）。
-        assertTrue(PlayerControlsRules.planeKeys(false).contains("back"))
-        assertFalse(PlayerControlsRules.planeKeys(false).contains("lock-controls"))
-        assertTrue(PlayerControlsRules.planeKeys(true).contains("lock-controls"))
-        assertFalse(PlayerControlsRules.planeKeys(true).contains("back"))
+    @Test fun `landscape edge key layout episodes top right more bottom`() {
+        // 选集恒右上角；切换播放源/更多/播放信息不显示在顶右，
+        // 更多在底边、内核与播放信息收进更多面板。
+        assertEquals(listOf("episodes"),
+            PlayerControlsRules.topRightKeyOrder)
+        assertEquals(
+            listOf("seek-back-10", "seek-forward-10",
+                "speed", "danmaku", "more", "exit-fullscreen"),
+            PlayerControlsRules.fullscreenBottomKeyOrder)
+        assertEquals(2, PlayerControlsRules.FULLSCREEN_BOTTOM_LEFT_KEYS)
+        val fs = PlayerControlsRules.planeKeys(true)
+        assertEquals(fs.size, fs.toSet().size)
+        assertTrue(fs.containsAll(listOf("danmaku",
+            "ratio", "lock-controls", "more")))
+        // 定时/字幕/音轨收进更多面板，横屏底边不摆。
+        assertFalse(fs.contains("timer"))
+        assertFalse(fs.contains("subtitle"))
+        assertFalse(fs.contains("audio-track"))
+        assertTrue(PlayerControlsRules.fullscreenBottomKeyOrder.contains("more"))
+        assertFalse(fs.contains("kernel-switch"))
+        assertFalse(fs.contains("playback-info"))
+        assertTrue(fs.contains("episodes"))
+        assertEquals(listOf("back", "episodes", "speed", "more", "fullscreen"),
+            PlayerControlsRules.planeKeys(false))
+        assertFalse(PlayerControlsRules.planeKeys(false).contains("danmaku"))
+        // 横屏边距贴最边上（4），仍宽于竖屏（2）。
+        val f = PlayerControlsRules.metrics(PlayerControlsRules.Mode.FULLSCREEN)
+        assertEquals(4, f.horizontalPadding)
+        assertEquals(44, PlayerControlsRules.centerDiscDp(
+            PlayerControlsRules.Mode.FULLSCREEN, true))
+        assertEquals(44, PlayerControlsRules.centerDiscDp(
+            PlayerControlsRules.Mode.FULLSCREEN, false))
     }
 
     @Test fun `compact spec caps feedback badge and icon sizes`() {
@@ -191,8 +217,8 @@ class PlayerControlsRulesTest {
         // 顶栏/行动行图标只用 22/20 两档，三档行动图标统一不再 21 漂移。
         assertEquals(17, PlayerControlsRules.FEEDBACK_SP)
         assertEquals(15, PlayerControlsRules.SEEK_HINT_SP)
-        assertEquals(22, PlayerControlsRules.BADGE_HEIGHT_DP)
-        assertEquals(11, PlayerControlsRules.BADGE_SP)
+        assertEquals(18, PlayerControlsRules.BADGE_HEIGHT_DP)
+        assertEquals(10, PlayerControlsRules.BADGE_SP)
         assertEquals(22, PlayerControlsRules.TOP_ICON_DP)
         for (mode in PlayerControlsRules.Mode.values()) {
             val m = PlayerControlsRules.metrics(mode)
@@ -200,7 +226,16 @@ class PlayerControlsRulesTest {
             assertEquals(13, m.actionLabelSp)
             assertTrue(m.titleSp <= 17)
         }
-        assertEquals(36, PlayerControlsRules.metrics(
+        assertEquals(28, PlayerControlsRules.metrics(
             PlayerControlsRules.Mode.FULLSCREEN).centerGap)
+    }
+
+    @Test fun `kernel dropdown stays small anchored filter`() {
+        // 哥哥 2026-12-26：点内核名只弹小下拉不跳页，比参考再小。
+        assertEquals(148, PlayerControlsRules.KERNEL_DROPDOWN_WIDTH_DP)
+        assertEquals(40, PlayerControlsRules.KERNEL_DROPDOWN_ITEM_DP)
+        assertEquals(13, PlayerControlsRules.KERNEL_DROPDOWN_SP)
+        // 四档总高不超 180dp，不遮画面中央。
+        assertTrue(PlayerControlsRules.KERNEL_DROPDOWN_ITEM_DP * 4 <= 180)
     }
 }

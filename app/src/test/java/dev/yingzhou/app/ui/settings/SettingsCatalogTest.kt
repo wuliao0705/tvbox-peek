@@ -36,16 +36,13 @@ class SettingsCatalogTest {
             SettingsCatalog.search("背景图").map { it.key })
         assertTrue(SettingsCatalog.search("").isEmpty())
         assertTrue(SettingsCatalog.search("不存在的功能xyz").isEmpty())
-        assertEquals(12, SettingsCatalog.ENTRIES.size)
+        assertEquals(11, SettingsCatalog.ENTRIES.size)
         assertEquals(listOf("incognito"),
             SettingsCatalog.search("无痕").map { it.key })
-        // 分类显示入口真登记：搜「分类显示/几卡一行」命中且只命中它。
-        assertEquals(listOf("categorydisplay"),
-            SettingsCatalog.search("分类显示").map { it.key })
-        assertEquals(listOf("categorydisplay"),
-            SettingsCatalog.search("几卡一行").map { it.key })
-        assertEquals("appearance",
-            SettingsCatalog.ENTRIES.first { it.key == "categorydisplay" }.category)
+        // 分类显示已删（2026-12-26 哥哥定）：搜「分类显示/几卡一行」无入口命中。
+        assertTrue(SettingsCatalog.search("分类显示").isEmpty())
+        assertTrue(SettingsCatalog.search("几卡一行").isEmpty())
+        assertTrue(SettingsCatalog.ENTRIES.none { it.key == "categorydisplay" })
         assertTrue(SettingsCatalog.ENTRIES.none {
             it.key in setOf("live", "cloudpan", "telegram", "music", "blocks") })
     }
@@ -62,7 +59,7 @@ class SettingsEntryDestinationTest {
             SettingsEntryDestinations.of("logs"))
         org.junit.Assert.assertEquals(SettingsEntryDestination.INLINE,
             SettingsEntryDestinations.of("update"))
-        org.junit.Assert.assertEquals(SettingsEntryDestination.INLINE,
+        org.junit.Assert.assertEquals(SettingsEntryDestination.UNSUPPORTED,
             SettingsEntryDestinations.of("categorydisplay"))
         org.junit.Assert.assertEquals(SettingsEntryDestination.UNSUPPORTED,
             SettingsEntryDestinations.of("no-such-entry"))

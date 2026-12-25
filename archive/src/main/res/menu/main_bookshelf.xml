@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 书架三点菜单（哥哥 2026-12-26 删冗余）：只留真用六项。
+     网址加书/远程书籍/导出导入书架已删（备份走设置）；分组管理在书架管理页内。 -->
+<menu xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    tools:ignore="AlwaysShowAction">
+
+    <item
+        android:id="@+id/menu_update_toc"
+        android:icon="@drawable/ic_refresh_black_24dp"
+        android:title="@string/update_toc"
+        app:showAsAction="never" />
+
+    <item
+        android:id="@+id/menu_add_local"
+        android:icon="@drawable/ic_add"
+        android:title="@string/book_local"
+        app:showAsAction="never" />
+
+
+
+
+    <item
+        android:id="@+id/menu_book_tag_manage"
+        android:icon="@drawable/ic_groups"
+        android:title="@string/bookshelf_tag_manage"
+        app:showAsAction="never" />
+
+    <item
+        android:id="@+id/menu_bookshelf_manage"
+        android:icon="@drawable/ic_edit"
+        android:title="@string/bookshelf_management"
+        app:showAsAction="never" />
+
+    <item
+        android:id="@+id/menu_download"
+        android:icon="@drawable/ic_download"
+        android:title="@string/offline_cache"
+        app:showAsAction="never" />
+
+    <item
+        android:id="@+id/menu_bookshelf_layout"
+        android:icon="@drawable/ic_view_quilt"
+        android:title="@string/bookshelf_layout"
+        app:showAsAction="never" />
+
+
+
+</menu>

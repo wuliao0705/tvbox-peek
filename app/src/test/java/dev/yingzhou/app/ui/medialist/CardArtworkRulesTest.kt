@@ -15,6 +15,12 @@ class CardArtworkRulesTest {
     }
 
     @Test
+    fun `氛围底随日夜主题收放`() {
+        assertTrue(CardArtworkRules.backdropAlpha(true) > CardArtworkRules.backdropAlpha(false))
+        assertTrue(CardArtworkRules.themeVeilAlpha(true) > CardArtworkRules.themeVeilAlpha(false))
+    }
+
+    @Test
     fun `竖海报进横卡完整显示不裁切`() {
         // 16:9 卡框 320x180，2:3 竖海报：高贴满、宽按比例收窄。
         val (w, h) = CardArtworkRules.fitSize(320f, 180f, 2f / 3f)
