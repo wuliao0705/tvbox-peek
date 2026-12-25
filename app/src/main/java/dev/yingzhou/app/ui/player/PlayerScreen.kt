@@ -1,8 +1,19 @@
 package dev.yingzhou.app.ui.player
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -252,24 +263,122 @@ fun PlayerScreen(vodId: String, groupIndex: Int, episodeIndex: Int, onBack: () -
         return
     }
     BackHandler(onBack = exit)
-    // 加载前界面：片名集数 + 简洁加载 + 取消/换线，不展示起播流程；
-    // 失败态同遮罩给人话诊断 + 重试/一键换线。阅读类目录失败仍走上方分支。
+    // 直达播放骨架（哥哥定：不要中间加载过程）：点视频立刻是播放
+    // 界面——视频区在顶垫海报+小指示，下方标题/简介/选集照常在，
+    // 取址解析在背后跑；失败才在视频区内出问题面板。
     val failure = state as? LoadState.Failure
     val problem = error ?: failure?.message
     val altLine = PlaybackLoadingRules.alternativeLines(loadGroups, loadGroup, loadEpisode).firstOrNull()
-    PlaybackLoadingOverlay(
-        title = loadVod?.vodName.orEmpty(),
-        episodeName = loadGroups.getOrNull(loadGroup)?.episodes?.getOrNull(loadEpisode)?.name.orEmpty(),
-        lineName = loadGroups.getOrNull(loadGroup)?.name.orEmpty(),
-        stage = if (problem != null) null else loadStage ?: PlaybackLoadStage.DETAIL,
+    DirectPlaySkeleton(
+        vod = loadVod, groups = loadGroups, groupIndex = loadGroup,
+        episodeIndex = loadEpisode, inline = inline,
         problem = problem?.let { if (failure?.detail.isNullOrBlank()) it else "$it\n${failure!!.detail}" },
+        stage = if (problem != null) null else loadStage ?: PlaybackLoadStage.DETAIL,
         alternativeLineName = altLine?.let { loadGroups[it].name },
-        onCancel = exit,
+        onBack = exit,
+        onSelectEpisode = { episode -> vm.switchEpisode(loadGroup, episode) },
         onSwitchLine = altLine?.let { alt -> { vm.switchEpisode(alt, loadEpisode) } },
         onRetry = if (problem != null) ({
             if (loadGroups.isNotEmpty()) vm.retryEpisode(loadGroup, loadEpisode)
             else vm.open(vodId, groupIndex, episodeIndex)
         }) else null,
-        modifier = if (inline) Modifier.fillMaxWidth().aspectRatio(16f / 9f) else Modifier.fillMaxSize(),
     )
+}
+
+/** 取址/解析未完成时的播放页骨架：与正式播放页同布局，不整页转圈。 */
+@Composable
+private fun DirectPlaySkeleton(
+    vod: Vod?, groups: List<PlayGroup>, groupIndex: Int, episodeIndex: Int,
+    inline: Boolean, problem: String?, stage: PlaybackLoadStage?,
+    alternativeLineName: String?, onBack: () -> Unit,
+    onSelectEpisode: (Int) -> Unit, onSwitchLine: (() -> Unit)?,
+    onRetry: (() -> Unit)?,
+) {
+    val videoArea: @Composable (Modifier) -> Unit = { modifier ->
+        Box(modifier.background(Color.Black)) {
+            if (vod != null) PlayerMediaPlaceholder(vod, dimmed = false,
+                modifier = Modifier.fillMaxSize())
+            PlaybackLoadingOverlay(
+                title = vod?.vodName.orEmpty(),
+                episodeName = groups.getOrNull(groupIndex)?.episodes
+                    ?.getOrNull(episodeIndex)?.name.orEmpty(),
+                lineName = groups.getOrNull(groupIndex)?.name.orEmpty(),
+                stage = stage, problem = problem,
+                alternativeLineName = alternativeLineName,
+                onCancel = onBack, onSwitchLine = onSwitchLine, onRetry = onRetry,
+                modifier = Modifier.fillMaxSize())
+            if (!inline && problem == null) TextButton(onClick = onBack,
+                modifier = Modifier.align(Alignment.TopStart)
+                    .windowInsetsPadding(WindowInsets.safeDrawing).padding(4.dp),
+                colors = ButtonDefaults.textButtonColors(contentColor = Color.White)) {
+                Text("‹ 返回")
+            }
+        }
+    }
+    if (inline) {
+        videoArea(Modifier.fillMaxWidth().aspectRatio(16f / 9f))
+        return
+    }
+    Column(Modifier.fillMaxSize()) {
+        videoArea(Modifier.fillMaxWidth().aspectRatio(16f / 9f))
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+            .padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(dev.yingzhou.app.ui.YzSpace.cardGap)) {
+            if (vod == null) {
+                // 详情还没回来：骨架条占位，布局先立住，不转圈整页。
+                Box(Modifier.width(180.dp).height(24.dp).clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.xs))
+                    .background(MaterialTheme.colorScheme.surfaceVariant))
+                Box(Modifier.fillMaxWidth(.6f).height(14.dp).clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.xs))
+                    .background(MaterialTheme.colorScheme.surfaceVariant))
+                Box(Modifier.fillMaxWidth().height(14.dp).clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.xs))
+                    .background(MaterialTheme.colorScheme.surfaceVariant))
+                Box(Modifier.fillMaxWidth(.8f).height(14.dp).clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.xs))
+                    .background(MaterialTheme.colorScheme.surfaceVariant))
+            } else {
+                Text(vod.vodName, style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold, maxLines = 2,
+                    overflow = TextOverflow.Ellipsis)
+                val meta = listOf(vod.vodRemarks, vod.vodYear, vod.vodArea, vod.typeName)
+                    .filter { it.isNotBlank() }.joinToString(" · ")
+                if (meta.isNotBlank()) Text(meta,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis)
+                if (vod.vodContent.isNotBlank()) Text(vod.vodContent,
+                    style = MaterialTheme.typography.bodyMedium, maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            val episodes = groups.getOrNull(groupIndex)?.episodes.orEmpty()
+            if (episodes.isNotEmpty()) {
+                Row(verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("选集", style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold)
+                    Text(groups[groupIndex].name,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    itemsIndexed(episodes) { index, episode ->
+                        val selected = index == episodeIndex
+                        Box(Modifier.clip(dev.yingzhou.app.ui.YzShape.prowControl)
+                            .background(if (selected)
+                                MaterialTheme.colorScheme.primaryContainer
+                                else MaterialTheme.colorScheme.surfaceVariant)
+                            .clickable { onSelectEpisode(index) }
+                            .padding(horizontal = 12.dp, vertical = 8.dp)) {
+                            Text(episode.name.ifBlank { "第${index + 1}集" },
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (selected)
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1)
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

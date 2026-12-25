@@ -19,6 +19,14 @@ object PlayerControlsRules {
 
     enum class Mode { COMPACT, PORTRAIT, FULLSCREEN }
 
+    /** 紧凑规格（2026-12-25 全页设计升级）：反馈气泡字号不超 titleLarge 档，
+     *  编码徽章高/字号与详情角标同档，图标只用 20/22 两档不混 21/23/24。 */
+    const val FEEDBACK_SP = 17
+    const val SEEK_HINT_SP = 15
+    const val BADGE_HEIGHT_DP = 22
+    const val BADGE_SP = 11
+    const val TOP_ICON_DP = 22
+
     /** 各档尺寸（dp/sp 整数，UI 层转 .dp/.sp）。 */
     data class Metrics(
         val horizontalPadding: Int,
@@ -72,9 +80,9 @@ object PlayerControlsRules {
         Mode.FULLSCREEN -> Metrics(
             horizontalPadding = 24, topBarHeight = 56, titleSp = 17,
             playDisc = 72, playIcon = 36, skipTarget = 60, skipIcon = 34,
-            centerGap = 40, progressRowHeight = 48, actionRowHeight = 52,
+            centerGap = 36, progressRowHeight = 48, actionRowHeight = 52,
             bottomPadding = 8, scrimTop = 96, scrimBottom = 132,
-            actionIcon = 21, actionLabelSp = 14,
+            actionIcon = 20, actionLabelSp = 13,
         )
     }
 

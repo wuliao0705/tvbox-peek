@@ -254,7 +254,7 @@ fun PlayerEpisodePanel(
         ) {
             Column(Modifier.weight(1f)) {
                 Text(
-                    "选集", fontSize = 19.sp, lineHeight = 24.sp,
+                    "选集", fontSize = 17.sp, lineHeight = 22.sp,
                     fontWeight = FontWeight.Bold,
                 )
                 Text(
@@ -610,7 +610,7 @@ internal fun EpisodeSegmentRow(total: Int, segment: Int, onSegment: (Int) -> Uni
                 },
             ) {
                 Box(
-                    Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                    Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
@@ -663,7 +663,7 @@ internal fun PlayerSourceRow(groups: List<PlayGroup>, selected: Int, onSelect: (
                     .semantics { this.selected = isSelected },
             ) {
                 Row(
-                    Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(7.dp),
                 ) {
@@ -885,7 +885,7 @@ fun EpisodeSheetHost(
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null, onClick = {}),
-                shape = RoundedCornerShape(topStart = 28.dp, bottomStart = 18.dp),
+                shape = RoundedCornerShape(topStart = 18.dp, bottomStart = 18.dp),
                 color = MaterialTheme.colorScheme.surface,
                 contentColor = MaterialTheme.colorScheme.onSurface,
                 tonalElevation = 2.dp, shadowElevation = 12.dp,

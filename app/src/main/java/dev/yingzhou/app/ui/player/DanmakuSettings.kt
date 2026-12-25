@@ -14,11 +14,15 @@ import androidx.compose.ui.semantics.semantics
 import dev.yingzhou.app.player.PlaybackDisplayOptions
 
 @Composable
-internal fun DanmakuSettings(o: PlaybackDisplayOptions, change: (PlaybackDisplayOptions) -> Unit, shortDrama: Boolean = false) {
+internal fun DanmakuSettings(o: PlaybackDisplayOptions, change: (PlaybackDisplayOptions) -> Unit, shortDrama: Boolean = false,
+    // 播放页传真开关路径（可见提示+无弹幕时当场重载）；短剧等未传处回退翻开关。
+    onToggleDanmaku: (() -> Unit)? = null) {
     // 优化53：弹幕组内再分 显示/样式/类型与过滤 三小节，
     // 与功能面板分组头同层级语言，长列表可扫读定位。
     DanmakuSubhead("显示")
-    FunctionToggle("显示弹幕", o.showDanmaku, { change(o.copy(showDanmaku = it)) })
+    FunctionToggle("显示弹幕", o.showDanmaku, {
+        if (onToggleDanmaku != null) onToggleDanmaku()
+        else change(o.copy(showDanmaku = it)) })
     if (!shortDrama) Text("弹幕是滚动评论，与视频字幕轨道分开控制。", style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant)
     // 优化22吸收（弹幕密度区域预设）：常用高度一键档，滑杆保留微调。
@@ -35,6 +39,10 @@ internal fun DanmakuSettings(o: PlaybackDisplayOptions, change: (PlaybackDisplay
     ValueSlider("透明度", "${(o.danmakuOpacity * 100).toInt()}%", o.danmakuOpacity, .1f..1f) { change(o.copy(danmakuOpacity = it)) }
     ValueSlider("移动速度", String.format(java.util.Locale.US, "%.1f×", o.danmakuSpeed), o.danmakuSpeed, .5f..2.5f) { change(o.copy(danmakuSpeed = it)) }
     ValueSlider("同时显示上限", "${o.danmakuDensity} 条", o.danmakuDensity.toFloat(), 4f..80f) { change(o.copy(danmakuDensity = it.toInt())) }
+    // 描边粗细：0=无描边，原地生效不清在飞弹幕（DanmakuControlRules）。
+    ValueSlider("描边粗细", if (o.danmakuStroke <= 0f) "无描边"
+        else "${(o.danmakuStroke * 100).toInt()}%", o.danmakuStroke, 0f..2f) {
+        change(o.copy(danmakuStroke = it)) }
     DanmakuSubhead("颜色")
     FunctionToggle("使用原弹幕颜色", o.useOriginalColors, { change(o.copy(useOriginalColors = it)) })
     if (!o.useOriginalColors) DanmakuColorPicker(o, change)

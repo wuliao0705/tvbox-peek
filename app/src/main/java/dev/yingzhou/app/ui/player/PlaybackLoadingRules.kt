@@ -11,6 +11,13 @@ enum class PlaybackLoadStage {
     DETAIL, RESOLVE, SWITCH_LINE, STARTING, BUFFERING, WAITING_FRAME,
 }
 
+/**
+ * 加载呈现形态（哥哥定：点视频直接进播放界面，不要中间加载过程）：
+ * 加载中只在视频区内小指示，海报/当前画面与下方标题选集照常在；
+ * 只有真失败才在视频区内出问题面板。永不整页转圈、永不片名+线路黑区。
+ */
+enum class PlaybackLoadingPresentation { SMALL_INDICATOR, PROBLEM_PANEL }
+
 /** 纯函数：加载阶段推导、备选线路、亮度/音量手势换算（可单测）。 */
 object PlaybackLoadingRules {
 
@@ -47,6 +54,11 @@ object PlaybackLoadingRules {
      * 起播遮罩唯一文案：普通起播一律「正在加载…」，不分阶段；
      * 只有带真实进度的覆盖文案（磁力下载进度/自动重试）才原样显示。
      */
+    /** 加载中恒小指示；problem 非空才问题面板。stage 不影响形态。 */
+    fun presentation(problem: String?): PlaybackLoadingPresentation =
+        if (problem.isNullOrBlank()) PlaybackLoadingPresentation.SMALL_INDICATOR
+        else PlaybackLoadingPresentation.PROBLEM_PANEL
+
     fun loadingLabel(stage: PlaybackLoadStage?, override: String?): String =
         override?.takeIf { it.isNotBlank() } ?: "正在加载…"
 

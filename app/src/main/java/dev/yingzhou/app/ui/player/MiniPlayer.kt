@@ -8,7 +8,6 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -211,9 +210,9 @@ fun MiniPlayerHost(
                         onExpand(item)
                     })
                 },
-            shape = RoundedCornerShape(16.dp),
+            shape = dev.yingzhou.app.ui.YzShape.prow,
             color = Color.Black,
-            shadowElevation = 12.dp,
+            shadowElevation = dev.yingzhou.app.ui.YzElevation.raised,
         ) {
             Box(Modifier.fillMaxSize()) {
                 val service = playback?.takeUnless { it.isStopped }
@@ -234,7 +233,7 @@ fun MiniPlayerHost(
                 Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                     .background(Brush.verticalGradient(
                         listOf(Color.Transparent, Color.Black.copy(alpha = .72f))))
-                    .padding(start = 4.dp, end = 4.dp, top = 14.dp, bottom = 4.dp)) {
+                    .padding(start = 2.dp, end = 2.dp, top = 10.dp, bottom = 2.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         MiniControlButton(
                             glyph = if (serviceState.playing) "pause-filled" else "play-filled",
@@ -279,11 +278,11 @@ private fun MiniControlButton(
     onClick: () -> Unit,
 ) {
     Box(
-        Modifier.size(40.dp)
+        Modifier.size(48.dp)
             .background(Color.Black.copy(alpha = .45f), CircleShape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        SvgIcon(glyph, description, tint = Color.White, size = 19.dp)
+        SvgIcon(glyph, description, tint = Color.White, size = dev.yingzhou.app.ui.YzIcon.standard)
     }
 }

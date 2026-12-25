@@ -17,6 +17,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -68,7 +69,8 @@ import dev.yingzhou.app.ui.upgrade20261224.SkeletonWiring
  * 本区只读播放选择（group/episode）并经 onSelect 切集；样式切换
  * 只换本区呈现，播放器与进度不在本区，不受影响。
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class,
+    androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 internal fun PlayerTabbedPane(
     item: PlaybackItem,
@@ -142,15 +144,15 @@ internal fun PlayerTabbedPane(
         // ── 紧凑标题头：海报（点按放大）+ 标题/元信息/评分/正在播放 ──
         Row(
             Modifier.fillMaxWidth().padding(horizontal = page)
-                .padding(top = 14.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                .padding(top = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(dev.yingzhou.app.ui.YzSpace.cardPadding),
         ) {
             val posterUrl = gallery.firstOrNull {
                 it == detail.poster || it == item.vod.vodPic
             } ?: gallery.firstOrNull().orEmpty()
             Box(
-                Modifier.width(72.dp).aspectRatio(.70f)
-                    .clip(RoundedCornerShape(12.dp))
+                Modifier.width(64.dp).aspectRatio(2f / 3f)
+                    .clip(dev.yingzhou.app.ui.YzShape.prowPoster)
                     .background(MaterialTheme.colorScheme.surfaceVariant)
                     .then(if (posterUrl.isNotBlank()) Modifier.clickable(
                         role = Role.Button,
@@ -197,27 +199,56 @@ internal fun PlayerTabbedPane(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
-                if (badges.isNotEmpty()) BlindVeil(
-                    BlindSection.RATING,
-                    identity = item.sourceId + "|" + item.vodId + "|" +
-                        badges.joinToString(",") { it.source },
-                ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        badges.forEach { badge ->
-                            val count = detailRatingCountLabel(badge.count)
+                // 徽章都显示：全部评分 + 产地 + 规格逐枚（分辨率/HDR/
+                // 编码/音频/字幕/评级），无数据不编，换行容纳不折叠。
+                val specBadges = listOfNotNull(
+                    dev.yingzhou.app.ui.detail.BadgeTokenRules.areaLabel(
+                        detail.area.ifBlank { item.vod.vodArea })) +
+                    dev.yingzhou.app.ui.detail.BadgeTokenRules.specLabels(
+                        listOf(item.vod.vodRemarks, item.vod.typeName,
+                            item.vod.vodName, item.vod.vodLang, item.vod.vodClass,
+                            item.groups.getOrNull(group)?.name.orEmpty(),
+                            episodes.getOrNull(episode)?.name.orEmpty()))
+                if (badges.isNotEmpty() || specBadges.isNotEmpty()) {
+                    androidx.compose.foundation.layout.FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (badges.isNotEmpty()) BlindVeil(
+                            BlindSection.RATING,
+                            identity = item.sourceId + "|" + item.vodId + "|" +
+                                badges.joinToString(",") { it.source },
+                        ) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                badges.forEach { badge ->
+                                    val count = detailRatingCountLabel(badge.count)
+                                    Surface(
+                                        shape = RoundedCornerShape(50),
+                                        color = MaterialTheme.colorScheme
+                                            .surfaceContainerHigh.copy(alpha = .65f),
+                                    ) {
+                                        Text(
+                                            "${badge.source} ${detailRatingText(badge.score)}" +
+                                                if (count.isNotBlank()) " · $count" else "",
+                                            Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        specBadges.forEach { label ->
                             Surface(
                                 shape = RoundedCornerShape(50),
                                 color = MaterialTheme.colorScheme
                                     .surfaceContainerHigh.copy(alpha = .65f),
                             ) {
-                                Text(
-                                    "${badge.source} ${detailRatingText(badge.score)}" +
-                                        if (count.isNotBlank()) " · $count" else "",
+                                Text(label,
                                     Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                )
+                                    maxLines = 1)
                             }
                         }
                     }
@@ -243,6 +274,12 @@ internal fun PlayerTabbedPane(
                 label = if (isFavorite) "已收藏" else "收藏",
                 glyph = if (isFavorite) "favorite-filled" else "favorite",
                 filled = isFavorite, onClick = onToggleFavorite,
+                modifier = Modifier.weight(1f))
+            val shareContext = LocalContext.current
+            PlayerActionPill(
+                label = "分享", glyph = "share", filled = false,
+                onClick = { shareTitle(shareContext, item.vod.vodName,
+                    item.vod.vodRemarks, item.vod.typeName) },
                 modifier = Modifier.weight(1f))
             if (onOpenDetail != null) PlayerActionPill(
                 label = "详情预览", glyph = "info", filled = false,
@@ -296,7 +333,7 @@ internal fun PlayerTabbedPane(
                     }
                     when (tab) {
                         PlayerStyleTwoTab.OVERVIEW -> item(key = "tab-overview") {
-                            Column(Modifier.fillMaxWidth().padding(top = 18.dp)) {
+                            Column(Modifier.fillMaxWidth().padding(top = 14.dp)) {
                                 SynopsisCard(
                                     overview = overview,
                                     onClick = { showSynopsisSheet = true },
@@ -305,7 +342,7 @@ internal fun PlayerTabbedPane(
                                     Text(
                                         "图片",
                                         Modifier.padding(horizontal = page)
-                                            .padding(top = 20.dp, bottom = 10.dp),
+                                            .padding(top = 14.dp, bottom = 8.dp),
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold, maxLines = 1,
                                     )
@@ -318,9 +355,9 @@ internal fun PlayerTabbedPane(
                                             key = { index, url -> "$index|$url" },
                                         ) { _, url ->
                                             Box(
-                                                Modifier.width(160.dp)
+                                                Modifier.width(148.dp)
                                                     .aspectRatio(16f / 9f)
-                                                    .clip(RoundedCornerShape(12.dp))
+                                                    .clip(dev.yingzhou.app.ui.YzShape.prowPoster)
                                                     .background(MaterialTheme.colorScheme
                                                         .surfaceVariant)
                                                     .clickable(
@@ -411,7 +448,7 @@ private fun SynopsisCard(overview: String, onClick: () -> Unit) {
         } else BlindVeil(BlindSection.OVERVIEW, identity = overview) {
             Surface(
                 onClick = onClick,
-                shape = RoundedCornerShape(16.dp),
+                shape = dev.yingzhou.app.ui.YzShape.prowCard,
                 color = MaterialTheme.colorScheme.surfaceContainerHigh
                     .copy(alpha = .55f),
                 border = androidx.compose.foundation.BorderStroke(
@@ -419,7 +456,7 @@ private fun SynopsisCard(overview: String, onClick: () -> Unit) {
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(
-                    Modifier.padding(horizontal = 15.dp, vertical = 13.dp),
+                    Modifier.padding(dev.yingzhou.app.ui.YzSpace.cardPadding),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
@@ -538,7 +575,7 @@ private fun MaterialTabContent(
         reviewCount = detail.reviews.size,
         trailerCount = detail.trailers.size,
     )
-    Column(Modifier.fillMaxWidth().padding(top = 18.dp)) {
+    Column(Modifier.fillMaxWidth().padding(top = 14.dp)) {
         if (sections.isEmpty()) {
             Text(
                 if (showExternal) {

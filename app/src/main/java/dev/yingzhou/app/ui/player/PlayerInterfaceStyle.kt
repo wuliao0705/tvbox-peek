@@ -119,13 +119,20 @@ object PlayerInterfaceStyleRules {
             .filter { it.isNotBlank() && seen.add(it) }
     }
 
-    /** 放大查看下标钳制：空画廊返回 -1，越界钳到首/尾不循环。 */
+    /**
+     * 放大查看下标钳制：负数是「未打开」哨兵（初始 -1、关闭回 -1），
+     * 必须原样保留为 -1，绝不能钳成 0——否则二式下半区一挂载就
+     * 自动弹出全屏海报，把视频面和控件整个盖住（0.16.41 真机
+     * 「换了页签播放后播放界面只是图片了」）。空画廊同样 -1；
+     * 正向越界钳到尾不循环。
+     */
     fun clampZoomIndex(index: Int, size: Int): Int =
-        if (size <= 0) -1 else index.coerceIn(0, size - 1)
+        if (size <= 0 || index < 0) -1 else index.coerceAtMost(size - 1)
 
-    /** 放大查看翻页：到首/尾停住不绕回（与剧照查看器同口径）。 */
+    /** 放大查看翻页：到首/尾停住不绕回（与剧照查看器同口径）；未打开时翻页仍未打开。 */
     fun zoomIndexStep(index: Int, size: Int, delta: Int): Int =
-        clampZoomIndex(index + delta, size)
+        if (size <= 0 || index < 0) -1
+        else (index + delta).coerceIn(0, size - 1)
 
     /** 捏合放大倍率钳制：1 倍为原图，最高 4 倍，NaN 落 1 倍。 */
     fun clampZoomScale(scale: Float): Float =

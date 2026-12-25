@@ -1,6 +1,7 @@
 package dev.yingzhou.app.ui.reader
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
@@ -83,12 +84,12 @@ internal fun PyShelfBody(
                 CircularProgressIndicator()
             }
             entries!!.isEmpty() -> Column(
-                Modifier.fillMaxSize().padding(32.dp),
+                Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 20.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {
-                YzGlassIconTile(glyph = "book", seed = "py-shelf", size = 56.dp)
-                Spacer(Modifier.height(14.dp))
+                YzGlassIconTile(glyph = "book", seed = "py-shelf", size = 48.dp)
+                Spacer(Modifier.height(10.dp))
                 Text("py 书架还空着", style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(6.dp))
@@ -102,7 +103,7 @@ internal fun PyShelfBody(
             else -> LazyColumn(
                 Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 items(entries!!, key = { it.key }) { entry ->
                     PyShelfRow(
@@ -124,7 +125,7 @@ private fun PyShelfRow(
 ) {
     val comic = entry.kind == PyShelfRules.KIND_COMIC
     Surface(
-        shape = MaterialTheme.shapes.large,
+        shape = RoundedCornerShape(ReaderHierarchy.CARD_RADIUS_DP.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .55f),
         modifier = Modifier.fillMaxWidth(),
     ) {

@@ -18,12 +18,12 @@ import java.util.Locale
  */
 object PlayerImmersiveBadgeRules {
 
-    enum class Kind { RATING, QUALITY, CODEC, LINE }
+    enum class Kind { RATING, QUALITY, CODEC, LINE, SPEC, AREA }
 
     data class Badge(val label: String, val kind: Kind)
 
-    /** 徽章行上限：评分 2 + 画质 1 + 编码 1 + 线路 1，横屏一行放得下。 */
-    const val MAX_BADGES = 5
+    /** 徽章行上限（哥哥口径都显示）：评分+产地+规格逐枚+线路，横屏换行容纳。 */
+    const val MAX_BADGES = 14
 
     /** 线路名徽章长度上限，超长截断不把徽章行撑出屏。 */
     const val LINE_LABEL_MAX_CHARS = 14
@@ -60,16 +60,30 @@ object PlayerImmersiveBadgeRules {
         videoWidth: Int,
         videoHeight: Int,
         lineName: String,
+        area: String = "",
     ): List<Badge> {
         val badges = mutableListOf<Badge>()
         badges += ratingBadges(ratings, showExternal)
+        dev.yingzhou.app.ui.detail.BadgeTokenRules.areaLabel(area)
+            ?.let { badges += Badge(it, Kind.AREA) }
         val text = qualitySources.joinToString(" ") { it.trim() }
         val quality = qualityLabel(text, videoWidth, videoHeight)
         if (quality != null) badges += Badge(quality, Kind.QUALITY)
         codecLabel(text)?.let { badges += Badge(it, Kind.CODEC) }
+        // 音频/字幕/评级/帧率等明写 token 逐枚都显（分辨率/HDR/
+        // 编码已由上面两枚承载，不重复）。
+        dev.yingzhou.app.ui.detail.BadgeTokenRules.specLabels(qualitySources)
+            .filter { label ->
+                label !in setOf("4K", "1440P", "1080P", "720P", "480P",
+                    "杜比视界", "HDR", "HEVC", "AV1", "AVC", "VP9") ||
+                    // 文本编码与画质合并徽章不重时保留 AVC/VP9 等。
+                    (label in setOf("AVC", "VP9") &&
+                        badges.none { it.label == label })
+            }
+            .forEach { badges += Badge(it, Kind.SPEC) }
         lineLabel(lineName, hasQuality = quality != null)
             ?.let { badges += Badge(it, Kind.LINE) }
-        return badges.take(MAX_BADGES)
+        return badges.distinctBy { it.label }.take(MAX_BADGES)
     }
 
     /** 评分徽章：有效分 + 类目门 + 同源去重（留人数多的一条），最多两枚。 */
@@ -96,7 +110,6 @@ object PlayerImmersiveBadgeRules {
         }
         return bySource.values
             .sortedBy { rank(it.source) }
-            .take(2)
             .map { Badge(
                 "${it.source} ${String.format(Locale.ROOT, "%.1f", it.score)}",
                 Kind.RATING) }

@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.SpanStyle
@@ -106,7 +107,8 @@ internal fun PlayerOverview(item: PlaybackItem, detail: EnrichedTitleDetail, gro
     ) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current)) {
         item(key = "title") {
-            val ratingLabel = badges.firstOrNull()?.let { badge ->
+            // 徽章都显示：全部评分来源逐枚（豆瓣/TMDB/站点各标来源）。
+            val ratingLabels = badges.map { badge ->
                 val count = detailRatingCountLabel(badge.count)
                 "${badge.source} ${detailRatingText(badge.score)}" +
                     if (count.isNotBlank()) " · $count" else ""
@@ -125,16 +127,17 @@ internal fun PlayerOverview(item: PlaybackItem, detail: EnrichedTitleDetail, gro
                     year = detail.year.ifBlank { item.vod.vodYear },
                     typeLabel = typeLabel,
                     episodeCount = episodes.size,
-                    ratingLabel = ratingLabel,
+                    ratingLabel = null,
+                    ratingLabels = ratingLabels,
+                    area = detail.area.ifBlank { item.vod.vodArea },
                     qualitySources = listOf(
                         item.vod.vodRemarks, item.vod.typeName,
-                        item.vod.vodName,
+                        item.vod.vodName, item.vod.vodLang, item.vod.vodClass,
                         item.groups.getOrNull(group)?.name.orEmpty(),
                         episodes.getOrNull(episode)?.name.orEmpty()),
                     remarks = item.vod.vodRemarks,
                 ),
                 subLine = listOf(
-                    cleanDetailMeta(detail.area.ifBlank { item.vod.vodArea }),
                     detailDurationLabel(
                         detail.duration.ifBlank { item.vod.vodDuration }),
                     cleanDetailMeta(item.vod.vodLang),
@@ -166,6 +169,12 @@ internal fun PlayerOverview(item: PlaybackItem, detail: EnrichedTitleDetail, gro
                             label = "找片源", glyph = "search", filled = false,
                             onClick = onSearchClick,
                             modifier = Modifier.weight(1f))
+                        val shareContext = LocalContext.current
+                        PlayerActionPill(
+                            label = "分享", glyph = "share", filled = false,
+                            onClick = { shareTitle(shareContext, item.vod.vodName,
+                                item.vod.vodRemarks, item.vod.typeName) },
+                            modifier = Modifier.weight(1f))
                         // 详情预览保留入口：点卡直达起播后，预览从这里进。
                         if (onOpenDetail != null) PlayerActionPill(
                             label = "详情预览", glyph = "info", filled = false,
@@ -193,7 +202,6 @@ internal fun PlayerOverview(item: PlaybackItem, detail: EnrichedTitleDetail, gro
                 if (showExternal) {
                     DetailStillsSection(detail.stills)
                     DetailTrailersSection(detail.trailers)
-                    DetailCommentsSection(detail)
                     DetailRelatedSection(detail, onSearchTitle = onSearchTitle)
                 }
             }
@@ -203,6 +211,12 @@ internal fun PlayerOverview(item: PlaybackItem, detail: EnrichedTitleDetail, gro
                 state = recommendations, opening = recommendationOpening,
                 onRetry = onRetryRecommendations, onOpen = onOpenRecommendation,
                 onLoadMore = onLoadMoreRecommendations)
+        }
+        // 定版顺序末段：豆瓣评论在推荐之后（选集→演职→剧照预告→推荐→评论）。
+        if (showExternal) item(key = "comments") {
+            Column(Modifier.fillMaxWidth().padding(top = 10.dp)) {
+                DetailCommentsSection(detail, heading = "豆瓣评论")
+            }
         }
     }
     }
@@ -222,7 +236,10 @@ internal fun PlayerSourceEpisodeSection(
     val episodes = item.groups.getOrNull(group)?.episodes.orEmpty()
     val page = dev.yingzhou.app.ui.YzSpace.page
     if (PlayerInterfaceStyleRules.episodeSectionVisible(episodes.size, item.groups.size)) {
-            Column(Modifier.fillMaxWidth().padding(top = 22.dp)) {
+            // 选集区底衬：文字不压背景人脸，与演职区同口径。
+            Column(Modifier.fillMaxWidth().padding(top = 12.dp)
+                .background(Color.Black.copy(alpha = .30f))
+                .padding(vertical = 10.dp)) {
                 Row(Modifier.fillMaxWidth().padding(start = page, end = 4.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
@@ -277,7 +294,7 @@ internal fun PlayerSourceEpisodeSection(
                         state = rowState,
                         contentPadding = PaddingValues(
                             horizontal = page, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         items(episodes.size, key = { it }) { index ->
                             val ep = episodes[index]
@@ -312,23 +329,30 @@ internal fun PlayerSourceEpisodeSection(
             val nextIndex = dev.yingzhou.app.player.PlaybackChainRules
                 .stepPlayable(urls, episode, 1)
             val buttons = SkeletonWiring.prevNextButtons(prevIndex, nextIndex)
+            // 上下集正常大小（哥哥真机判下一集大蓝块）：44dp 高、
+            // 紧凑字号，底衬内与选集同区。
             if (episodes.size > 1) Row(
-                Modifier.fillMaxWidth().padding(horizontal = page)
-                    .padding(top = 18.dp),
+                Modifier.fillMaxWidth()
+                    .background(Color.Black.copy(alpha = .30f))
+                    .padding(horizontal = page, vertical = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedButton(
                     onClick = { prevIndex?.let { onSelect(group, it) } },
                     enabled = buttons.prevEnabled,
+                    shape = dev.yingzhou.app.ui.YzShape.prowControl,
                     modifier = Modifier.weight(1f)
-                        .heightIn(min = buttons.heightDp.dp)) {
-                    Text(buttons.prevLabel, maxLines = 1)
+                        .heightIn(min = 48.dp)) {
+                    Text(buttons.prevLabel, maxLines = 1,
+                        style = MaterialTheme.typography.labelLarge)
                 }
                 Button(
                     onClick = { nextIndex?.let { onSelect(group, it) } },
                     enabled = buttons.nextEnabled,
+                    shape = dev.yingzhou.app.ui.YzShape.prowControl,
                     modifier = Modifier.weight(1f)
-                        .heightIn(min = buttons.heightDp.dp)) {
-                    Text(buttons.nextLabel, maxLines = 1)
+                        .heightIn(min = 48.dp)) {
+                    Text(buttons.nextLabel, maxLines = 1,
+                        style = MaterialTheme.typography.labelLarge)
                 }
             }
     }
