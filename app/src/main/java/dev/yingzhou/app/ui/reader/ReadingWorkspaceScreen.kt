@@ -103,7 +103,7 @@ fun ReadingWorkspaceScreen(vm: ReadingHubViewModel, onExit: () -> Unit,
             standaloneSearch = true, onCloseSearch = closeSearch)
         else Scaffold(
         // 顶部只垫一次：页头/TopAppBar 自带状态栏安全区，Scaffold 不再叠一层空区（哥哥 2026-12-26）。
-        contentWindowInsets = WindowInsets(0, 0, 0, 0) // 底栏自带 navigationBarsPadding，Scaffold 顶/底都不再叠,containerColor = Color.Transparent,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0), containerColor = Color.Transparent,
             bottomBar = {
                 GlassBottomBar(currentTab, { index -> if (index == 3) onExit() else tab = index },
                     Modifier.navigationBarsPadding(), navigationStyle, reading = true)

@@ -539,7 +539,7 @@ fun PluginPageScreen(pluginId: String, slot: String, fallbackTitle: String,
             it != "首页" } ?: "区块"
     Scaffold(
         // 顶部只垫一次：页头/TopAppBar 自带状态栏安全区，Scaffold 不再叠一层空区（哥哥 2026-12-26）。
-        contentWindowInsets = WindowInsets(0, 0, 0, 0) // 底栏自带 navigationBarsPadding，Scaffold 顶/底都不再叠,containerColor = Color.Transparent, topBar = {
+        contentWindowInsets = WindowInsets(0, 0, 0, 0), containerColor = Color.Transparent, topBar = {
         dev.yingzhou.app.ui.settings.SettingsSubPageHeader(
             title = fallbackTitle.ifBlank { "插件" },
             subtitle = "插件页面 · 宿主原生渲染",
