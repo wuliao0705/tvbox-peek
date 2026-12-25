@@ -87,8 +87,10 @@ internal fun appearancePalette(palette: String, dark: Boolean): AppearancePalett
             0xFF294035, 0xFFB0C8B8, 0xFF5C7D6A, 0xFF3A5244)
             else listOf(0xFFEDF5EF, 0xFF1C2B22, 0xFFFCFEFB, 0xFF1C2B22,
                 0xFFDCEBE0, 0xFF43594C, 0xFF8FAE9B, 0xFFC0D8C7)
-        else -> if (dark) listOf(0xFF070B12, 0xFFF0F3F8, 0xFF101826, 0xFFF0F3F8,
-            0xFF1B2636, 0xFFB8C4D4, 0xFF5E6F84, 0xFF2E3D52)
+        // 海蓝夜底原 070B12 离纯黑对比仅 1.07，夜间与纯黑无异、台阶
+        // 挤在一起；同色相抬到 0D1526（1.15），surface/variant 同步抬。
+        else -> if (dark) listOf(0xFF0D1526, 0xFFF0F3F8, 0xFF162235, 0xFFF0F3F8,
+            0xFF22334A, 0xFFB8C4D4, 0xFF5E6F84, 0xFF2E3D52)
             else listOf(0xFFEDF1F6, 0xFF1B2634, 0xFFFCFDFE, 0xFF1B2634,
                 0xFFDFE7F0, 0xFF46586C, 0xFF94A7BC, 0xFFC6D3E0)
     }

@@ -147,9 +147,15 @@ object PlayerFunctionLayoutRules {
     /** 单选行（轨道/顺序/解码/内核/播放源）统一行高。 */
     const val SELECTION_ROW_MIN_HEIGHT = 56
 
-    /** 线路 pill / 分段 pill 视觉高（哥哥真机判胶囊大，收至 38；集格保持 48 触控）。 */
+    /**
+     * 线路 pill / 分段 pill 视觉高（哥哥真机判胶囊大，收至 38 紧凑）；
+     * 触控高与视觉高拆开：渲染层用 minimumInteractiveComponentSize
+     * 把可点区撑到 [PILL_TOUCH_MIN_HEIGHT]（≥48），视觉不跟着变大。
+     * 集格视觉即触控，保持 48。
+     */
     const val SOURCE_PILL_MIN_HEIGHT = 38
     const val SEGMENT_PILL_MIN_HEIGHT = 38
+    const val PILL_TOUCH_MIN_HEIGHT = MIN_TOUCH_DP
     const val EPISODE_CELL_MIN_HEIGHT = 48
 
     /** 集行（长标题）统一行高，与单选行同档。 */

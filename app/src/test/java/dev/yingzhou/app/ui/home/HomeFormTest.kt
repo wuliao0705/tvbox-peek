@@ -171,7 +171,9 @@ class HomeFormTest {
         val vod = Vod(
             vodName = "庆余年 4K", vodScore = "8.7", vodDoubanScore = "8.1",
             vodRemarks = "更新至第3集")
-        assertEquals(listOf("★ 8.7", "豆瓣 8.1", "4K", "更新至第3集"),
+        // 徽章全显新口径：豆瓣分与站内分都有都显（站内分写「评分 x」），
+        // 规格与集数真实识别全出，按分组序排；无数据仍为空、不编造。
+        assertEquals(listOf("豆瓣 8.1", "评分 8.7", "4K", "更新至第3集"),
             ImmersiveHomeRules.badges(vod))
         assertTrue(ImmersiveHomeRules.badges(Vod(vodName = "无分片")).isEmpty())
     }

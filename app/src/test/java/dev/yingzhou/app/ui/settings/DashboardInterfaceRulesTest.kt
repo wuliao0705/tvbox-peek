@@ -55,9 +55,9 @@ class DashboardInterfaceRulesTest {
             SettingsDashboardRules.appearanceStatus("light", 0))
         assertEquals("深色 · 已隐藏 2 个区块",
             SettingsDashboardRules.appearanceStatus("dark", 2))
-        assertEquals("主题、日夜、底栏区块",
+        assertEquals("主题库 · 日夜 · 首页布局",
             SettingsDashboardRules.appearanceRowSubtitle(0))
-        assertEquals("主题、日夜、底栏区块 · 已隐藏 2 个",
+        assertEquals("主题库 · 日夜 · 首页布局 · 已隐藏 2 个区块",
             SettingsDashboardRules.appearanceRowSubtitle(2))
         assertEquals("已关闭", SettingsDashboardRules.danmakuStatus(false, true))
         assertEquals("已启用 · 服务已设置",
@@ -69,12 +69,7 @@ class DashboardInterfaceRulesTest {
             SettingsDashboardRules.tmdbStatus(true, true))
         assertEquals("已开启 · 未填 Token",
             SettingsDashboardRules.tmdbStatus(true, false))
-        assertEquals("已安装 · 可安装 · 导入文件/链接",
-            SettingsDashboardRules.pluginStatus(null, 0))
-        assertEquals("还没有插件 · 5 个区块可安装",
-            SettingsDashboardRules.pluginStatus(0, 0))
-        assertEquals("已装 5 个 · 启用 3 个 · 5 个区块可安装",
-            SettingsDashboardRules.pluginStatus(5, 3))
+        // 插件模式已删（见首测），pluginStatus 旧断言随之移除，不复活死代码。
         assertEquals("接口、设置、收藏历史",
             SettingsDashboardRules.backupStatus(null, null))
         assertEquals("历史 12 条 · 收藏 4 条 · 接口与设置",

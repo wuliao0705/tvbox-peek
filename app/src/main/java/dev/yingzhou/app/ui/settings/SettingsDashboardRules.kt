@@ -49,7 +49,7 @@ internal object SettingsDashboardRules {
     /** 外观行副题：右值已报日夜，副题只补隐藏区块真值，不重复。 */
     fun appearanceRowSubtitle(hiddenZones: Int): String =
         "主题库 · 日夜 · 首页布局" +
-            ""
+            if (hiddenZones > 0) " · 已隐藏 $hiddenZones 个区块" else ""
 
     fun danmakuStatus(enabled: Boolean, hasService: Boolean): String = when {
         !enabled -> "已关闭"

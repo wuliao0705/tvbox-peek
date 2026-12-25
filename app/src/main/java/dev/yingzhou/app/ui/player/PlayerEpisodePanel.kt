@@ -37,6 +37,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -601,9 +602,10 @@ internal fun EpisodeSegmentRow(total: Int, segment: Int, onSegment: (Int) -> Uni
                 } else {
                     MaterialTheme.colorScheme.onSurfaceVariant
                 },
-                // 优化53：分段 pill 视觉高即触控高 48（旧 36 靠最小
-                // 交互尺寸撑触控、视觉与线路 pill 不齐）。
-                modifier = Modifier.heightIn(min = PlayerFunctionLayoutRules
+                // pill 视觉紧凑 38，触控区撑到 48（PILL_TOUCH_MIN_HEIGHT）：
+                // 视觉不变大、点按不缩水，与线路 pill 同规格。
+                modifier = Modifier.minimumInteractiveComponentSize()
+                    .heightIn(min = PlayerFunctionLayoutRules
                     .SEGMENT_PILL_MIN_HEIGHT.dp).yzPressScale(interaction, .94f).semantics {
                     this.selected = selected
                     contentDescription = "第 ${EpisodeLayoutRules.segmentLabel(total, index)} 集"
@@ -658,7 +660,9 @@ internal fun PlayerSourceRow(groups: List<PlayGroup>, selected: Int, onSelect: (
                 } else {
                     MaterialTheme.colorScheme.onSurface
                 },
-                modifier = Modifier.heightIn(min = PlayerFunctionLayoutRules
+                // 同分段 pill：视觉 38 紧凑，触控区撑到 48。
+                modifier = Modifier.minimumInteractiveComponentSize()
+                    .heightIn(min = PlayerFunctionLayoutRules
                     .SOURCE_PILL_MIN_HEIGHT.dp).yzPressScale(interaction, .96f)
                     .semantics { this.selected = isSelected },
             ) {

@@ -42,10 +42,14 @@ class PlayerFunctionLayoutRulesTest {
     @Test fun `panel metrics landscape tighter but touch floor holds`() {
         val pt = PlayerFunctionLayoutRules.panelMetrics(false)
         val ls = PlayerFunctionLayoutRules.panelMetrics(true)
+        // 页签分组紧凑口径：横屏各档都比竖屏收一档（含间距/边距），
+        // 但下面触控下限 48 不破。
         assertTrue(ls.tileMinHeight < pt.tileMinHeight)
         assertTrue(ls.shortcutMinHeight < pt.shortcutMinHeight)
         assertTrue(ls.rowMinHeight < pt.rowMinHeight)
         assertTrue(ls.sectionGap < pt.sectionGap)
+        assertTrue(ls.tileGap < pt.tileGap)
+        assertTrue(ls.horizontalPadding < pt.horizontalPadding)
         for (m in listOf(pt, ls)) {
             assertTrue(m.segmentedMinHeight >= 48)
             assertTrue(m.rowMinHeight >= 48)
@@ -64,8 +68,13 @@ class PlayerFunctionLayoutRulesTest {
         val r = PlayerFunctionLayoutRules
         assertTrue(r.MIN_TOUCH_DP >= 48)
         assertTrue(r.SELECTION_ROW_MIN_HEIGHT >= r.MIN_TOUCH_DP)
-        assertTrue(r.SOURCE_PILL_MIN_HEIGHT >= r.MIN_TOUCH_DP)
-        assertTrue(r.SEGMENT_PILL_MIN_HEIGHT >= r.MIN_TOUCH_DP)
+        // pill 视觉紧凑（38）与触控下限（≥48）拆开：可点区由
+        // minimumInteractiveComponentSize 撑到 PILL_TOUCH_MIN_HEIGHT，
+        // 视觉高不许超过触控高、两类 pill 视觉同高不零碎。
+        assertTrue(r.PILL_TOUCH_MIN_HEIGHT >= r.MIN_TOUCH_DP)
+        assertTrue(r.SOURCE_PILL_MIN_HEIGHT <= r.PILL_TOUCH_MIN_HEIGHT)
+        assertTrue(r.SEGMENT_PILL_MIN_HEIGHT <= r.PILL_TOUCH_MIN_HEIGHT)
+        assertEquals(r.SOURCE_PILL_MIN_HEIGHT, r.SEGMENT_PILL_MIN_HEIGHT)
         assertTrue(r.EPISODE_CELL_MIN_HEIGHT >= r.MIN_TOUCH_DP)
         assertTrue(r.EPISODE_ROW_MIN_HEIGHT >= r.MIN_TOUCH_DP)
         // 单选行与集行同高，内页行高不零碎。

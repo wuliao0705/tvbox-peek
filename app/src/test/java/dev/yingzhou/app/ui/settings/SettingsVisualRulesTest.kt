@@ -62,15 +62,8 @@ class SettingsVisualRulesTest {
         assertEquals("", SettingsVisualRules.compactOneLine("  \n "))
     }
 
-    @Test fun pluginCompactSubtitlesAreOneLine() {
-        assertEquals("功能 · v1.0.0 · 已启用",
-            SettingsVisualRules.pluginCompactSubtitle("功能", "1.0.0", true))
-        assertEquals("插件 · 已禁用",
-            SettingsVisualRules.pluginCompactSubtitle("插件", "", false))
-        assertEquals("原生模块 · .so 随包 · FFmpeg 软解",
-            SettingsVisualRules.registryCompactSubtitle(
-                "原生模块 · .so 随包", "", "FFmpeg 软解 + MediaCodec\n停用后不再被选择"))
-    }
+    // 插件已删（入口已从导航/设置目录移除）：原 pluginCompactSubtitlesAreOneLine
+    // 断言过期，随插件一并移除，不再为死代码保测试。
 
     @Test fun pluginDescriptionAndStateLabel() {
         assertEquals("一行 简介", SettingsVisualRules.pluginRowDescription("一行\n简介"))

@@ -4,9 +4,9 @@ import dev.yingzhou.app.ui.NavTabs
 import org.junit.Assert.*
 import org.junit.Test
 
-// 优化37 全部区块插件模式单测（只写不运行，随打包跑全量）：
-// 内置区块注册为功能模块、与外来插件同一注册表、启停摘/装入口、
-// 底栏统一口径（键数大概一致+返回主页）、形态如实区分。
+// 删插件模式后单测：内置阅读/直播/音乐/导入源原生直达、
+// 与主页/设置组成底栏固定六键不可停用隐藏；外来插件区块仍登记
+// 同一注册表；区块内底栏统一口径（键数大概一致+返回主页）。
 class ZoneModulesTest {
     private fun plugin(
         id: String, enabled: Boolean = true,
@@ -19,21 +19,20 @@ class ZoneModulesTest {
 
     @Test fun builtinZonesRegisteredAsModules() {
         val modules = ZoneModules.builtinModules("0.16.38")
-        assertEquals(
-            listOf("home", "drama", "live", "reading", "music", "settings"),
-            modules.map { it.zoneId })
+        assertEquals(NavTabs.ALL, modules.map { it.zoneId })
         val zones = modules.filter { it.kind == ZoneModuleKind.BUILTIN }
-        assertEquals(listOf("drama", "live", "reading", "music"), zones.map { it.zoneId })
+        assertEquals(listOf("reading", "live", "music", "drama"), zones.map { it.zoneId })
         zones.forEach { decl ->
-            assertTrue(decl.canDisable)
+            // 原生直达固定六键：不可停用摘入口。
+            assertFalse(decl.canDisable)
             assertEquals(ZoneModuleForm.NATIVE_BUNDLED, decl.form)
             assertEquals("0.16.38", decl.version)
             assertTrue(decl.permissions.isNotEmpty())
             assertTrue(decl.dataRetainedOnDisable)
-            // 内置代码随包：停用不减包体积，如实标注不冒充真卸载。
+            // 内置代码随包：不减包体积，如实标注不冒充真卸载。
             assertFalse(decl.reducesPackageOnRemove)
         }
-        // 宿主核心不可卸，防锁死。
+        // 宿主核心同样不可停用，六键全固定。
         modules.filter { it.kind == ZoneModuleKind.HOST_CORE }
             .forEach { assertFalse(it.canDisable) }
     }
@@ -59,17 +58,20 @@ class ZoneModulesTest {
             byId.getValue("music").bottomTabs.map { it.title })
     }
 
-    @Test fun disableBuiltinRemovesEntryReenableRestores() {
+    @Test fun storedDisabledBuiltinIgnoredFixedSixKeys() {
         val all = ZoneModules.registry("0.16.38", emptySet(), emptyList())
         assertEquals(NavTabs.ALL, ZoneModules.rootBarKeys(all))
-        val off = ZoneModules.registry("0.16.38", setOf("reading", "live"), emptyList())
-        assertEquals(listOf("home", "drama", "music", "settings"),
-            ZoneModules.rootBarKeys(off))
-        // 与旧 hiddenNav 口径等价：注册表根 key == NavTabs.visible。
-        assertEquals(NavTabs.visible(setOf("reading", "live")),
-            ZoneModules.rootBarKeys(off))
-        // 核心混进停用集也不生效（防锁死）；再启用即装回。
-        val coreOff = ZoneModules.registry("0.16.38", setOf("home", "settings"), emptyList())
+        // 存量 hidden_nav 停用集一律忽略：阅读/直播等原生键不摘、
+        // 顺序不漂，与 NavTabs.visible 固定六键口径一致。
+        val stored = setOf("reading", "live", "music", "drama")
+        val off = ZoneModules.registry("0.16.38", stored, emptyList())
+        assertEquals(NavTabs.ALL, ZoneModules.rootBarKeys(off))
+        assertEquals(NavTabs.visible(stored), ZoneModules.rootBarKeys(off))
+        assertTrue(off.filter { it.decl.kind != ZoneModuleKind.PLUGIN }
+            .all { it.enabled })
+        // 主页/设置混进停用集同样不生效，六键恒全。
+        val coreOff = ZoneModules.registry("0.16.38",
+            setOf("home", "settings"), emptyList())
         assertEquals(NavTabs.ALL, ZoneModules.rootBarKeys(coreOff))
     }
 
@@ -107,7 +109,7 @@ class ZoneModulesTest {
         assertEquals(6, states.count { it.decl.kind == ZoneModuleKind.PLUGIN })
         // 插件区块排在内置之后、设置之前。
         val ids = states.map { it.decl.zoneId }
-        assertTrue(ids.indexOf("music") < ids.indexOf("zone-1"))
+        assertTrue(ids.indexOf("drama") < ids.indexOf("zone-1"))
         assertTrue(ids.indexOf("zone-6") < ids.indexOf("settings"))
     }
 
