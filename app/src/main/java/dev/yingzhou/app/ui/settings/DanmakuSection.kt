@@ -11,6 +11,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -23,6 +24,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.yingzhou.app.ui.YzMotion
+import dev.yingzhou.app.ui.YzWakeMark
+import dev.yingzhou.app.ui.yzLiquidGlass
+import dev.yingzhou.app.ui.yzOutlinedTextFieldColors
 import dev.yingzhou.app.ui.rememberYzReducedMotion
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -89,6 +93,22 @@ private fun BlockCard(
 }
 
 
+
+/** 弹幕子组标题：水痕锚点+小标题，连接/过滤/显示三组一眼分清。 */
+@Composable
+private fun DanmakuGroupTitle(title: String, trailing: String = "") {
+    Row(Modifier.fillMaxWidth().padding(top = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        YzWakeMark(height = 12.dp)
+        Text(title, style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+        if (trailing.isNotBlank()) Text(trailing,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
 @Composable
 internal fun DanmakuSettingsSection(expanded: Boolean, onToggle: () -> Unit, onMessage: (String) -> Unit) {
     val context = LocalContext.current
@@ -117,14 +137,19 @@ internal fun DanmakuSettingsSection(expanded: Boolean, onToggle: () -> Unit, onM
         SettingsSwitchRow("启用弹幕", "播放时自动加载；控件操作不影响滚动",
             checked = prefs.enabled,
             onCheckedChange = { update(prefs.copy(enabled = it)) }, icon = "layers")
+        DanmakuGroupTitle("连接")
         var probeBusy by remember { mutableStateOf(false) }
         var probeStatus by remember { mutableStateOf("") }
         val probeScope = rememberCoroutineScope()
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth()
+            .yzLiquidGlass(MaterialTheme.colorScheme, RoundedCornerShape(14.dp))
+            .padding(8.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             OutlinedTextField(baseText, { baseText = it },
                 label = { Text("弹幕 API 地址") },
-                placeholder = { Text("http://127.0.0.1:9321") }, singleLine = true,
+                placeholder = { Text("https://example.com/TOKEN") }, singleLine = true,
+                colors = yzOutlinedTextFieldColors(),
+                shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.weight(1f))
             dev.yingzhou.app.ui.YzPrimaryButton("保存", onClick = {
                 val wasBlank = baseText.isBlank()
@@ -157,39 +182,35 @@ internal fun DanmakuSettingsSection(expanded: Boolean, onToggle: () -> Unit, onM
                 }
             }, enabled = !probeBusy && baseText.isNotBlank())
         }
-        // 本机一键连接：填默认口+保存+探活一步到位（口径只给本机
-        // API 填写口，不预置/推荐公共实例）。
-        dev.yingzhou.app.ui.YzTonalButton(
-            "一键连接本机 danmu-api（127.0.0.1:9321）", onClick = {
-            baseText = dev.yingzhou.app.player.DanmuApi.LOCAL_BASE
-            savedBase = saveBase(baseText); baseText = savedBase
-            probeBusy = true
-            probeScope.launch {
-                val result = dev.yingzhou.app.player.DanmakuRepository.probe(savedBase)
-                probeStatus = result.message
-                probeBusy = false
-            }
-        }, enabled = !probeBusy, modifier = Modifier.fillMaxWidth())
         if (probeStatus.isNotBlank()) Text(probeStatus,
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.fillMaxWidth()
+                .yzLiquidGlass(MaterialTheme.colorScheme, RoundedCornerShape(12.dp))
+                .padding(horizontal = 10.dp, vertical = 8.dp))
         // 历史链接：点选切换启用，清空一键清历史与启用地址。
         var historyTick by remember { mutableIntStateOf(0) }
         val history = remember(historyTick) { configStore.list() }
         if (history.isNotEmpty()) {
-            Text("历史链接", style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.Bold)
+            DanmakuGroupTitle("历史链接", "${history.size} 条")
             history.forEach { item ->
-                Row(Modifier.fillMaxWidth(),
+                Row(Modifier.fillMaxWidth()
+                    .yzLiquidGlass(MaterialTheme.colorScheme, RoundedCornerShape(12.dp),
+                        selected = item.base == savedBase)
+                    .padding(start = 10.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(dev.yingzhou.app.player.DanmakuConfigs.displayLabel(item.base),
                         style = MaterialTheme.typography.bodySmall,
+                        color = if (item.base == savedBase)
+                            MaterialTheme.colorScheme.onPrimary
+                            else MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.weight(1f), maxLines = 1,
                         overflow = TextOverflow.Ellipsis)
-                    if (item.base == savedBase) Text("使用中",
+                    if (item.base == savedBase) Text("✓ 使用中",
                         style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary)
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onPrimary)
                     else dev.yingzhou.app.ui.YzTonalButton("启用", onClick = {
                         configStore.activate(item.base)
                         baseText = configStore.activeBase()
@@ -197,20 +218,26 @@ internal fun DanmakuSettingsSection(expanded: Boolean, onToggle: () -> Unit, onM
                     })
                 }
             }
-            dev.yingzhou.app.ui.YzTonalButton("清空历史", onClick = {
-                configStore.clearAll(); baseText = ""; savedBase = ""; historyTick++
-                onMessage("已清空弹幕历史链接")
-            }, modifier = Modifier.fillMaxWidth())
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                dev.yingzhou.app.ui.YzTonalButton("清空历史", onClick = {
+                    configStore.clearAll(); baseText = ""; savedBase = ""; historyTick++
+                    onMessage("已清空弹幕历史链接")
+                })
+            }
         }
 
+        DanmakuGroupTitle("模板与过滤")
         // 自定义 API 模板：{title}/{episode} 占位，测试展开后探活。
         var templateText by remember { mutableStateOf(prefs.customApiTemplate) }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth()
+            .yzLiquidGlass(MaterialTheme.colorScheme, RoundedCornerShape(14.dp))
+            .padding(8.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             OutlinedTextField(templateText, { templateText = it },
                 label = { Text("自定义 API 模板") },
                 placeholder = { Text("https://…/danmaku?title={title}&ep={episode}") },
                 singleLine = true, modifier = Modifier.weight(1f),
+                colors = yzOutlinedTextFieldColors(), shape = RoundedCornerShape(12.dp),
                 supportingText = { Text("支持 {title} {episode} 占位，自动替换片名集数") })
             dev.yingzhou.app.ui.YzPrimaryButton("保存", onClick = {
                 val value = templateText.trim()
@@ -243,8 +270,7 @@ internal fun DanmakuSettingsSection(expanded: Boolean, onToggle: () -> Unit, onM
         }
 
         // 类型过滤：滚动/顶部/底部/彩色，即时生效不重新加载。
-        Text("类型过滤", style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.Bold)
+        DanmakuGroupTitle("类型过滤")
         val blockedModes = prefs.filter.blockedModes
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf("滚动" to 1, "顶部" to 5, "底部" to 4).forEach { (label, mode) ->
@@ -264,8 +290,10 @@ internal fun DanmakuSettingsSection(expanded: Boolean, onToggle: () -> Unit, onM
         var blockedText by remember(prefs.filter.blockedKeywords) {
             mutableStateOf(dev.yingzhou.app.player.DanmakuTemplateRules
                 .blockedWordsText(prefs.filter.blockedKeywords)) }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth()
+            .yzLiquidGlass(MaterialTheme.colorScheme, RoundedCornerShape(14.dp))
+            .padding(8.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             OutlinedTextField(blockedText, { blockedText = it },
                 label = { Text("屏蔽词") },
                 placeholder = { Text("剧透，广告") }, singleLine = true,
@@ -280,6 +308,7 @@ internal fun DanmakuSettingsSection(expanded: Boolean, onToggle: () -> Unit, onM
             })
         }
 
+        DanmakuGroupTitle("显示")
         SettingsTwoColumnSections(listOf<@Composable () -> Unit>(
             { DanmakuSliderRow("密度", prefs.density, 0.1f..1f,
                 "${(prefs.density * 100).roundToInt()}%") {
@@ -303,7 +332,10 @@ private fun DanmakuSliderRow(
     label: String, value: Float, range: ClosedFloatingPointRange<Float>,
     valueText: String, onChange: (Float) -> Unit,
 ) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+    Row(Modifier.fillMaxWidth()
+        .yzLiquidGlass(MaterialTheme.colorScheme, RoundedCornerShape(12.dp))
+        .padding(horizontal = 10.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(label, style = MaterialTheme.typography.labelMedium,
             modifier = Modifier.width(48.dp), maxLines = 1)

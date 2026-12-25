@@ -5,6 +5,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyColumn
@@ -19,6 +23,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
@@ -37,6 +42,12 @@ import dev.yingzhou.app.ui.yzEdgeBrush
 import dev.yingzhou.app.ui.yzQuietBrush
 import dev.yingzhou.app.ui.yzSelectedEdgeBrush
 import dev.yingzhou.app.ui.yzSheenBrush
+import dev.yingzhou.app.ui.yzLiquidGlass
+import dev.yingzhou.app.ui.yzLiquidGlassPanel
+import dev.yingzhou.app.ui.yzLiquidGlassBackdrop
+import dev.yingzhou.app.ui.yzLiquidEdgeBrush
+import dev.yingzhou.app.ui.yzLiquidGoldBrush
+import dev.yingzhou.app.ui.YzGlassIconTile
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -154,7 +165,10 @@ fun InterfaceManagementScreen(vm: SettingsViewModel, onSelectSites: ((String) ->
     }
     val canAdd = state.loaded && !busy && !customBusy
     // 功能设计升级（37H）：状态筛选与搜索叠加，当前/本地/网络/异常一眼分开。
-    var statusFilter by remember { mutableIntStateOf(0) } // 0 全部 1 当前使用 2 本地文件 3 网络接口 4 有异常
+    var statusFilter by remember { mutableIntStateOf(0) }
+    // 接口卡详情默认折叠隐藏（哥哥 2026-12-26：页面过大，详情可选择扩展观看/隐藏）：
+    // Guard/异常说明等长文不默认撑高卡片，点「详情」展开、点「隐藏」收起。
+    var expandedConfigIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     val errorCount = state.configs.count { state.errors[it.id] != null }
     // 与切换接口弹层同一口径：最近使用的排最前，搜索/筛选在此序上叠加。
     val filtered = orderInterfaces(state.configsByRecentUse(),
@@ -180,7 +194,12 @@ fun InterfaceManagementScreen(vm: SettingsViewModel, onSelectSites: ((String) ->
         localState.groupName.contains(query, true) ||
         "本地".contains(query, true) || "自定义".contains(query, true) ||
         "自定义站源".contains(query, true))
-    Scaffold(containerColor = Color.Transparent, topBar = {
+    // 整页液态玻璃氛围底：光晕静止、卡片滑过光面（哥哥 2026-12-26）。
+    Box(Modifier.fillMaxSize()
+        .yzLiquidGlassBackdrop(MaterialTheme.colorScheme)) {
+    Scaffold(
+        // 顶部只垫一次：页头/TopAppBar 自带状态栏安全区，Scaffold 不再叠一层空区（哥哥 2026-12-26）。
+        contentWindowInsets = WindowInsets.navigationBars.only(WindowInsetsSides.Bottom),containerColor = Color.Transparent, topBar = {
         // 右上「+」直达添加（链接/文件两种，纯影视接口）。
         SettingsSubPageHeader("配置管理",
             if (!state.loaded) "正在读取接口…" else
@@ -195,7 +214,7 @@ fun InterfaceManagementScreen(vm: SettingsViewModel, onSelectSites: ((String) ->
         SettingsInnerPageFrame(Modifier.padding(padding)) {
         LazyColumn(Modifier.fillMaxSize().consumeWindowInsets(padding).imePadding(),
             contentPadding = PaddingValues(top = 2.dp, bottom = 16.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current),
-            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            verticalArrangement = Arrangement.spacedBy(5.dp)) {
             item {
                 MediaQuery(query, { vm.subscriptionQuery.value = it }, "搜索接口名称或域名",
                     Modifier.padding(horizontal = YzSpace.page, vertical = 2.dp))
@@ -207,8 +226,15 @@ fun InterfaceManagementScreen(vm: SettingsViewModel, onSelectSites: ((String) ->
                         .padding(horizontal = YzSpace.page, vertical = 4.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Box(Modifier.size(7.dp).clip(YzShape.prowBadge)
-                                .background(MaterialTheme.colorScheme.primary))
+                            Box(Modifier.size(9.dp)
+                                .shadow(4.dp, YzShape.prowBadge, clip = false,
+                                    ambientColor = MaterialTheme.colorScheme.primary
+                                        .copy(alpha = .55f),
+                                    spotColor = MaterialTheme.colorScheme.primary
+                                        .copy(alpha = .45f))
+                                .clip(YzShape.prowBadge)
+                                .background(yzLiquidGoldBrush(
+                                    MaterialTheme.colorScheme)))
                             Text("当前使用", style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary, maxLines = 1)
@@ -251,8 +277,9 @@ fun InterfaceManagementScreen(vm: SettingsViewModel, onSelectSites: ((String) ->
                 }
                 // 连通性 + 回退一行说清：测延迟；当前连不上且回退开时
                 // 切到实测可达接口，候选也连不上才留在当前。开关默认开、落盘。
-                Row(Modifier.fillMaxWidth()
-                    .padding(horizontal = YzSpace.page, vertical = 4.dp),
+                InterfaceGlassCard(modifier = Modifier
+                    .padding(horizontal = YzSpace.page, vertical = 4.dp)) {
+                Row(Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     InterfaceGhostAction(
@@ -273,14 +300,16 @@ fun InterfaceManagementScreen(vm: SettingsViewModel, onSelectSites: ((String) ->
                         healthPrefs.edit().putBoolean("fallback", value).apply()
                     })
                 }
+                }
                 if (!state.loaded || busy) LinearProgressIndicator(
-                    Modifier.fillMaxWidth().padding(horizontal = YzSpace.page))
-                if (error.isNotBlank()) Text(error,
-                    Modifier.padding(horizontal = YzSpace.page, vertical = 4.dp),
-                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
-                if (state.indexWarning.isNotBlank()) Text(state.indexWarning,
-                    Modifier.padding(horizontal = YzSpace.page, vertical = 4.dp),
-                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+                    Modifier.fillMaxWidth()
+                        .padding(horizontal = YzSpace.page, vertical = 2.dp)
+                        .height(4.dp).clip(YzShape.prowBadge),
+                    color = MaterialTheme.colorScheme.primary,
+                    trackColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                        .copy(alpha = .55f))
+                if (error.isNotBlank()) InterfaceNotice(error)
+                if (state.indexWarning.isNotBlank()) InterfaceNotice(state.indexWarning)
             }
             if (showLocal) item(key = "builtin-custom-interface") {
                 val localCurrent = state.selectedConfigId == "local"
@@ -290,7 +319,7 @@ fun InterfaceManagementScreen(vm: SettingsViewModel, onSelectSites: ((String) ->
                     modifier = Modifier.padding(horizontal = YzSpace.page)) {
                     Row(verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        InterfaceIconSeat(dev.yingzhou.app.ui.appGlyph("folder"), localCurrent)
+                        InterfaceIconSeat("folder", localCurrent)
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -322,8 +351,9 @@ fun InterfaceManagementScreen(vm: SettingsViewModel, onSelectSites: ((String) ->
                         if (state.configs.isEmpty()) "点右上「+」用链接或文件添加影视接口。"
                         else "换个关键词，或清空搜索与状态筛选看看全部接口。",
                         icon = dev.yingzhou.app.ui.appGlyph("globe"),
-                        actionLabel = if (state.configs.isEmpty()) "添加影视接口" else "查看全部",
-                        onAction = if (state.configs.isEmpty()) ({ addSheet = true })
+                        // 添加接口只走右上角「+」，空态不摆大条按钮（哥哥 2026-12-26）。
+                        actionLabel = if (state.configs.isEmpty()) "" else "查看全部",
+                        onAction = if (state.configs.isEmpty()) null
                             else ({ vm.subscriptionQuery.value = ""; statusFilter = 0 }),
                     )
                 }
@@ -344,8 +374,7 @@ fun InterfaceManagementScreen(vm: SettingsViewModel, onSelectSites: ((String) ->
                         Row(verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             InterfaceIconSeat(
-                                if (config.importedFromFile) dev.yingzhou.app.ui.appGlyph("folder")
-                                else dev.yingzhou.app.ui.appGlyph("link"), current)
+                                if (config.importedFromFile) "folder" else "link", current)
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -391,10 +420,19 @@ fun InterfaceManagementScreen(vm: SettingsViewModel, onSelectSites: ((String) ->
                                 SourceMenuAction("删除", dev.yingzhou.app.ui.appGlyph("delete"), destructive = true) { dismiss(); deleting = config }
                             }
                         }
-                        // B 紧凑行：所有接口统一一行真实计数+延迟，
-                        // 异常细节才展开小舱与备注，不摆大卡。
+                        val hasAnomaly = state.errors[config.id] != null ||
+                            config.guardCount > 0 || config.catError.isNotBlank() ||
+                            config.invalidCount > 0 || config.unsupportedCount > 0
+                        val siteNote = if (current) currentSite?.usabilityNote
+                            ?.takeIf { it.isNotBlank() }
+                            ?: currentSite?.unsupportedReason?.takeIf { it.isNotBlank() }
+                        else null
+                        val hasDetail = hasAnomaly || siteNote != null
+                        val detailExpanded = config.id in expandedConfigIds
+                        // B 紧凑行：所有接口统一一行真实计数+延迟；详情说明默认
+                        // 折叠隐藏不撑高页面，点「详情」扩展观看、点「隐藏」收起。
                         Row(verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(dev.yingzhou.app.subscription.InterfaceHealthRules
                                 .rowMeta(config.runnableCount, config.sites.size,
                                     config.liveCount, probes[config.id]),
@@ -402,15 +440,17 @@ fun InterfaceManagementScreen(vm: SettingsViewModel, onSelectSites: ((String) ->
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f))
+                            if (hasDetail) InterfaceDetailToggle(detailExpanded) {
+                                expandedConfigIds = if (detailExpanded)
+                                    expandedConfigIds - config.id
+                                else expandedConfigIds + config.id
+                            }
                             InterfaceGhostAction("选择站点", enabled = !busy,
                                 emphasized = current) {
                                 onSelectSites?.invoke(config.id) ?: run { siteGroup = config.id }
                             }
                         }
-                        val hasAnomaly = state.errors[config.id] != null ||
-                            config.guardCount > 0 || config.catError.isNotBlank() ||
-                            config.invalidCount > 0 || config.unsupportedCount > 0
-                        if (hasAnomaly) {
+                        if (hasAnomaly && detailExpanded) {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             if (config.unsupportedCount > 0) InterfaceMetaPill("已识别未支持 ${config.unsupportedCount}")
@@ -448,13 +488,11 @@ fun InterfaceManagementScreen(vm: SettingsViewModel, onSelectSites: ((String) ->
                                     color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                                 Text(currentSite?.name ?: "请选择站点",
                                     style = MaterialTheme.typography.bodySmall,
-                                    fontWeight = FontWeight.Medium, maxLines = 2,
+                                    fontWeight = FontWeight.Medium, maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f))
                             }
-                            val siteNote = currentSite?.usabilityNote?.takeIf { it.isNotBlank() }
-                                ?: currentSite?.unsupportedReason?.takeIf { it.isNotBlank() }
-                            if (siteNote != null) Text(siteNote,
+                            if (siteNote != null && detailExpanded) Text(siteNote,
                                 style = MaterialTheme.typography.bodySmall,
                                 maxLines = SettingsVisualRules.DESCRIPTION_MAX_LINES,
                                 overflow = TextOverflow.Ellipsis,
@@ -475,7 +513,7 @@ fun InterfaceManagementScreen(vm: SettingsViewModel, onSelectSites: ((String) ->
                     InterfaceGlassCard(modifier = Modifier.padding(horizontal = YzSpace.page)) {
                         Row(verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            InterfaceIconSeat(dev.yingzhou.app.ui.appGlyph("history"), false)
+                            InterfaceIconSeat("history", false)
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 Text(snap.label.ifBlank { "未命名接口" },
                                     style = MaterialTheme.typography.bodyMedium,
@@ -497,39 +535,28 @@ fun InterfaceManagementScreen(vm: SettingsViewModel, onSelectSites: ((String) ->
         }
         }
     }
-    if (addSheet) AlertDialog(
-        onDismissRequest = { addSheet = false },
-        title = { Text("添加影视接口") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                dev.yingzhou.app.subscription.InterfaceHealthRules.AddKind.entries
-                    .forEach { kind ->
-                        InterfaceGhostAction("${kind.title} · ${kind.detail}",
-                            enabled = canAdd, emphasized = true,
-                            modifier = Modifier.fillMaxWidth()) {
-                            addSheet = false
-                            when (kind) {
-                                dev.yingzhou.app.subscription.InterfaceHealthRules
-                                    .AddKind.LINK -> adding = true
-                                dev.yingzhou.app.subscription.InterfaceHealthRules
-                                    .AddKind.FILE -> { fileTarget = null; fileImport = true }
-                            }
-                        }
-                    }
-            }
-        },
-        confirmButton = {},
-        dismissButton = { TextButton(onClick = { addSheet = false }) { Text("取消") } })
+    }
+    // 添加接口（哥哥 2026-12-26 参考图感觉）：标题 + 右上文件图标 +
+    // 名字/链接输入 + 保存，不再是两张图标卡选方式。
+    if (addSheet || adding) AddInterfaceDialog(vm, canAdd,
+        onDismiss = { addSheet = false; adding = false },
+        onFile = {
+            addSheet = false; adding = false
+            fileTarget = null; fileImport = true
+        })
     if (lineSelection == null) {
         if (fileImport) FileConfigurationEditor(fileTarget, vm) { fileImport = false; fileTarget = null }
-        if (adding || editing != null) InterfaceEditor(editing, vm) { adding = false; editing = null }
+        if (editing != null) InterfaceEditor(editing, vm) { editing = null }
         customImportKind?.let { kind ->
             CustomSourceEditor(null, customVm, dismiss = { customImportKind = null }, initialKind = kind)
         }
     }
     lineSelection?.let { selection ->
-        AlertDialog(onDismissRequest = { vm.dismissSubscriptionLines() }, title = { Text("选择接口线路") }, text = {
-            Column {
+        InterfaceGlassDialog("选择接口线路",
+            onDismiss = { vm.dismissSubscriptionLines() },
+            dismissible = !busy || busyEscape,
+            content = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("检测到 ${selection.lines.size} 条线路，选择后才下载。导入后仍需选择接口内站点。", style = MaterialTheme.typography.bodySmall)
                 if (selection.invalidCount > 0) Text("已隔离 ${selection.invalidCount} 条无效线路", style = MaterialTheme.typography.bodySmall)
                 if (busyEscape) dev.yingzhou.app.ui.BusyEscapeHint()
@@ -542,7 +569,7 @@ fun InterfaceManagementScreen(vm: SettingsViewModel, onSelectSites: ((String) ->
                             onClick = { vm.chooseSubscriptionLine(index) }) {
                             Row(verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                InterfaceIconSeat(dev.yingzhou.app.ui.appGlyph("link"), false)
+                                InterfaceIconSeat("link", false)
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                     Text(line.name, style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.SemiBold, maxLines = 2,
@@ -560,7 +587,10 @@ fun InterfaceManagementScreen(vm: SettingsViewModel, onSelectSites: ((String) ->
                     }
                 }
             }
-        }, confirmButton = {}, dismissButton = { TextButton(onClick = { vm.dismissSubscriptionLines() }, enabled = !busy || busyEscape) { Text("取消") } })
+            }, actions = {
+            InterfaceDialogButton("取消", enabled = !busy || busyEscape) {
+                vm.dismissSubscriptionLines() }
+        })
     }
     deleting?.let { config -> dev.yingzhou.app.ui.YzConfirmDialog(
         title = "删除接口？",
@@ -600,51 +630,47 @@ private fun InterfaceGlassCard(
     content: @Composable () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val dark = LocalThemeDark.current
     val shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp)
     Box(
         modifier.fillMaxWidth()
             .alpha(if (enabled) 1f else .62f)
-            .shadow(YzElevation.card, shape, clip = false,
-                ambientColor = colors.primary.copy(alpha = if (selected) .22f else .10f),
-                spotColor = colors.primary.copy(alpha = if (selected) .16f else .08f))
-            .clip(shape)
-            .background(
-                if (selected) Brush.linearGradient(listOf(
-                    colors.primaryContainer.copy(alpha = .42f),
-                    colors.surfaceContainer.copy(alpha = .72f)))
-                else yzCardBrush(colors.surfaceContainerHigh, colors.surfaceContainer))
-            .border(if (selected) 1.5.dp else 1.dp,
-                if (selected) yzSelectedEdgeBrush(colors.primary)
-                else yzEdgeBrush(dark, colors.primary.copy(alpha = .7f), colors.outlineVariant),
-                shape)
+            .yzLiquidGlass(colors, shape, selected = false,
+                elevation = if (selected) 7.dp else 2.dp)
+            .then(if (selected) Modifier.border(
+                1.5.dp, yzLiquidEdgeBrush(colors, selected = true), shape)
+                else Modifier)
             .then(if (onClick != null) Modifier.clickable(
                 enabled = enabled, role = Role.Button,
                 onClickLabel = onClickLabel, onClick = onClick) else Modifier)
             .then(if (onClick != null) Modifier.semantics { this.selected = selected } else Modifier),
     ) {
-        Box(Modifier.matchParentSize().background(yzSheenBrush(dark)))
-        Box(Modifier.padding(horizontal = 12.dp, vertical = 7.dp)) { content() }
+        if (selected) Box(Modifier.align(Alignment.CenterStart)
+            .padding(start = 5.dp, top = 9.dp, bottom = 9.dp)
+            .width(3.dp).fillMaxHeight()
+            .clip(YzShape.prowBadge)
+            .background(yzLiquidGoldBrush(colors)))
+        Box(Modifier.padding(start = if (selected) 15.dp else 10.dp,
+            end = 10.dp, top = 6.dp, bottom = 6.dp)) { content() }
     }
 }
 
 @Composable
-private fun InterfaceIconSeat(icon: ImageVector, selected: Boolean) {
-    val colors = MaterialTheme.colorScheme
-    Box(Modifier.size(SettingsVisualRules.ICON_SEAT_DP.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
-        .background(
-            if (selected) Brush.linearGradient(listOf(
-                colors.primaryContainer.copy(alpha = .92f),
-                colors.primaryContainer.copy(alpha = .55f)))
-            else yzQuietBrush(colors.surfaceContainerHigh, colors.surfaceContainer))
-        .border(1.dp,
-            if (selected) yzSelectedEdgeBrush(colors.primary)
-            else yzEdgeBrush(LocalThemeDark.current, colors.primary, colors.outlineVariant),
-            androidx.compose.foundation.shape.RoundedCornerShape(10.dp)),
-        contentAlignment = Alignment.Center) {
-        Icon(icon, null, Modifier.size(18.dp),
-            tint = if (selected) colors.primary else colors.onSurfaceVariant)
-    }
+private fun InterfaceIconSeat(glyph: String, selected: Boolean) {
+    // 接口图标座与站源同口径：36dp 彩色液态玻璃+类型角标+选中光晕对勾。
+    dev.yingzhou.app.ui.YzSourceIconTile(
+        kind = when (glyph) {
+            "link" -> dev.yingzhou.app.ui.YzIconKind.LINK
+            "folder" -> dev.yingzhou.app.ui.YzIconKind.FOLDER
+            "history" -> dev.yingzhou.app.ui.YzIconKind.HISTORY
+            else -> dev.yingzhou.app.ui.YzIconKind.INTERFACE
+        },
+        badge = when (glyph) {
+            "link" -> "链接"
+            "folder" -> "文件"
+            else -> null
+        },
+        size = 36.dp, active = selected,
+    )
 }
 
 /** 状态小舱：数字完整、自动换行；强调项带主色圆点，异常项走 error 色。 */
@@ -653,22 +679,20 @@ private fun InterfaceMetaPill(text: String, emphasized: Boolean = false, error: 
     val colors = MaterialTheme.colorScheme
     val ink = when {
         error -> colors.error
-        emphasized -> colors.onSurface
+        emphasized -> colors.onPrimary
         else -> colors.onSurfaceVariant
     }
-    Row(Modifier.clip(YzShape.prowBadge)
-        .background(
-            if (error) colors.errorContainer.copy(alpha = .45f)
-            else colors.surfaceContainerHigh.copy(alpha = .55f))
-        .border(1.dp,
-            if (error) colors.error.copy(alpha = .45f)
-            else colors.outlineVariant.copy(alpha = YzAlpha.border),
-            YzShape.prowBadge)
+    Row(Modifier.yzLiquidGlass(colors, YzShape.prowBadge,
+            selected = emphasized && !error, elevation = 1.dp)
+        .then(if (error) Modifier
+            .background(colors.errorContainer.copy(alpha = .38f))
+            .border(1.dp, colors.error.copy(alpha = .5f), YzShape.prowBadge)
+            else Modifier)
         .padding(horizontal = 7.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp)) {
         if (emphasized || error) Box(Modifier.size(5.dp).clip(YzShape.prowBadge)
-            .background(if (error) colors.error else colors.primary))
+            .background(if (error) colors.error else colors.onPrimary))
         Text(text, style = MaterialTheme.typography.labelSmall,
             fontWeight = if (emphasized) FontWeight.SemiBold else FontWeight.Medium,
             color = ink, maxLines = 1)
@@ -685,19 +709,8 @@ private fun InterfaceFilterChip(label: String, count: Int?, selected: Boolean,
     val colors = MaterialTheme.colorScheme
     val shape = androidx.compose.foundation.shape.RoundedCornerShape(999.dp)
     Row(Modifier.alpha(if (enabled) 1f else .5f)
-        .then(if (selected) Modifier.shadow(YzElevation.selected, shape, clip = false,
-            ambientColor = colors.primary.copy(alpha = .28f),
-            spotColor = colors.primary.copy(alpha = .22f)) else Modifier)
-        .clip(shape)
-        .background(
-            if (selected) Brush.linearGradient(listOf(
-                colors.primaryContainer.copy(alpha = .88f),
-                colors.primaryContainer.copy(alpha = .52f)))
-            else yzQuietBrush(colors.surfaceContainerHigh, colors.surfaceContainer))
-        .border(if (selected) 1.5.dp else 1.dp,
-            if (selected) yzSelectedEdgeBrush(colors.primary)
-            else yzEdgeBrush(LocalThemeDark.current, colors.primary, colors.outlineVariant),
-            shape)
+        .yzLiquidGlass(colors, shape, selected = selected,
+            elevation = if (selected) 5.dp else 1.dp)
         .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
         .semantics { this.selected = selected }
         .heightIn(min = 34.dp)
@@ -708,14 +721,42 @@ private fun InterfaceFilterChip(label: String, count: Int?, selected: Boolean,
             .background(colors.primary))
         Text(label, style = MaterialTheme.typography.labelMedium,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-            color = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
+            color = if (selected) colors.onPrimary else colors.onSurfaceVariant,
             maxLines = 1)
         if (count != null) Text(count.toString(),
             style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.SemiBold,
-            color = if (selected) colors.primary
+            color = if (selected) colors.onPrimary.copy(alpha = .72f)
                 else colors.onSurfaceVariant.copy(alpha = .75f),
             maxLines = 1)
+    }
+}
+
+/** 详情展开/隐藏小键：默认折叠，点开扩展观看长说明，再点隐藏收起。 */
+@Composable
+private fun InterfaceDetailToggle(expanded: Boolean, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Row(Modifier.yzLiquidGlass(colors,
+            androidx.compose.foundation.shape.RoundedCornerShape(10.dp),
+            selected = expanded, elevation = if (expanded) 4.dp else 1.dp)
+        .clickable(role = Role.Button,
+            onClickLabel = if (expanded) "隐藏详情" else "展开详情",
+            onClick = onClick)
+        .semantics { selected = expanded }
+        .heightIn(min = 36.dp)
+        .padding(start = 9.dp, end = 7.dp, top = 5.dp, bottom = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(if (expanded) "隐藏" else "详情",
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = if (expanded) colors.onPrimary else colors.primary,
+            maxLines = 1)
+        Icon(dev.yingzhou.app.ui.appGlyph("chevron"), null,
+            Modifier.size(15.dp).graphicsLayer {
+                rotationZ = if (expanded) 90f else -90f
+            },
+            tint = if (expanded) colors.onPrimary else colors.primary)
     }
 }
 
@@ -726,16 +767,9 @@ private fun InterfaceGhostAction(label: String, enabled: Boolean = true,
     onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Row(modifier.alpha(if (enabled) 1f else .55f)
-        .clip(androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
-        .background(
-            if (emphasized) Brush.linearGradient(listOf(
-                colors.primaryContainer.copy(alpha = .85f),
-                colors.primaryContainer.copy(alpha = .50f)))
-            else yzQuietBrush(colors.surfaceContainerHigh, colors.surfaceContainer))
-        .border(1.dp,
-            if (emphasized) yzSelectedEdgeBrush(colors.primary)
-            else yzEdgeBrush(LocalThemeDark.current, colors.primary, colors.outlineVariant),
-            androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
+        .yzLiquidGlass(colors,
+            androidx.compose.foundation.shape.RoundedCornerShape(10.dp),
+            selected = emphasized, elevation = if (emphasized) 4.dp else 1.dp)
         .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
         .heightIn(min = 36.dp)
         .padding(start = 10.dp, end = 8.dp, top = 5.dp, bottom = 5.dp),
@@ -743,10 +777,10 @@ private fun InterfaceGhostAction(label: String, enabled: Boolean = true,
         horizontalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(label, style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.SemiBold,
-            color = if (emphasized) colors.onPrimaryContainer else colors.primary,
+            color = if (emphasized) colors.onPrimary else colors.primary,
             maxLines = 1)
         Icon(dev.yingzhou.app.ui.appGlyph("chevron"), null, Modifier.size(15.dp),
-            tint = if (emphasized) colors.onPrimaryContainer else colors.primary)
+            tint = if (emphasized) colors.onPrimary else colors.primary)
     }
 }
 
@@ -771,6 +805,201 @@ private fun InterfaceSectionTitle(title: String, countText: String) {
 }
 
 
+/** 配置管理液态玻璃弹窗壳：与添加弹窗同语言（深蓝玻璃面+受光+底光+
+ *  高光描边+水痕标题+暖金发丝线），不再裸用平色 AlertDialog。 */
+@Composable
+private fun InterfaceGlassDialog(
+    title: String,
+    onDismiss: () -> Unit,
+    dismissible: Boolean = true,
+    headerAction: (@Composable () -> Unit)? = null,
+    content: @Composable () -> Unit,
+    actions: @Composable RowScope.() -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val shape = androidx.compose.foundation.shape.RoundedCornerShape(18.dp)
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = { if (dismissible) onDismiss() },
+        properties = androidx.compose.ui.window.DialogProperties(
+            dismissOnBackPress = dismissible,
+            dismissOnClickOutside = dismissible,
+            usePlatformDefaultWidth = false),
+    ) {
+        Column(Modifier.fillMaxWidth()
+            .padding(horizontal = YzSpace.page)
+            .widthIn(max = 440.dp)
+            .yzLiquidGlassPanel(colors, shape)
+            .padding(horizontal = 12.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                YzWakeMark(height = 16.dp)
+                Text(title, style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f))
+                headerAction?.invoke()
+            }
+            Box(Modifier.fillMaxWidth().height(1.dp).background(
+                Brush.horizontalGradient(listOf(
+                    colors.primary.copy(alpha = .38f),
+                    colors.outlineVariant.copy(alpha = YzAlpha.hairline),
+                    Color.Transparent))))
+            content()
+            Row(Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) { actions() }
+        }
+    }
+}
+
+/** 弹窗行动键：确认玻璃金、取消静默玻璃，同高同圆角。 */
+@Composable
+private fun androidx.compose.foundation.layout.RowScope.InterfaceDialogButton(
+    label: String,
+    primary: Boolean = false,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Box(Modifier.weight(if (primary) 1.4f else 1f)
+        .alpha(if (enabled) 1f else .55f)
+        .yzLiquidGlass(colors,
+            androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+            selected = primary, elevation = if (primary) 5.dp else 1.dp)
+        .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+        .heightIn(min = 44.dp)
+        .padding(horizontal = 12.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center) {
+        Text(label, style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Bold,
+            color = if (primary) colors.onPrimary else colors.onSurface,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** 弹窗输入框玻璃色：半透明容器面+主色聚焦描边，不再默认实色。 */
+@Composable
+private fun interfaceGlassFieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+        .copy(alpha = .55f),
+    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer
+        .copy(alpha = .45f),
+    disabledContainerColor = MaterialTheme.colorScheme.surfaceContainer
+        .copy(alpha = .30f),
+    focusedBorderColor = MaterialTheme.colorScheme.primary,
+    unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
+        .copy(alpha = .55f),
+    focusedLabelColor = MaterialTheme.colorScheme.primary,
+)
+
+/** 错误/警告玻璃提示卡：error 微染玻璃面+描边，不再裸红字。 */
+@Composable
+private fun InterfaceNotice(text: String) {
+    val colors = MaterialTheme.colorScheme
+    val shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp)
+    Row(Modifier.fillMaxWidth()
+        .padding(horizontal = YzSpace.page, vertical = 4.dp)
+        .yzLiquidGlass(colors, shape, elevation = 1.dp)
+        .background(colors.errorContainer.copy(alpha = .32f))
+        .border(1.dp, colors.error.copy(alpha = .45f), shape)
+        .padding(horizontal = 10.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+        Box(Modifier.size(6.dp).clip(YzShape.prowBadge)
+            .background(colors.error))
+        Text(text, style = MaterialTheme.typography.bodyMedium,
+            color = colors.error, modifier = Modifier.weight(1f))
+    }
+}
+
+/**
+ * 添加影视接口（哥哥 2026-12-26 参考「添加订阅」感觉）：
+ * 标题行右上一个文件图标（点它走文件导入），下方名字、链接两输入框，
+ * 右下「保存」。液态玻璃壳与全页同语言，不再摆两张大图标卡选方式。
+ */
+@Composable
+private fun AddInterfaceDialog(
+    vm: SettingsViewModel,
+    canAdd: Boolean,
+    onDismiss: () -> Unit,
+    onFile: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    var name by androidx.compose.runtime.saveable.rememberSaveable {
+        mutableStateOf(vm.subscriptionName.value) }
+    var url by androidx.compose.runtime.saveable.rememberSaveable {
+        mutableStateOf(vm.subscriptionUrl.value) }
+    val busy by vm.busy.collectAsState()
+    val busyEscape = dev.yingzhou.app.ui.rememberBusyEscape(busy)
+    val error by vm.subscriptionError.collectAsState()
+    LaunchedEffect(Unit) { vm.subscriptionError.value = "" }
+    val canSave = canAdd && !busy && name.isNotBlank() && url.isNotBlank()
+    InterfaceGlassDialog("添加影视接口",
+        onDismiss = onDismiss, dismissible = !busy || busyEscape,
+        headerAction = {
+            // 文件导入就是右上一个文件图标（无文字）。
+            Box(Modifier.size(40.dp)
+                .alpha(if (canAdd && !busy) 1f else .55f)
+                .yzLiquidGlass(colors,
+                    androidx.compose.foundation.shape.CircleShape)
+                .clickable(enabled = canAdd && !busy, role = Role.Button,
+                    onClickLabel = "文件导入") { onFile() },
+                contentAlignment = Alignment.Center) {
+                Icon(dev.yingzhou.app.ui.appGlyph("folder"), "文件导入",
+                    Modifier.size(20.dp), tint = colors.onSurface)
+            }
+        },
+        content = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(name, { if (it.length <= 80) name = it },
+                    placeholder = { Text("名字") }, singleLine = true,
+                    enabled = !busy,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                    colors = interfaceGlassFieldColors(),
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
+                OutlinedTextField(url, { url = cleanPastedUrl(url, it) },
+                    placeholder = { Text("链接") }, singleLine = true,
+                    enabled = !busy,
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Uri,
+                        imeAction = androidx.compose.ui.text.input.ImeAction.Done,
+                        autoCorrectEnabled = false),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                    colors = interfaceGlassFieldColors(),
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
+                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().height(4.dp)
+                    .clip(YzShape.prowBadge),
+                    color = colors.primary,
+                    trackColor = colors.surfaceContainerHigh.copy(alpha = .55f))
+                if (busyEscape) dev.yingzhou.app.ui.BusyEscapeHint()
+                if (error.isNotBlank()) Text(error, color = colors.error,
+                    style = MaterialTheme.typography.bodySmall)
+            }
+        }, actions = {
+            Spacer(Modifier.weight(1f))
+            Box(Modifier.alpha(if (canSave) 1f else .45f)
+                .yzLiquidGlass(colors,
+                    androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+                    selected = canSave, elevation = if (canSave) 5.dp else 1.dp)
+                .clickable(enabled = canSave, role = Role.Button,
+                    onClickLabel = "保存") {
+                    url = SubscriptionUrls.cleanInput(url)
+                    vm.subscriptionName.value = name
+                    vm.subscriptionUrl.value = url
+                    vm.importSubscription(onDismiss)
+                }
+                .heightIn(min = 44.dp)
+                .padding(horizontal = 22.dp, vertical = 8.dp),
+                contentAlignment = Alignment.Center) {
+                Text(if (busy) "处理中…" else "保存",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = if (canSave) colors.onPrimary else colors.onSurface,
+                    maxLines = 1)
+            }
+        })
+}
+
 @Composable
 private fun InterfaceEditor(config: SubscriptionConfig?, vm: SettingsViewModel, onDismiss: () -> Unit) {
     var name by androidx.compose.runtime.saveable.rememberSaveable(config?.id) { mutableStateOf(config?.label ?: vm.subscriptionName.value) }
@@ -782,18 +1011,23 @@ private fun InterfaceEditor(config: SubscriptionConfig?, vm: SettingsViewModel, 
     val error by vm.subscriptionError.collectAsState()
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     LaunchedEffect(config?.id) { vm.subscriptionError.value = "" }
-    AlertDialog(onDismissRequest = { if (!busy || busyEscape) onDismiss() }, title = { Text(if (config == null) "新增接口" else "编辑接口") },
-        text = {
+    InterfaceGlassDialog(if (config == null) "新增接口" else "编辑接口",
+        onDismiss = onDismiss, dismissible = !busy || busyEscape,
+        content = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(name, { if (it.length <= 80) name = it }, label = { Text("接口名称") },
-                    placeholder = { Text("例如：我的片库") }, singleLine = true, enabled = !busy)
+                    placeholder = { Text("例如：我的片库") }, singleLine = true, enabled = !busy,
+                    modifier = Modifier.fillMaxWidth(), colors = interfaceGlassFieldColors(),
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
                 OutlinedTextField(url, { url = cleanPastedUrl(url, it) }, label = { Text(if (config?.importedFromFile == true) "文件标识" else "接口地址") }, singleLine = true, enabled = !busy && config?.importedFromFile != true,
                     placeholder = { Text("https://…") },
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
                         keyboardType = androidx.compose.ui.text.input.KeyboardType.Uri,
                         imeAction = androidx.compose.ui.text.input.ImeAction.Done,
                         autoCorrectEnabled = false),
-                    visualTransformation = if (reveal) androidx.compose.ui.text.input.VisualTransformation.None else PasswordVisualTransformation())
+                    visualTransformation = if (reveal) androidx.compose.ui.text.input.VisualTransformation.None else PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth(), colors = interfaceGlassFieldColors(),
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     MediaAction(if (reveal) dev.yingzhou.app.ui.appGlyph("eye-off") else dev.yingzhou.app.ui.appGlyph("eye"),
                         if (reveal) "隐藏地址" else "显示地址") { reveal = !reveal }
@@ -801,21 +1035,29 @@ private fun InterfaceEditor(config: SubscriptionConfig?, vm: SettingsViewModel, 
                         clipboard.setText(androidx.compose.ui.text.AnnotatedString(url))
                     }
                 }
-                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().height(4.dp)
+                    .clip(YzShape.prowBadge),
+                    color = MaterialTheme.colorScheme.primary,
+                    trackColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                        .copy(alpha = .55f))
                 if (busyEscape) dev.yingzhou.app.ui.BusyEscapeHint()
                 if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 Text(if (config == null) "粘贴整段文字会自动提取地址。导入后可选择站点。"
                     else "改名无需下载。新地址加载成功后才会替换原接口。",
                     style = MaterialTheme.typography.bodySmall)
             }
-        }, confirmButton = {
-            TextButton(enabled = !busy && name.isNotBlank() && url.isNotBlank(), onClick = {
+        }, actions = {
+            InterfaceDialogButton("取消", enabled = !busy || busyEscape) { onDismiss() }
+            InterfaceDialogButton(
+                if (busy) "处理中…" else if (config == null) "导入" else "保存",
+                primary = true,
+                enabled = !busy && name.isNotBlank() && url.isNotBlank()) {
                 url = SubscriptionUrls.cleanInput(url)
                 if (config == null) {
                     vm.subscriptionName.value = name; vm.subscriptionUrl.value = url; vm.importSubscription(onDismiss)
                 } else vm.editSubscription(config.id, name, url, onDismiss)
-            }) { Text(if (busy) "处理中…" else if (config == null) "导入" else "保存") }
-        }, dismissButton = { TextButton(onClick = onDismiss, enabled = !busy || busyEscape) { Text("取消") } })
+            }
+        })
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -825,15 +1067,8 @@ internal fun InterfaceSiteDialog(groupId: String, vm: SettingsViewModel, onDismi
     val config = state.configs.firstOrNull { it.id == groupId }
     var query by remember(groupId) { mutableStateOf("") }
     var onlyUsable by remember(groupId) { mutableStateOf(false) }
-    AlertDialog(onDismissRequest = onDismiss,
-        title = {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(config?.label ?: "选择站点", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("选择站点", style = MaterialTheme.typography.labelSmall
-                    .copy(letterSpacing = 1.6.sp), fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary, maxLines = 1)
-            }
-        }, text = {
+    InterfaceGlassDialog(config?.label ?: "选择站点",
+        onDismiss = onDismiss, content = {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             val allSites = config?.sites.orEmpty()
             val usableCount = allSites.count { it.runtimeSupported }
@@ -885,7 +1120,7 @@ internal fun InterfaceSiteDialog(groupId: String, vm: SettingsViewModel, onDismi
                         onClick = { vm.selectSubscriptionSite(site.id); onDismiss() }) {
                         Row(verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            InterfaceIconSeat(dev.yingzhou.app.ui.appGlyph("globe"), chosen)
+                            InterfaceIconSeat("globe", chosen)
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -916,7 +1151,9 @@ internal fun InterfaceSiteDialog(groupId: String, vm: SettingsViewModel, onDismi
                 }
             }
         }
-    }, confirmButton = { TextButton(onClick = onDismiss) { Text("关闭") } })
+    }, actions = {
+        InterfaceDialogButton("关闭", primary = true) { onDismiss() }
+    })
 }
 
 /** 站点类型人话标签（与选站弹层 siteLabel 同口径的简版）。 */
@@ -947,32 +1184,47 @@ private fun FileConfigurationEditor(config: SubscriptionConfig?, vm: SettingsVie
     val error by vm.subscriptionError.collectAsState()
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { selected = it }
     LaunchedEffect(config?.id) { vm.subscriptionError.value = "" }
-    AlertDialog(onDismissRequest = { if (!busy || busyEscape) onDismiss() }, title = { Text(if (config == null) "导入配置文件" else "更新文件配置") },
-        text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    InterfaceGlassDialog(if (config == null) "导入配置文件" else "更新文件配置",
+        onDismiss = onDismiss, dismissible = !busy || busyEscape,
+        content = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("选择 TVBox 配置、站点数组或直播 M3U/TXT 文件（最大 8 MiB）。多线路将先显示选择页。部分站点仍需联网。", style = MaterialTheme.typography.bodySmall)
-            OutlinedTextField(name, { if (it.length <= 80) name = it }, label = { Text("接口名称") }, enabled = !busy, singleLine = true)
+            OutlinedTextField(name, { if (it.length <= 80) name = it }, label = { Text("接口名称") }, enabled = !busy, singleLine = true,
+                modifier = Modifier.fillMaxWidth(), colors = interfaceGlassFieldColors(),
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
             OutlinedTextField(base, { base = cleanPastedUrl(base, it) }, label = { Text("原配置地址（可选）") }, enabled = !busy, singleLine = true,
                 keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
                     keyboardType = androidx.compose.ui.text.input.KeyboardType.Uri,
                     imeAction = androidx.compose.ui.text.input.ImeAction.Done,
                     autoCorrectEnabled = false),
                 visualTransformation = if (revealBase) androidx.compose.ui.text.input.VisualTransformation.None else PasswordVisualTransformation(),
-                supportingText = { Text("仅在文件含相对路径时填写，不会访问此地址。") })
+                supportingText = { Text("仅在文件含相对路径时填写，不会访问此地址。") },
+                modifier = Modifier.fillMaxWidth(), colors = interfaceGlassFieldColors(),
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 MediaAction(if (revealBase) dev.yingzhou.app.ui.appGlyph("eye-off") else dev.yingzhou.app.ui.appGlyph("eye"),
                     if (revealBase) "隐藏地址" else "显示地址") { revealBase = !revealBase }
             }
-            TextButton(onClick = { picker.launch(arrayOf("application/json", "text/*", "application/octet-stream")) }, enabled = !busy) {
-                Text(if (selected == null) "选择配置文件" else "已选择文件，点此重选")
+            Row(Modifier.fillMaxWidth()) {
+                InterfaceDialogButton(
+                    if (selected == null) "选择配置文件" else "已选择文件，点此重选",
+                    primary = selected == null, enabled = !busy) {
+                    picker.launch(arrayOf("application/json", "text/*", "application/octet-stream"))
+                }
             }
-            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().height(4.dp)
+                    .clip(YzShape.prowBadge),
+                    color = MaterialTheme.colorScheme.primary,
+                    trackColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                        .copy(alpha = .55f))
             if (busyEscape) dev.yingzhou.app.ui.BusyEscapeHint()
             if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
-        } },
-        confirmButton = { TextButton(enabled = !busy && selected != null && name.isNotBlank(), onClick = {
-            selected?.let { vm.importSubscriptionFile(context, it, name, config?.id.orEmpty(), base, onDismiss) }
-        }) { Text(if (busy) "导入中…" else "导入") } },
-        dismissButton = { TextButton(onClick = onDismiss, enabled = !busy || busyEscape) { Text("取消") } })
+        } }, actions = {
+            InterfaceDialogButton("取消", enabled = !busy || busyEscape) { onDismiss() }
+            InterfaceDialogButton(if (busy) "导入中…" else "导入", primary = true,
+                enabled = !busy && selected != null && name.isNotBlank()) {
+                selected?.let { vm.importSubscriptionFile(context, it, name, config?.id.orEmpty(), base, onDismiss) }
+            }
+        })
 }
 
 /** 连通性探测：GET 接口地址计时（不读全量正文），5 秒超时。 */

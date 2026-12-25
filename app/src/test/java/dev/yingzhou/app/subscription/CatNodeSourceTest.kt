@@ -83,4 +83,17 @@ class CatNodeSourceTest {
             """{"sites":[{"key":"a","api":"/spider/a/3"},{"key":"b","api":"/spider/b/3"}]}"""))
         assertEquals(2, sites.size)
     }
+
+    @Test fun md5SuffixMixedCaseStripped() {
+        assertEquals("https://example.com/index.js",
+            CatNodeSource.jsUrlOf("https://example.com/index.js.Md5"))
+        assertEquals("https://example.com/index.js?token=1",
+            CatNodeSource.jsUrlOf("https://example.com/index.js.MD5?token=1"))
+    }
+
+    @Test fun md5BodyWithBomAccepted() {
+        val bundle = CatNodeSource.bundleOf("https://example.com/index.js.md5",
+            "\uFEFF0123456789abcdef0123456789abcdef  index.js")
+        assertEquals("0123456789abcdef0123456789abcdef", bundle?.expectedMd5)
+    }
 }

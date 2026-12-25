@@ -17,28 +17,28 @@ data class SettingsEntry(
 )
 
 object SettingsCatalog {
+    // 2026-12-26 区块重新划分：按用途四组，不再「常用功能」混排——
+    // 内容与播放（接口/内核/弹幕/TMDB）、外观与显示（主题/徽章）、
+    // 数据与隐私（缓存/无痕）、系统维护（日志/备份/更新，更新最后）。
     val CATEGORIES = listOf(
-        SettingsCategory("content", "内容与来源", "接口管理", "interfaces"),
-        SettingsCategory("playback", "播放与详情", "播放器与详情页播放设置", "equalizer"),
-        SettingsCategory("appearance", "外观", "主题库、首页布局、壁纸、日夜与字号", "palette"),
-        SettingsCategory("tools", "工具", "TMDB 与弹幕", "plug"),
-        SettingsCategory("data", "数据与存储", "缓存清理与数据备份恢复", "download"),
-        SettingsCategory("about", "关于与诊断", "版本更新与日志排查", "info"),
+        SettingsCategory("content", "内容与播放", "接口 · 内核 · 弹幕 · TMDB", "interfaces"),
+        SettingsCategory("appearance", "外观与显示", "主题 · 壁纸 · 日夜 · 徽章", "palette"),
+        SettingsCategory("data", "数据与隐私", "缓存 · 无痕模式", "storage"),
+        SettingsCategory("about", "系统维护", "日志 · 备份 · 应用更新", "info"),
     )
 
     val ENTRIES = listOf(
         SettingsEntry("interfaces", "content", "配置管理", "影视接口 · 连通性 · 回退", "interfaces", "接口 配置 站源 tvbox 订阅 导入 地址"),
-        SettingsEntry("player", "playback", "播放源", "内核 · 渲染 · 缓冲 · 字幕声音", "equalizer", "播放器 解码 缓冲 去广告 换源 后台 倍速"),
-        SettingsEntry("tmdb", "tools", "TMDB 增强", "评分 · 海报 · 剧照 · 预告 · 演员", "film", "tmdb 详情 海报 评分 token 代理"),
-        SettingsEntry("danmaku", "tools", "弹幕", "链接 · 显示 · 纯色 / 双色渐变", "layers", "弹幕 api 地址 密度 速度 本机"),
-        SettingsEntry("appearance", "appearance", "主题个性化", "主题库 · 首页布局 · 壁纸 · 日夜", "palette", "壁纸 背景图 外观 日夜 深色 浅色 主题 主题库 首页长什么样 布局 底栏 字号 日夜间 区块 隐藏 显示 启用 底部导航 区块显示与启用 TG 网盘 强调色 液态玻璃 评分盲开 防剧透 盲开 直播 阅读 音乐"),
+        SettingsEntry("player", "content", "播放内核", "自动 · Media3 · MPV · IJK · 解码缓冲", "equalizer", "播放内核 播放源 播放器 内核 解码 缓冲 去广告 换源 后台 倍速"),
+        SettingsEntry("danmaku", "content", "弹幕", "链接 · 显示 · 纯色 / 双色渐变", "layers", "弹幕 api 地址 密度 速度 本机"),
+        SettingsEntry("tmdb", "content", "TMDB 增强", "评分 · 海报 · 剧照 · 预告 · 演员", "film", "tmdb 详情 海报 评分 token 代理"),
+        SettingsEntry("appearance", "appearance", "主题个性化", "主题库 · 首页布局 · 壁纸 · 日夜", "palette", "壁纸 背景图 外观 日夜 深色 浅色 主题 主题库 首页长什么样 布局 底栏 字号 日夜间 区块 隐藏 显示 启用 底部导航 区块显示与启用 强调色 液态玻璃 评分盲开 防剧透 盲开 直播 阅读 音乐"),
         SettingsEntry("badge", "appearance", "徽章", "平台 · 分级 · 画质 · 徽章包", "label", "徽章 分级 平台 画质 角标 badge"),
-        SettingsEntry("categorydisplay", "appearance", "分类显示", "几卡一行 · 动态效果 · 分类小显示 · 沉浸背景", "grid", "分类 显示 几卡一行 列数 动态效果 动效 动画 小显示 沉浸 背景 筛选 二级"),
         SettingsEntry("cache", "data", "缓存", "查看与清理图片、播放等缓存", "storage", "缓存 清理 存储 空间"),
         SettingsEntry("incognito", "data", "无痕模式", "开启后不记历史与进度 · 重启自动关闭", "eye-off", "无痕 隐私 incognito private 历史 进度 最近播放"),
-        SettingsEntry("backup", "data", "备份与恢复", "接口、设置、收藏历史", "cloud-sync", "备份 恢复 导出 导入 历史 收藏 追剧 接口 设置 数据"),
-        SettingsEntry("update", "about", "应用更新", "软件内检测 · 下载 · 覆盖安装", "download", "更新 版本 关于 检查"),
-        SettingsEntry("logs", "about", "调试日志", "诊断摘要 · 错误 · 请求", "logs", "日志 诊断 排查 导出 错误"),
+        SettingsEntry("logs", "about", "调试日志", "诊断摘要 · 错误 · 请求", "logs", "日志 诊断 排查 导出 错误 系统维护"),
+        SettingsEntry("backup", "about", "备份与恢复", "接口、设置、收藏历史", "cloud-sync", "备份 恢复 导出 导入 历史 收藏 追剧 接口 设置 数据 系统维护"),
+        SettingsEntry("update", "about", "应用更新", "软件内检测 · 下载 · 覆盖安装", "download", "更新 版本 关于 检查 系统维护"),
     )
 
     fun category(key: String): SettingsCategory? = CATEGORIES.firstOrNull { it.key == key }
@@ -68,7 +68,7 @@ enum class SettingsEntryDestination { EXTERNAL, INLINE, UNSUPPORTED }
 object SettingsEntryDestinations {
     private val EXTERNAL_KEYS = setOf("interfaces", "player", "appearance", "logs")
     private val INLINE_KEYS = setOf(
-        "tmdb", "badge", "categorydisplay", "danmaku",
+        "tmdb", "badge", "danmaku",
         "incognito", "cache", "backup", "update",
     )
 

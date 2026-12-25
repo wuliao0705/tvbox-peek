@@ -73,6 +73,20 @@ class PyShelfRulesTest {
     }
 
     @Test
+    fun sectionsSplitNovelAndComic() {
+        val shelf = listOf(
+            entry(vodId = "1", title = "小说甲"),
+            entry(vodId = "2", title = "漫画乙", kind = PyShelfRules.KIND_COMIC),
+            entry(vodId = "3", title = "漫画丙", kind = "pics"),
+            entry(vodId = "4", title = "未知丁", kind = "whatever"),
+        )
+        assertEquals(listOf("1", "4"),
+            PyShelfRules.section(shelf, PyShelfRules.KIND_NOVEL).map { it.vodId })
+        assertEquals(listOf("2", "3"),
+            PyShelfRules.section(shelf, PyShelfRules.KIND_COMIC).map { it.vodId })
+    }
+
+    @Test
     fun capAndBlankIdentityFiltered() {
         val many = (1..PyShelfRules.MAX_ENTRIES + 5).map {
             entry(vodId = "$it", addedAt = it.toLong(), updatedAt = it.toLong())

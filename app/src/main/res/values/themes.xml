@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- 与 ThemeStartupGate 浅色底 #F5F8FF 同色：窗口底→启动门→首页三段不跳色（优化26-B 对齐，此前奶油色与启动门蓝白差一档） -->
+    <!-- 与 ThemeStartupGate 浅色底 #F6F1E8 同色：窗口底→启动门→首页三段不跳色（优化26-B 对齐，此前奶油色与启动门色差一档） -->
     <!-- 默认配置必须有此样式：0.16.41 包里只剩 values-night 一份，
          系统浅色时样式解析不到，窗口回退系统默认主题并长出带
          「映舟」标题的 ActionBar 黑带压住全 App 顶部（真机实证）。
@@ -8,9 +8,9 @@
     <style name="Theme.Yingzhou" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowActionBar">false</item>
         <item name="android:windowNoTitle">true</item>
-        <item name="android:windowBackground">#F5F8FF</item>
-        <item name="android:statusBarColor">#F5F8FF</item>
-        <item name="android:navigationBarColor">#F5F8FF</item>
+        <item name="android:windowBackground">#F6F1E8</item>
+        <item name="android:statusBarColor">#F6F1E8</item>
+        <item name="android:navigationBarColor">#F6F1E8</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowLightNavigationBar">true</item>
     </style>

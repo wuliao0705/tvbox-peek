@@ -12,7 +12,7 @@ internal object SettingsVisualRules {
     // 触摸目标不缩：行总高 = ROW_MIN 70（heightIn 在 padding 外层，
     // 内边距含在 70 内），芯片/分段视觉高降、触控靠行高补。
     /** 页顶留白（页头下第一张卡）。 */
-    const val PAGE_TOP_DP = 10
+    const val PAGE_TOP_DP = 4 // 页头下内容顶距：旧 10 与页头内边距叠成顶部空隙，收至 4
     /** 分组卡之间。 */
     const val SECTION_GAP_DP = 10
     /** 卡内控件之间。 */

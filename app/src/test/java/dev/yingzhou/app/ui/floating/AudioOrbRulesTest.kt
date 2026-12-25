@@ -43,6 +43,8 @@ class AudioOrbRulesTest {
         assertEquals(60, AudioOrbRules.stackOffsetDp(1, 0.1f))
         assertEquals("暂停", AudioOrbRules.toggleLabel(true))
         assertEquals("继续播放", AudioOrbRules.toggleLabel(false))
+        assertEquals("随机播放已开", AudioOrbRules.shuffleLabel(true))
+        assertEquals("随机播放已关", AudioOrbRules.shuffleLabel(false))
         assertEquals("3:05", AudioOrbRules.timeLabel(185_000))
         assertEquals("1:02:03", AudioOrbRules.timeLabel(3_723_000))
         assertEquals("0:00", AudioOrbRules.timeLabel(-1))

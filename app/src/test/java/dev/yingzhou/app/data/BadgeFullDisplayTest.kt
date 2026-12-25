@@ -132,4 +132,28 @@ class BadgeFullDisplayTest {
             MediaBadges.union(listOf(a, b), BadgeSettings.DEFAULT)
                 .map { it.label })
     }
+
+    @Test fun `新增年份时长类型平台高帧率位深只认真实字段`() {
+        val vod = Vod(
+            vodName = "某片 4K 10bit 60帧 IMAX Netflix", vodRemarks = "完结",
+            vodYear = "2024", vodDuration = "128分钟", vodClass = "动作/冒险",
+            vodArea = "美国")
+        assertEquals(
+            listOf("4K", "高帧率", "10bit", "美国", "2024", "128分钟",
+                "动作", "IMAX", "Netflix", "完结"),
+            MediaBadges.forVod(vod, BadgeSettings.DEFAULT).map { it.label })
+        // 无真实字段不编造；关单枚真隐藏。
+        assertNull(MediaBadges.yearBadge("", BadgeSettings.DEFAULT))
+        assertNull(MediaBadges.durationBadge("未知", BadgeSettings.DEFAULT))
+        assertNull(MediaBadges.genreBadge("未知", BadgeSettings.DEFAULT))
+        assertNull(MediaBadges.platformBadge("普通片",
+            settings = BadgeSettings.DEFAULT))
+        assertNull(MediaBadges.yearBadge("2024",
+            BadgeSettings(disabledKinds = setOf(BadgeKind.YEAR))))
+        assertEquals("45分钟",
+            MediaBadges.durationBadge("45", BadgeSettings.DEFAULT)?.label)
+        assertEquals("Disney+",
+            MediaBadges.platformBadge("Disney+ 原创",
+                settings = BadgeSettings.DEFAULT)?.label)
+    }
 }

@@ -113,9 +113,9 @@ internal fun HomeThemeScreen(nav: StudioNav, homeVm: HomeViewModel) {
                     if (section == LayoutSection.FILTERS)
                         StudioNote("筛选位置/布局/列数在此调，颜色在配色节。")
                     if (section == LayoutSection.PLAN)
-                        StudioNote("沉浸背景铺满主界面，可在分类显示里关。")
+                        StudioNote("沉浸背景铺满主界面。")
                     if (section == LayoutSection.TAGS)
-                        StudioNote("分类小显示在大图下方，可在分类显示里开关。")
+                        StudioNote("分类小显示在大图下方。")
                     LayoutControls(section, edit, current?.manifest?.name ?: "当前主题", ::update)
                     HomeFineTune(section, edit, ::update)
                     if (section != LayoutSection.PLAN &&
@@ -221,7 +221,7 @@ private fun LayoutControls(group: LayoutSection, s: HomeLayoutSpec, title: Strin
             Text("首页方案 · $title", style = MaterialTheme.typography.titleSmall,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             StudioNote("当前：${HomeThemeOptions.heroes.labelFor(s.heroStyle)} · " +
-                "${HomeThemeOptions.cards.labelFor(s.cardStyle)} · ${s.effectiveColumns} 列" +
+                "${HomeThemeOptions.cards.labelFor(s.cardStyle)} · ${s.columnsForViewport(390f)} 列" +
                 if (s.id == "custom") " · 自定义" else "")
             Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 HomeThemeOptions.presets.forEach { p ->
@@ -258,15 +258,30 @@ private fun LayoutControls(group: LayoutSection, s: HomeLayoutSpec, title: Strin
             }
         }
         LayoutSection.HERO -> {
-            LayoutSwitch(HomeThemeOptions.heroes, s.heroStyle) { edit(s.copy(heroStyle = it)) }
-            if (s.heroStyle != "none") PreciseRange("轮播高度", s.heroHeightDp.toFloat(), 140.0, 460.0, 1.0,
-                "${s.heroHeightDp} dp", { edit(s.copy(heroHeightDp = HomeLayoutSpec().heroHeightDp)) }) { v, done ->
-                edit(s.copy(heroHeightDp = v.toInt()), done)
-            } else StudioNote("轮播已关闭，切换样式后可继续调节。")
+            if (s.isImmersiveHome) {
+                // 沉浸形态恒全屏大图（高度按屏高占比），轮播样式/高度
+                // 在此形态不渲染，不摆选了不生效的假选择。
+                StudioNote("沉浸大图形态固定全屏主视觉，高度随屏幕自适应；切回经典货架或轮播三列后可换轮播样式。")
+            } else {
+                // 轮播形态无轮播/影院通栏会被归一为沉浸通栏，不摆。
+                val heroOptions = if (s.isCarouselHome)
+                    HomeThemeOptions.heroes.filter { it.value !in setOf("none", "cinema") }
+                else HomeThemeOptions.heroes
+                LayoutSwitch(heroOptions, s.heroStyle) { edit(s.copy(heroStyle = it)) }
+                if (s.heroStyle != "none") PreciseRange("轮播高度", s.heroHeightDp.toFloat(), 140.0, 460.0, 1.0,
+                    "${s.heroHeightDp} dp", { edit(s.copy(heroHeightDp = HomeLayoutSpec().heroHeightDp)) }) { v, done ->
+                    edit(s.copy(heroHeightDp = v.toInt()), done)
+                } else StudioNote("轮播已关闭，切换样式后可继续调节。")
+            }
         }
         LayoutSection.CARDS -> {
             LayoutSwitch(HomeThemeOptions.cards, s.cardStyle) { edit(s.copy(cardStyle = it)) }
-            if (s.cardStyle !in setOf("list", "landscape")) {
+            if (s.homeForm != dev.yingzhou.app.ui.home.HomeFormRules.CLASSIC) {
+                // 沉浸/轮播形态定义含三列卡片，手机恒三列、宽屏增列；
+                // 不摆 2/3/4 假选择（此前选 2/4 列首页纹丝不动）。
+                StudioNote("沉浸/轮播形态卡片恒三列，宽屏自动增列；切回经典货架后可调 2/3/4 列。")
+                if (s.cardStyle == "magazine") StudioNote("每组六张片目中，第一张占满整行。")
+            } else if (s.cardStyle !in setOf("list", "landscape")) {
                 StudioSwitch(listOf("2 列", "3 列", "4 列"), s.gridColumns - 2) { edit(s.copy(gridColumns = it + 2)) }
                 if (s.cardStyle == "magazine") StudioNote("每组六张片目中，第一张占满整行。")
             } else StudioNote(if (s.cardStyle == "list") "信息列表固定一列" else "横向卡片固定两列")

@@ -22,6 +22,9 @@ import dev.yingzhou.app.recommendation.RatingSource
 import dev.yingzhou.app.recommendation.TmdbEnhanceRules
 import dev.yingzhou.app.recommendation.TmdbLanguage
 import dev.yingzhou.app.recommendation.TmdbStyle
+import dev.yingzhou.app.ui.YzWakeMark
+import dev.yingzhou.app.ui.yzLiquidGlass
+import dev.yingzhou.app.ui.yzOutlinedTextFieldColors
 import kotlinx.coroutines.launch
 
 /**
@@ -115,8 +118,7 @@ description = "影视资料与榜单补齐；公开榜单无需密钥。",
     ) {
         // 状态舱：一眼看清集成/令牌/代理/样式，不用逐项翻。
         Row(Modifier.fillMaxWidth().padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 6.dp)
-            .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 6.dp, bottomEnd = 16.dp, bottomStart = 6.dp))
-            .background(Color(0xFF01B4E4).copy(alpha = .14f))
+            .yzLiquidGlass(MaterialTheme.colorScheme, RoundedCornerShape(14.dp), selected = true)
             .padding(horizontal = 12.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.SpaceBetween) {
             listOf(
@@ -135,9 +137,7 @@ description = "影视资料与榜单补齐；公开榜单无需密钥。",
                 }
             }
         }
-        Text("01 · 集成开关", Modifier.padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 4.dp),
-            style = MaterialTheme.typography.titleSmall,
-            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
+        TmdbGroupTitle("集成", Modifier.padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 4.dp))
         Text("开关与样式点选即生效；Token/代理填完点底部保存。",
             Modifier.padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 2.dp),
             style = MaterialTheme.typography.bodySmall,
@@ -181,8 +181,7 @@ description = "影视资料与榜单补齐；公开榜单无需密钥。",
             // 优化03：两种样式分开说清——推荐货架样式 vs TMDB 详情形式，
             // 旧文案把货架样式叫「详情样式」易混，现拆两行。
             // 评分来源：双评分并列/豆瓣优先/TMDB优先/仅站点，只显真实评分。
-            Text("评分来源", style = MaterialTheme.typography.titleSmall,
-                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
+            TmdbGroupTitle("评分来源")
             FlowRow(horizontalArrangement = Arrangement.spacedBy(SettingsVisualRules.CHIP_GAP_DP.dp),
                 verticalArrangement = Arrangement.spacedBy(SettingsVisualRules.CHIP_GAP_DP.dp)) {
                 RatingSource.entries.forEach { source ->
@@ -197,8 +196,7 @@ description = "影视资料与榜单补齐；公开榜单无需密钥。",
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
 
             // 资料语言：标题/简介/演员名，TMDB 请求 language 参数。
-            Text("资料语言", style = MaterialTheme.typography.titleSmall,
-                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
+            TmdbGroupTitle("资料语言")
             FlowRow(horizontalArrangement = Arrangement.spacedBy(SettingsVisualRules.CHIP_GAP_DP.dp),
                 verticalArrangement = Arrangement.spacedBy(SettingsVisualRules.CHIP_GAP_DP.dp)) {
                 TmdbLanguage.entries.forEach { language ->
@@ -212,9 +210,7 @@ description = "影视资料与榜单补齐；公开榜单无需密钥。",
             // 详情页增强：关掉整段隐藏，不留空位。
         }
         // 增强开关行自带页边距，移出表单列避免双重缩进与其它开关错位。
-        Text("详情页增强", Modifier.padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 2.dp),
-            style = MaterialTheme.typography.titleSmall,
-            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
+        TmdbGroupTitle("详情页增强", modifier = Modifier.padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 2.dp))
         run {
             listOf(
                 Triple("海报", "优先 TMDB 竖版海报，无图回落源封面", config.enhance.poster),
@@ -243,18 +239,19 @@ description = "影视资料与榜单补齐；公开榜单无需密钥。",
             Modifier.fillMaxWidth().padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(SettingsVisualRules.INNER_GAP_DP.dp),
         ) {
-            Text("02 · 推荐样式", style = MaterialTheme.typography.titleSmall, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
+            TmdbGroupTitle("推荐样式")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 dev.yingzhou.app.ui.YzChip("样式一 · 海报卡", selected = config.style == TmdbStyle.STYLE1, onClick = { persistInstant(config.copy(style = TmdbStyle.STYLE1)) { prefs.writeStyle(TmdbStyle.STYLE1) } })
                 dev.yingzhou.app.ui.YzChip("样式二 · 横版大图", selected = config.style == TmdbStyle.STYLE2, onClick = { persistInstant(config.copy(style = TmdbStyle.STYLE2)) { prefs.writeStyle(TmdbStyle.STYLE2) } })
             }
 
-            Text("03 · Access Token", style = MaterialTheme.typography.titleSmall, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
+            TmdbGroupTitle("Access Token")
             OutlinedTextField(
                 value = tokenInput,
                 onValueChange = { tokenInput = it.take(600) },
                 modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
+                singleLine = true, colors = yzOutlinedTextFieldColors(),
+                shape = RoundedCornerShape(12.dp),
                 visualTransformation = PasswordVisualTransformation(),
                 label = { Text("TMDB API Read Access Token") },
                 placeholder = {
@@ -309,7 +306,7 @@ description = "影视资料与榜单补齐；公开榜单无需密钥。",
                     onClick = { openUrl(TmdbEndpoints.SIGNUP_URL) })
             }
 
-            Text("04 · 代理与地区", style = MaterialTheme.typography.titleSmall, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
+            TmdbGroupTitle("代理与地区", "地区影响观看渠道与高分榜")
             FlowRow(horizontalArrangement = Arrangement.spacedBy(SettingsVisualRules.CHIP_GAP_DP.dp),
                 verticalArrangement = Arrangement.spacedBy(SettingsVisualRules.CHIP_GAP_DP.dp)) {
                 dev.yingzhou.app.ui.YzChip("官方", selected = config.proxy == TmdbProxy.OFFICIAL, onClick = { config = config.copy(proxy = TmdbProxy.OFFICIAL) })
@@ -335,6 +332,7 @@ description = "影视资料与榜单补齐；公开榜单无需密钥。",
                     value = if (isProxy2) proxy2Api else customApi,
                     onValueChange = { if (isProxy2) proxy2Api = it.take(300) else customApi = it.take(300) },
                     modifier = Modifier.fillMaxWidth(), singleLine = true,
+                    colors = yzOutlinedTextFieldColors(), shape = RoundedCornerShape(12.dp),
                     label = { Text(if (isProxy2) "Proxy 2 API 地址" else "自定义 API 地址") },
                     placeholder = { Text("https://你的反代域名") },
                     supportingText = { Text("可填到域名或路径前缀，误填 /3 结尾会自动修正") },
@@ -343,6 +341,7 @@ description = "影视资料与榜单补齐；公开榜单无需密钥。",
                     value = if (isProxy2) proxy2Image else customImage,
                     onValueChange = { if (isProxy2) proxy2Image = it.take(300) else customImage = it.take(300) },
                     modifier = Modifier.fillMaxWidth(), singleLine = true,
+                    colors = yzOutlinedTextFieldColors(), shape = RoundedCornerShape(12.dp),
                     label = { Text("海报地址（选填）") },
                     placeholder = { Text("https://你的反代域名/t/p") },
                 )
@@ -357,6 +356,7 @@ description = "影视资料与榜单补齐；公开榜单无需密钥。",
                 value = config.region,
                 onValueChange = { config = config.copy(region = it.take(2).uppercase()) },
                 modifier = Modifier.fillMaxWidth(), singleLine = true,
+                    colors = yzOutlinedTextFieldColors(), shape = RoundedCornerShape(12.dp),
                 label = { Text("地区代码") },
                 supportingText = { Text("影响高分榜等地区排序，如 CN") },
             )
@@ -367,6 +367,10 @@ description = "影视资料与榜单补齐；公开榜单无需密钥。",
                     style = MaterialTheme.typography.bodyMedium,
                     color = if (ok) MaterialTheme.colorScheme.primary
                     else MaterialTheme.colorScheme.error,
+                    modifier = Modifier.fillMaxWidth()
+                        .yzLiquidGlass(MaterialTheme.colorScheme,
+                            RoundedCornerShape(12.dp), selected = ok)
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
                 )
             }
 
@@ -449,5 +453,24 @@ description = "影视资料与榜单补齐；公开榜单无需密钥。",
                 modifier = Modifier.fillMaxWidth(),
             )
         }
+    }
+}
+
+
+/** TMDB 子组标题：水痕锚点+小标题，与弹幕/播放内核同口径，不再编号等宽字。 */
+@Composable
+private fun TmdbGroupTitle(
+    title: String, trailing: String = "", modifier: Modifier = Modifier,
+) {
+    Row(modifier.fillMaxWidth().padding(top = 4.dp),
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        YzWakeMark(height = 12.dp)
+        Text(title, style = MaterialTheme.typography.labelLarge,
+            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+            modifier = Modifier.weight(1f))
+        if (trailing.isNotBlank()) Text(trailing,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

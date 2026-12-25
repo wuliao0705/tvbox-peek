@@ -99,6 +99,11 @@ class CategoryDisplayTest {
 
     @Test fun `分类小显示与沉浸背景开关裁决`() {
         assertTrue(CategoryDisplayPrefs().showMiniCategories)
+        // 全部大分类网格紧凑不高：手机四列、宽屏六列，格高固定。
+        assertEquals(4, HomeAllCategoriesRules.columns(390))
+        assertEquals(6, HomeAllCategoriesRules.columns(800))
+        assertTrue(HomeAllCategoriesRules.CELL_HEIGHT_DP in 44..52)
+        assertTrue(HomeAllCategoriesRules.GRID_MAX_HEIGHT_DP <= 360)
         val spec = HomeLayoutSpec()
         assertTrue(CategoryDisplayRules.miniCategoriesShown(
             spec, CategoryDisplayPrefs(), immersiveHome = false, hasClasses = true))
@@ -123,13 +128,17 @@ class CategoryDisplayTest {
             CategoryDisplayPrefs()))
     }
 
-    @Test fun `功能区右靠横滑按频率排加py书架独立键`() {
-        // 右靠横滑八键按使用频率排：高频先露，低频左滑才见，
-        // py书架独立末位不进历史。
+    @Test fun `功能区右靠横滑按频率排加书阁独立键`() {
+        // 2026-12-26 哥哥重排：筛选（有二级分类才显）/搜索/
+        // 接口/书阁/历史/收藏/刷新/推送，书阁独立不进历史。
         assertEquals(8, HomeFunctionSheetRules.ROW_KEYS)
         assertEquals(
-            listOf("搜索", "筛选", "历史", "收藏", "刷新", "接口", "推送", "py书架"),
-            HomeFunctionSheetRules.rowActions().map { it.label })
+            listOf("筛选", "搜索", "接口", "书阁", "历史", "收藏", "刷新", "推送"),
+            HomeFunctionSheetRules.rowActions(hasFilters = true).map { it.label })
+        // 无二级分类：筛选键不显示，其余七键顺序不变。
+        assertEquals(
+            listOf("搜索", "接口", "书阁", "历史", "收藏", "刷新", "推送"),
+            HomeFunctionSheetRules.rowActions(hasFilters = false).map { it.label })
         // 大部分往右边靠：条占宽上限八成（收小一档）；八键槽宽超条宽须横滑。
         assertTrue(HomeFunctionSheetRules.STRIP_WIDTH_FRACTION in 0.75f..0.85f)
         // 左侧当前源槽固定留位：功能条给源胶囊+间距让宽，
@@ -148,22 +157,21 @@ class CategoryDisplayTest {
         assertTrue(HomeFunctionSheetRules.showStartFade(true))
         assertTrue(HomeFunctionSheetRules.showEndFade(true))
         assertFalse(HomeFunctionSheetRules.showEndFade(false))
-        // py书架与历史是两个键，不合并；筛选恒在不消失。
-        val actions = HomeFunctionSheetRules.rowActions()
+        // 书阁与历史是两个键，不合并；有维度时筛选在首位。
+        val actions = HomeFunctionSheetRules.rowActions(hasFilters = true)
         assertTrue(HomeFunctionSheetRules.Action.PY_SHELF in actions)
         assertTrue(HomeFunctionSheetRules.Action.HISTORY in actions)
         assertTrue(HomeFunctionSheetRules.Action.FILTER in actions)
-        // 筛选选中=有维度且二级展开；无维度不选中但恒可点明说，不摆灰死键。
+        // 筛选选中=有维度且二级展开；无维度键不摆、不可用。
         assertTrue(HomeFunctionSheetRules.filterSelected(true, true))
         assertFalse(HomeFunctionSheetRules.filterSelected(true, false))
         assertFalse(HomeFunctionSheetRules.filterSelected(false, true))
         assertTrue(HomeFunctionSheetRules.filterEnabled(true))
-        assertTrue(HomeFunctionSheetRules.filterEnabled(false))
-        assertTrue(HomeFunctionSheetRules.FILTER_NO_DIMENSION_HINT.contains("先点"))
+        assertFalse(HomeFunctionSheetRules.filterEnabled(false))
         // 图标语义对位统一线性集，不借滑杆/节点/书签凑数。
         assertEquals(
-            listOf("search", "funnel", "timer", "heart",
-                "refresh", "grid", "push", "bookshelf"),
+            listOf("funnel", "search", "grid", "bookshelf",
+                "timer", "heart", "refresh", "push"),
             actions.map { it.icon })
         // 图标适配：全行同图标尺寸与键框，图标小于键框不挤压。
         assertTrue(HomeFunctionSheetRules.ICON_SIZE_DP in 16..18)
@@ -171,17 +179,12 @@ class CategoryDisplayTest {
         assertTrue(HomeFunctionSheetRules.KEY_TILE_DP in 30..34)
         assertTrue(HomeFunctionSheetRules.KEY_TILE_DP >
             HomeFunctionSheetRules.ICON_SIZE_DP)
-        // 几卡一行/动态效果分段互不混排，小显示不在分段里。
-        assertEquals(listOf(0, 2, 3, 4),
-            HomeFunctionSheetRules.columnOptions.map { it.first })
-        assertEquals(CategoryMotionTier.entries,
-            HomeFunctionSheetRules.motionOptions.map { it.first })
-        // 分类小显示默认开，只有显式关才关。
-        assertTrue(HomeFunctionSheetRules.miniCategoriesDefaultOn(null))
-        assertTrue(HomeFunctionSheetRules.miniCategoriesDefaultOn(
-            CategoryDisplayPrefs()))
-        assertFalse(HomeFunctionSheetRules.miniCategoriesDefaultOn(
-            CategoryDisplayPrefs(showMiniCategories = false)))
+        // 三点只开全部大分类网格（紧凑不高），分类显示默认固定：几卡跟随主题、
+        // 动态灵动、分类小显示开（现有默认不改）。
+        assertEquals(0, CategoryDisplayPrefs().columnsPerRow)
+        assertEquals(CategoryMotionTier.EXPRESSIVE,
+            CategoryDisplayPrefs().motionTier)
+        assertTrue(CategoryDisplayPrefs().showMiniCategories)
     }
 
     @Test fun `进入批次只在切换窗口内播`() {
@@ -272,6 +275,18 @@ class CategoryFilterWiringTest {
         org.junit.Assert.assertTrue(CategoryDisplayRules
             .filtersVisibleOnEnterCategory(
                 CategoryDisplayPrefs(filterDefaultExpanded = true)))
+    }
+
+    @org.junit.Test fun `筛选展开区最多露三个二级分类行更多内滑`() {
+        // 2026-12-26 哥哥定：展开显示最多三个二级分类，多的区内下滑。
+        org.junit.Assert.assertEquals(3, FILTER_VISIBLE_ROWS)
+        org.junit.Assert.assertEquals(0f, filterViewportHeight(0, 48f), 0.001f)
+        org.junit.Assert.assertEquals(96f, filterViewportHeight(2, 48f), 0.001f)
+        org.junit.Assert.assertEquals(144f, filterViewportHeight(3, 48f), 0.001f)
+        // 四个以上维度视口不再长高，靠展开区内下滑看其余维度。
+        org.junit.Assert.assertEquals(144f, filterViewportHeight(6, 48f), 0.001f)
+        // 行高随字号放大时仍是整三行，不露半行。
+        org.junit.Assert.assertEquals(162f, filterViewportHeight(5, 54f), 0.001f)
     }
 
     @org.junit.Test fun `筛选按键摘要报维度与已选数`() {

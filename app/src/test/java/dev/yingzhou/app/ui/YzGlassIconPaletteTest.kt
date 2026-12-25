@@ -20,7 +20,7 @@ class YzGlassIconPaletteTest {
     @Test
     fun settingsEntriesGetVariedColors() {
         val seeds = listOf(
-            "配置管理", "播放源", "TMDB 增强", "弹幕", "主题个性化",
+            "配置管理", "播放内核", "TMDB 增强", "弹幕", "主题个性化",
             "徽章", "插件仓库", "快捷导入", "缓存", "无痕模式",
             "备份与恢复", "应用更新", "调试日志", "py 书架",
         )
@@ -66,12 +66,12 @@ class YzGlassIconPaletteTest {
     fun settingsAndPlayerEntriesMapToSemanticKinds() {
         val expected = mapOf(
             "配置管理" to YzIconKind.INTERFACE,
-            "播放源" to YzIconKind.PLAYBACK,
+            "播放内核" to YzIconKind.PLAYBACK, "播放源" to YzIconKind.PLAYBACK,
             "TMDB 增强" to YzIconKind.TMDB,
             "弹幕" to YzIconKind.DANMAKU,
             "主题个性化" to YzIconKind.THEME,
             "徽章" to YzIconKind.BADGE,
-            "分类显示" to YzIconKind.CATEGORY,
+            "分类" to YzIconKind.CATEGORY,
             "缓存" to YzIconKind.CACHE,
             "无痕模式" to YzIconKind.INCOGNITO,
             "备份与恢复" to YzIconKind.BACKUP,
@@ -92,6 +92,21 @@ class YzGlassIconPaletteTest {
         val hues = expected.keys.take(12)
             .map { YzGlassIconPalette.huePair(it).startHue }.toSet()
         assertTrue("settings hues=$hues", hues.size >= 10)
+    }
+
+    @Test
+    fun sourceTypesMapToDistinctKinds() {
+        // 站源/接口/py 类型双区分（哥哥 2026-12-26 全 App 图标升级）。
+        assertEquals(YzIconKind.PY_SOURCE, YzGlassIconPalette.kindOf("python"))
+        assertEquals(YzIconKind.PY_SOURCE, YzGlassIconPalette.kindOf("py"))
+        assertEquals(YzIconKind.JS_SOURCE, YzGlassIconPalette.kindOf("javascript"))
+        assertEquals(YzIconKind.HTTP_SOURCE, YzGlassIconPalette.kindOf("http 接口"))
+        assertEquals(YzIconKind.LINK, YzGlassIconPalette.kindOf("link"))
+        assertEquals(YzIconKind.CODE, YzGlassIconPalette.kindOf("code"))
+        val hues = listOf(YzIconKind.PY_SOURCE, YzIconKind.JS_SOURCE,
+            YzIconKind.HTTP_SOURCE, YzIconKind.LINK, YzIconKind.FOLDER)
+            .map { it.startHue }.toSet()
+        assertEquals(5, hues.size)
     }
 
     @Test

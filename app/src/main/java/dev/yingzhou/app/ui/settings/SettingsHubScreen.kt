@@ -12,6 +12,10 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.animation.core.animateFloatAsState
@@ -119,8 +123,6 @@ fun SettingsHubScreen(onInterfaces: () -> Unit,
         "update" -> "映舟 " + dev.yingzhou.app.BuildConfig.VERSION_NAME
         "logs" -> if (recording) "记录中" else "已关闭"
         "incognito" -> if (incognito) "已开启 · 不记历史与进度" else "已关闭"
-        "categorydisplay" -> dev.yingzhou.app.ui.home.CategoryDisplayStore
-            .get(context).state.value.statusLabel()
         else -> null
     }
     // 主行副题（真值）：右值已报的（内核/日夜/版本）
@@ -155,13 +157,15 @@ fun SettingsHubScreen(onInterfaces: () -> Unit,
     }
     val hubCollapse by animateFloatAsState(
         if (hubCollapsed) 1f else 0f, tween(220), label = "settings-header-collapse")
-    Scaffold(containerColor = Color.Transparent, topBar = {
+    Scaffold(
+        // 顶部只垫一次：页头/TopAppBar 自带状态栏安全区，Scaffold 不再叠一层空区（哥哥 2026-12-26）。
+        contentWindowInsets = WindowInsets.navigationBars.only(WindowInsetsSides.Bottom),containerColor = Color.Transparent, topBar = {
         dev.yingzhou.app.ui.YzPageHeader(
             inlineEntry?.title ?: "设置",
             inlineEntry?.subtitle ?: SettingsDashboardRules.headerSubtitle(
                 dev.yingzhou.app.BuildConfig.VERSION_NAME,
                 currentInterfaceLabel, interfaces.configs.size),
-            Modifier.statusBarsPadding(),
+            Modifier, // 页头自带安全区，不再叠 statusBarsPadding
             eyebrow = if (inlineEntry != null) "设置" else "",
             collapseFraction = hubCollapse,
             leading = {
@@ -202,10 +206,10 @@ fun SettingsHubScreen(onInterfaces: () -> Unit,
                     SettingsSearchField(query) { query = it }
                 }
                 val searching = query.isNotBlank()
-                if (!searching) item(key = "main-list") {
+                if (!searching && SettingsDashboardRules.mainEntries().isNotEmpty()) item(key = "main-list") {
                     // 单卡主行：图标+标题+副题（真值）+右值/箭头，
                     // 行间分隔线；顺序与预览一版一致（SettingsDashboardRules.MAIN_KEYS）。
-                    SettingsSection("") {
+                    SettingsSection(SettingsDashboardRules.MAIN_TITLE) {
                         SettingsDashboardRules.mainEntries()
                             .forEachIndexed { index, entry ->
                                 if (index > 0) SettingsDivider()
@@ -276,9 +280,6 @@ fun SettingsHubScreen(onInterfaces: () -> Unit,
             } else when (inlineEntry.key) {
                 "tmdb" -> item(key = "in-tmdb") { TmdbSettingsSection() }
                 "badge" -> item(key = "in-badge") { BadgeSettingsSection() }
-                "categorydisplay" -> item(key = "in-categorydisplay") {
-                    CategoryDisplaySection()
-                }
                 "danmaku" -> item(key = "in-danmaku") {
                     var danmakuExpanded by rememberSaveable { mutableStateOf(true) }
                     var danmakuMessage by remember { mutableStateOf("") }

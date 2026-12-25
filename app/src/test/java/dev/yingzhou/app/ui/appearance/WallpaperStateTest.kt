@@ -41,6 +41,13 @@ class WallpaperStateTest {
         assertEquals(.06f, pageAppearanceAlpha(true, false), 0f)
     }
 
+    @Test fun wallpaperExcludedFromHomeAndPlayback() {
+        // 主界面沉浸与播放界面不受壁纸影响，其余页面适用。
+        assertTrue(!wallpaperAppliesToZone(isHome = true, isPlayback = false))
+        assertTrue(!wallpaperAppliesToZone(isHome = false, isPlayback = true))
+        assertTrue(wallpaperAppliesToZone(isHome = false, isPlayback = false))
+    }
+
     @Test fun statusLabelFollowsPathAndSwitch() {
         val path = "/app/files/appearance/wallpaper-test.jpg"
         assertEquals("未设置", wallpaperStatusLabel(AppearanceState()))

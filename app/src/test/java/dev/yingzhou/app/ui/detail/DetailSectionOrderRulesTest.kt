@@ -3,6 +3,7 @@ package dev.yingzhou.app.ui.detail
 import dev.yingzhou.app.recommendation.RatingInfo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** 施工59 路A：详情定版顺序/无数据降级/徽章行纯逻辑。 */
@@ -149,5 +150,17 @@ class DetailSectionOrderRulesTest {
         assertNull(DetailBadgeRules.statusLabel("这是一段很长的备注文字说明"))
         assertNull(DetailBadgeRules.statusLabel(""))
         assertNull(DetailBadgeRules.statusLabel("未知"))
+    }
+
+    @Test fun `douban comments resolved empty keeps section with reason`() {
+        // 补齐完成无评论：末段保留明说，不整段消失。
+        val v = DetailSectionOrderRules.visibleSections(
+            hasCast = true, externalAllowed = true, stillCount = 0,
+            trailerCount = 0, relatedCount = 0, commentCount = 0,
+            commentsResolved = true)
+        assertTrue(DetailSection.COMMENTS in v)
+        assertTrue(DoubanCommentRules.emptyHint("", true).contains("加载中"))
+        assertTrue(DoubanCommentRules.emptyHint("123", false).contains("已匹配"))
+        assertTrue(DoubanCommentRules.emptyHint("", false).contains("未匹配"))
     }
 }

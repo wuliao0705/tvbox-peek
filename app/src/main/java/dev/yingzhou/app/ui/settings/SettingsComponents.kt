@@ -34,7 +34,8 @@ import dev.yingzhou.app.ui.YzWakeMark
 import dev.yingzhou.app.ui.yzEdgeBrush
 import dev.yingzhou.app.ui.yzPressScale
 import dev.yingzhou.app.ui.yzSelectedEdgeBrush
-import dev.yingzhou.app.ui.appearance.yzGlassCard
+import dev.yingzhou.app.ui.yzLiquidGlass
+import dev.yingzhou.app.ui.yzLiquidGlassPanel
 
 /**
  * 沉浸式分组卡：一组一面玻璃——纵向微渐变 + 发丝描边 + 大圆角，
@@ -51,8 +52,11 @@ internal fun SettingsSection(
 ) {
     androidx.compose.runtime.CompositionLocalProvider(
         LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
-    // 与全 App 玻璃卡同一配方（ZoneChrome.yzGlassCard），不再自绘渐变。
-    Column(modifier.fillMaxWidth().yzGlassCard()) {
+    // 液态玻璃面板（哥哥 2026-12-26 播放内核界面大升级）：深蓝渐变+受光
+    // +底缘暖金微光+渐变高光描边+色影，全设置分组共用同一高级感。
+    Column(modifier.fillMaxWidth().yzLiquidGlassPanel(
+        MaterialTheme.colorScheme,
+        androidx.compose.foundation.shape.RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card))) {
         if (title.isNotBlank() || description != null) Column(
             Modifier.padding(start = YzSpace.page, end = YzSpace.page,
                 top = SettingsVisualRules.SECTION_HEAD_TOP_DP.dp,
@@ -67,15 +71,12 @@ internal fun SettingsSection(
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f).semantics { heading() })
                 if (trailing.isNotBlank()) Box(
-                    Modifier.clip(YzShape.prowBadge)
-                        .background(MaterialTheme.colorScheme.primaryContainer
-                            .copy(alpha = .72f))
-                        .border(1.dp, yzSelectedEdgeBrush(
-                            MaterialTheme.colorScheme.primary), YzShape.prowBadge)
+                    Modifier.yzLiquidGlass(MaterialTheme.colorScheme,
+                        YzShape.prowBadge, selected = true)
                         .padding(horizontal = 7.dp, vertical = 2.dp)) {
                     Text(trailing, style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer)
+                        color = MaterialTheme.colorScheme.onPrimary)
                 }
             }
             description?.let {
@@ -199,10 +200,8 @@ internal fun SettingsSwitchRow(
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)
         .yzPressScale(source, .985f)
         .clip(YzShape.prowControl)
-        .background(rowBg)
-        // 开启态只染描边不平涂（优化21 选中口径），状态靠开关本体+描边。
-        .then(if (checked) Modifier.border(1.dp,
-            yzSelectedEdgeBrush(c.primary), YzShape.prowControl) else Modifier)
+        .then(if (checked) Modifier.yzLiquidGlass(c, YzShape.prowControl)
+            else Modifier.background(rowBg))
         .toggleable(value = checked, interactionSource = source,
             indication = ripple(), role = Role.Switch,
             onValueChange = { tapHaptic(); onCheckedChange(it) })
@@ -232,10 +231,9 @@ internal fun SettingsChoiceRow(title: String, subtitle: String, selected: Boolea
         .clip(YzShape.prowControl)
         // 优化51：选中加浅主色底+2dp 描边+尾部「使用中」实心徽标，
         // 此前只染描边，用户判切换不清晰（解码/缓冲/响度/历史共用此行）。
-        .background(rowBg)
-        .then(if (selected) Modifier
-            .border(2.dp, yzSelectedEdgeBrush(c.primary), YzShape.prowControl)
-            else Modifier)
+        .then(if (selected) Modifier.yzLiquidGlass(c, YzShape.prowControl,
+            selected = false)
+            else Modifier.background(rowBg))
         .selectable(selected = selected, interactionSource = source,
             indication = ripple(), role = Role.RadioButton,
             onClick = { tapHaptic(); onClick() })
@@ -326,9 +324,7 @@ internal fun SettingsSegmented(
             val selected = index == selectedIndex
             val usable = enabled.getOrElse(index) { true }
             Box(
-                Modifier.clip(YzShape.prowBadge)
-                    .background(if (selected) c.primary else c.surfaceContainerHigh.copy(alpha = .45f))
-                    .border(1.dp, if (selected) c.primary else c.outlineVariant.copy(alpha = .55f), YzShape.prowBadge)
+                Modifier.yzLiquidGlass(c, YzShape.prowBadge, selected = selected)
                     .alpha(if (usable) 1f else .45f)
                     .selectable(selected = selected, enabled = usable, role = Role.RadioButton,
                         onClick = { onPick(index) })

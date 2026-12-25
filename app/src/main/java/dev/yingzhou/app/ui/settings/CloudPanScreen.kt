@@ -3,6 +3,10 @@ package dev.yingzhou.app.ui.settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -92,7 +96,9 @@ fun CloudPanScreen(onBack: () -> Unit) {
         }
     }
 
-    Scaffold(containerColor = Color.Transparent,
+    Scaffold(
+        // 顶部只垫一次：页头/TopAppBar 自带状态栏安全区，Scaffold 不再叠一层空区（哥哥 2026-12-26）。
+        contentWindowInsets = WindowInsets.navigationBars.only(WindowInsetsSides.Bottom),containerColor = Color.Transparent,
         topBar = {
             SettingsSubPageHeader("网盘一键登录",
                 "已登录 $loggedIn / ${states.size} 家 · 凭据加密存本机、不回显", onBack)

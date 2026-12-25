@@ -6,6 +6,8 @@ import androidx.compose.foundation.rememberScrollState as rememberDetailScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -208,7 +210,9 @@ fun PluginManagerScreen(onBack: () -> Unit, onExitHome: () -> Unit = onBack) {
     val localSources = remember { dev.yingzhou.app.data.LocalSourceStore.get(context) }
     val localSourceState by localSources.state.collectAsState()
     val summary = PluginCenterRules.summarize(plugins)
-    Scaffold(containerColor = Color.Transparent, topBar = {
+    Scaffold(
+        // 顶部只垫一次：页头/TopAppBar 自带状态栏安全区，Scaffold 不再叠一层空区（哥哥 2026-12-26）。
+        contentWindowInsets = WindowInsets(0, 0, 0, 0) // 底栏自带 navigationBarsPadding，Scaffold 顶/底都不再叠,containerColor = Color.Transparent, topBar = {
         // 仓库页自有页头：插件仓库身份 + 已装/启用真值。
         SettingsSubPageHeader(
             title = dev.yingzhou.app.plugin.PluginRepositoryRules.SECTION_TITLE,

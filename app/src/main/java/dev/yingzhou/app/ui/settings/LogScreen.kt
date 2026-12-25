@@ -7,9 +7,14 @@ import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -32,6 +37,7 @@ import dev.yingzhou.app.diagnostics.LogLevel
 import dev.yingzhou.app.diagnostics.LogStats
 import dev.yingzhou.app.diagnostics.levelEnum
 import dev.yingzhou.app.ui.SvgIcon
+import dev.yingzhou.app.ui.yzLiquidGlass
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -75,6 +81,14 @@ fun LogScreen(onBack: () -> Unit) {
     val stats = remember(rows) { LogStats.of(rows) }
     val hints = remember(rows) { LogDiagnose.summarize(rows) }
     val report = rows.lastOrNull { it.category == "上次退出" }
+    // 计数单遍取自 stats（已 groupBy 算好）：此前每个 chip 都 rows.count
+    // 全表扫一遍，级别 4 + 类别 N 次 ×1600 条、日志实时刷新时每帧重扫，
+    // 诊断页自己先卡。占用是文件 stat，同样只随条数变化重取。
+    val levelAtLeast = remember(stats) {
+        LogLevel.entries.associateWith { level ->
+            stats.byLevel.entries.sumOf { (l, n) -> if (l.rank >= level.rank) n else 0 } }
+    }
+    val logBytes = remember(rows.size) { AppLog.bytes() }
     val presentCategories = remember(rows) {
         (listOf("上次退出", "换集") + AppLog.knownCategories + rows.map { it.category }).distinct()
             .filter { cat -> rows.any { it.category == cat } || cat in categories }
@@ -111,7 +125,9 @@ fun LogScreen(onBack: () -> Unit) {
         },
         onDismiss = { confirmClear = false })
 
-    Scaffold(containerColor = Color.Transparent, topBar = {
+    Scaffold(
+        // 顶部只垫一次：页头/TopAppBar 自带状态栏安全区，Scaffold 不再叠一层空区（哥哥 2026-12-26）。
+        contentWindowInsets = WindowInsets.navigationBars.only(WindowInsetsSides.Bottom),containerColor = Color.Transparent, topBar = {
         SettingsSubPageHeader("调试日志",
             if (enabled) "记录中 · ${rows.size} 条" else "已关闭 · ${rows.size} 条",
             onBack) {
@@ -182,13 +198,30 @@ fun LogScreen(onBack: () -> Unit) {
                                 if (paused) " · 已暂停" else "",
                                 style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                             Text("错误 ${stats.errors} · 警告 ${stats.warnings} · 请求 ${stats.requests}" +
-                                " · 占用 ${formatBytes(AppLog.bytes())}",
+                                " · 占用 ${formatBytes(logBytes)}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Text(if (enabled) "记录中" else "已关闭", style = MaterialTheme.typography.labelMedium)
                         Spacer(Modifier.width(6.dp))
                         YzSwitch(enabled, AppLog::setEnabled)
+                    }
+                    if (stats.requests > 0) Row(
+                        Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        dev.yingzhou.app.ui.YzChip("2xx ${stats.http2xx}", selected = false)
+                        dev.yingzhou.app.ui.YzChip("4xx ${stats.http4xx}",
+                            selected = stats.http4xx > 0,
+                            onClick = { query = "4"; minLevelName = LogLevel.WARN.name })
+                        dev.yingzhou.app.ui.YzChip("5xx ${stats.http5xx}",
+                            selected = stats.http5xx > 0,
+                            onClick = { minLevelName = LogLevel.ERROR.name })
+                        if (stats.failedRequests > 0) dev.yingzhou.app.ui.YzChip(
+                            "断连 ${stats.failedRequests}", selected = true,
+                            onClick = { onlyRequests = true; minLevelName = LogLevel.ERROR.name })
+                        if (stats.slowestMs > 0) dev.yingzhou.app.ui.YzChip(
+                            "最慢 ${stats.slowestMs}ms · 均 ${stats.averageMs}ms",
+                            selected = slowOnly, onClick = { slowOnly = !slowOnly })
                     }
                     Text("地址与令牌自动脱敏，导出同样脱敏。",
                         style = MaterialTheme.typography.labelSmall,
@@ -244,7 +277,13 @@ fun LogScreen(onBack: () -> Unit) {
             }
             item(key = "search") {
             OutlinedTextField(query, { query = it.take(200) }, Modifier.fillMaxWidth(),
-                singleLine = true, placeholder = { Text("筛选关键词 / 类别 / 错误码（如 403）") },
+                singleLine = true, shape = dev.yingzhou.app.ui.YzShape.prowCard,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .55f),
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = .45f),
+                    focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = .65f),
+                    unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .6f)),
+                placeholder = { Text("筛选关键词 / 类别 / 错误码（如 403）") },
                 leadingIcon = { SvgIcon("search", null) },
                 trailingIcon = if (query.isNotEmpty()) ({ IconButton(onClick = { query = "" }) {
                     SvgIcon("close", "清除筛选") } }) else null)
@@ -254,12 +293,9 @@ fun LogScreen(onBack: () -> Unit) {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 LogLevel.entries.forEach { level ->
-                    val count = rows.count { it.levelEnum().rank >= level.rank }
+                    val count = levelAtLeast[level] ?: 0
                     dev.yingzhou.app.ui.YzChip("${level.label}+ $count", selected = minLevel == level, onClick = { minLevelName = level.name })
                 }
-                dev.yingzhou.app.ui.YzChip("错误 ${stats.errors}",
-                    selected = minLevel == LogLevel.ERROR,
-                    onClick = { minLevelName = LogLevel.ERROR.name })
                 dev.yingzhou.app.ui.YzChip("仅请求", selected = onlyRequests, onClick = { onlyRequests = !onlyRequests })
                 dev.yingzhou.app.ui.YzChip("仅慢 ≥1s", selected = slowOnly, onClick = { slowOnly = !slowOnly })
             }
@@ -270,7 +306,7 @@ fun LogScreen(onBack: () -> Unit) {
                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 dev.yingzhou.app.ui.YzChip("全部类别", selected = categories.isEmpty(), onClick = { categories = emptySet() })
                 presentCategories.forEach { category ->
-                    val count = rows.count { it.category == category }
+                    val count = stats.byCategory[category] ?: 0
                     dev.yingzhou.app.ui.YzChip("$category $count", selected = category in categories, onClick = {
                         categories = if (category in categories) categories - category else categories + category
                     })
@@ -301,7 +337,7 @@ fun LogScreen(onBack: () -> Unit) {
                         onlyRequests = false; slowOnly = false
                     }) else null,
                 )
-            } else items(selected, key = { it.id }) { entry -> LogCard(entry) {
+            } else items(selected, key = { it.id }, contentType = { "log" }) { entry -> LogCard(entry) {
                 clipboard.setText(AnnotatedString(AppLog.exportReadable(listOf(entry), "单条")))
                 message = "已复制该条日志"
             } }
@@ -330,19 +366,21 @@ private fun LogCard(e: LogEntry, copy: () -> Unit) {
     val level = e.levelEnum()
     var expanded by rememberSaveable(e.id) { mutableStateOf(e.category == "上次退出") }
     val hasDetail = e.detail.isNotBlank() || e.address.isNotBlank()
-    Surface(shape = dev.yingzhou.app.ui.YzShape.prowCard,
-        color = when (level) {
-            LogLevel.ERROR -> MaterialTheme.colorScheme.errorContainer.copy(alpha = .36f)
-            LogLevel.WARN -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = .30f)
-            else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .35f)
-        },
-        border = androidx.compose.foundation.BorderStroke(1.dp,
-            MaterialTheme.colorScheme.outlineVariant.copy(
-                alpha = dev.yingzhou.app.ui.YzAlpha.border)),
-        modifier = Modifier.fillMaxWidth().then(
-            if (hasDetail) Modifier.clickable { expanded = !expanded } else Modifier)) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    // 液态玻璃紧凑条（哥哥 2026-12-26 诊断区块升级）：与全 App 玻璃卡
+    // 同面（渐变+sheen+高光描边），级别靠左缘色轨+徽标区分，不再整卡
+    // 平涂红/黄；内边距 12/7 收紧，一屏多看几条。错误/警告色轨加宽。
+    val colors = MaterialTheme.colorScheme
+    Box(Modifier.fillMaxWidth()
+        .yzLiquidGlass(colors, dev.yingzhou.app.ui.YzShape.prowCard,
+            elevation = 2.dp)
+        .then(if (hasDetail) Modifier.clickable { expanded = !expanded } else Modifier)) {
+        Box(Modifier.matchParentSize()) {
+            Box(Modifier.fillMaxHeight()
+                .width(if (level == LogLevel.ERROR || level == LogLevel.WARN) 4.dp else 3.dp)
+                .background(levelColor(level).copy(alpha = .85f)))
+        }
+        Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 10.dp, top = 7.dp, bottom = 7.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Surface(shape = dev.yingzhou.app.ui.YzShape.prowBadge, color = levelColor(level).copy(alpha = .14f)) {
@@ -355,7 +393,7 @@ private fun LogCard(e: LogEntry, copy: () -> Unit) {
                 Spacer(Modifier.weight(1f))
                 Text(clock, style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
-                IconButton(onClick = copy, modifier = Modifier.size(40.dp)) { SvgIcon("copy", "复制日志", Modifier.size(18.dp)) }
+                IconButton(onClick = copy, modifier = Modifier.size(36.dp)) { SvgIcon("copy", "复制日志", Modifier.size(17.dp)) }
             }
             Text(e.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
             val meta = listOfNotNull(

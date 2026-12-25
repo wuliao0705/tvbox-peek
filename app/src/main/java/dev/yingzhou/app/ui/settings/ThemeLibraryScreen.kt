@@ -78,7 +78,7 @@ internal fun ThemeLibraryScreen(nav: StudioNav, homeVm: HomeViewModel) {
         if (uri != null) action(null) {
             val imported = library.importUri(uri)
             query = ""
-            filter = 0
+            filter = 1
             showPreview(imported, false)
             grid.scrollToItem(0)
         }
@@ -101,7 +101,7 @@ internal fun ThemeLibraryScreen(nav: StudioNav, homeVm: HomeViewModel) {
         loadFailed = false
         try {
             if (retry > 0 && !state.loaded) library.retryRecovery()
-            // 内置主题已全部删除：只清理旧版落盘副本，套用中的回退默认外观。
+            // 清理旧版落盘副本（新内置主题由 ThemeLibrary 种子落盘，不在此删）。
             library.purgeRetiredBuiltins()
         } catch (e: CancellationException) {
             throw e
@@ -109,11 +109,13 @@ internal fun ThemeLibraryScreen(nav: StudioNav, homeVm: HomeViewModel) {
             loadFailed = true
         } finally { loading = false }
     }
-    // 内置主题已全部删除：主题库只剩用户导入/自制的「我的主题」，
-    // 默认外观不可删（当前卡显示「默认主题」），导入走右上角加号。
-    val mine = state.themes
-    val visible = remember(mine, query, filter, sort, state.active) {
-        val items = mine
+    // 主题库双页签（哥哥 2026-12-26 重新设计内置主题）：内置在前、
+    // 我的在后；默认外观不可删（当前卡显示「默认主题」），导入走右上加号，
+    // 导入/制作完成后自动切到「我的」页签看新主题。
+    val builtin = state.themes.filter { dev.yingzhou.app.themes.BuiltinThemes.isBuiltin(it.manifest.id) }
+    val mine = state.themes.filterNot { dev.yingzhou.app.themes.BuiltinThemes.isBuiltin(it.manifest.id) }
+    val visible = remember(builtin, mine, query, filter, sort, state.active) {
+        val items = if (filter == 0) builtin else mine
         val keyword = query.trim()
         val matched = if (keyword.isEmpty()) items else items.filter { item ->
             with(item.manifest) {
@@ -123,7 +125,9 @@ internal fun ThemeLibraryScreen(nav: StudioNav, homeVm: HomeViewModel) {
         when (sort) {
             1 -> matched.sortedBy { it.manifest.name }
             2 -> matched.sortedBy { it.key != state.active }
-            else -> matched
+            // 内置推荐序按设计顺序（暖墨打头），我的保持原序。
+            else -> if (filter == 0) matched.sortedBy {
+                dev.yingzhou.app.themes.BuiltinThemes.order(it.manifest.id) } else matched
         }
     }
     StudioFrame(nav, snack, busy, actions = {
@@ -143,7 +147,7 @@ internal fun ThemeLibraryScreen(nav: StudioNav, homeVm: HomeViewModel) {
                     onClick = { menu = false; action(null) {
                         val imported = library.importText(
                             dev.yingzhou.app.themes.ThemeEcosystem.exampleJson())
-                        query = ""; filter = 0; showPreview(imported, false); grid.scrollToItem(0)
+                        query = ""; filter = 1; showPreview(imported, false); grid.scrollToItem(0)
                     } })
                 DropdownMenuItem(text = { Text("校验剪贴板主题") },
                     leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("shield"), null) },
@@ -203,13 +207,13 @@ internal fun ThemeLibraryScreen(nav: StudioNav, homeVm: HomeViewModel) {
                         }
                         OutlinedButton(onClick = { action(null) {
                             val imported = library.importText(clipboard.getText()?.text.orEmpty())
-                            query = ""; filter = 0; showPreview(imported, false); grid.scrollToItem(0)
+                            query = ""; filter = 1; showPreview(imported, false); grid.scrollToItem(0)
                         } }, enabled = ready, modifier = Modifier.heightIn(min = 48.dp)) {
                             Text("粘贴 JSON 导入", style = MaterialTheme.typography.labelMedium)
                         }
                     }
                     StudioSearch(query, onQuery = { query = it },
-                        labels = listOf("我的 ${mine.size}"),
+                        labels = listOf("内置 ${builtin.size}", "我的 ${mine.size}"),
                         selected = filter, onSelect = { focus.clearFocus(); filter = it })
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
@@ -220,8 +224,8 @@ internal fun ThemeLibraryScreen(nav: StudioNav, homeVm: HomeViewModel) {
                                 onClick = { sort = index })
                         }
                     }
-                    if (state.loaded && (query.isNotBlank() || filter != 0))
-                        Text("显示 ${visible.size}/${state.themes.size} 个主题" +
+                    if (state.loaded && query.isNotBlank())
+                        Text("显示 ${visible.size}/${if (filter == 0) builtin.size else mine.size} 个主题" +
                             (current?.let { " · 当前使用「${it.manifest.name}」" } ?: " · 当前为默认主题"),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -229,7 +233,9 @@ internal fun ThemeLibraryScreen(nav: StudioNav, homeVm: HomeViewModel) {
             }
             items(visible, key = { it.key }) { entry ->
                 val active = entry.key == state.active
-                StudioCoverCard(entry, builtin = false, active, ready,
+                StudioCoverCard(entry,
+                    builtin = dev.yingzhou.app.themes.BuiltinThemes.isBuiltin(entry.manifest.id),
+                    active, ready,
                     preview = { showPreview(entry, false) }, source = { showPreview(entry, true) },
                     export = { export(entry) }, delete = { deleting = entry }, stop = { stopping = true },
                     edit = { makerDraft = ThemeDraft.fromManifest(entry.manifest).copyAsNew() })
@@ -242,7 +248,7 @@ internal fun ThemeLibraryScreen(nav: StudioNav, homeVm: HomeViewModel) {
                                 "换个关键词，或查看全部主题。",
                                 icon = dev.yingzhou.app.ui.appGlyph("search"),
                                 actionLabel = "查看全部",
-                                onAction = { query = ""; filter = 0; focus.clearFocus() })
+                                onAction = { query = ""; focus.clearFocus() })
                         } else {
                             InlineEmptyState("从文件导入主题",
                                 "支持 .yztheme 和 .yzpack，也可粘贴 JSON 或自己制作。导入只保存，预览后再决定是否应用。",
@@ -276,7 +282,7 @@ internal fun ThemeLibraryScreen(nav: StudioNav, homeVm: HomeViewModel) {
                     val saved = library.importText(draft.toJson())
                     if (apply) library.apply(saved.key)
                     makerDraft = null
-                    query = ""; filter = 0; grid.scrollToItem(0)
+                    query = ""; filter = 1; grid.scrollToItem(0)
                 }
             })
     }

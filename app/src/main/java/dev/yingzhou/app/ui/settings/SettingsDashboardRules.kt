@@ -9,11 +9,9 @@ package dev.yingzhou.app.ui.settings
  * 只在功能区出现一次，不与主卡/分组重复。
  */
 internal object SettingsDashboardRules {
-    /** 单卡主行顺序（插件仓库已独立成功能区，不进主卡）。 */
-    val MAIN_KEYS = listOf(
-        "interfaces", "player", "appearance", "danmaku",
-        "tmdb", "backup", "update",
-    )
+    /** 2026-12-26 区块重新划分后无「常用功能」主卡，全部按四组摊开。 */
+    const val MAIN_TITLE = ""
+    val MAIN_KEYS = emptyList<String>()
 
     fun mainEntries(): List<SettingsEntry> =
         MAIN_KEYS.mapNotNull { key -> SettingsCatalog.ENTRIES.firstOrNull { it.key == key } }

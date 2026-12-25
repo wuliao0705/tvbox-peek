@@ -75,9 +75,9 @@ class FeatureUpgradesTest {
     @Test
     fun `设置排序归一与移动`() {
         // 旧版区块 key 迁移到新分类：backup/cache->data，logs/update->about，去重保序。
-        assertEquals(listOf("data", "content", "about", "playback", "appearance", "tools"),
+        assertEquals(listOf("data", "content", "about", "appearance"),
             SettingsOrder.normalize(listOf("backup", "content", "unknown", "backup", "logs", "cache")))
-        assertEquals(listOf("playback", "content", "appearance", "tools", "data", "about"),
+        assertEquals(listOf("appearance", "content", "data", "about"),
             SettingsOrder.move(SettingsOrder.DEFAULT, "content", 1))
         assertEquals(SettingsOrder.DEFAULT,
             SettingsOrder.move(SettingsOrder.DEFAULT, "content", -1))
