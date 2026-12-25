@@ -272,13 +272,13 @@ object HomeThemeOptions {
             detail = HomeDetail().edit("backdropStyle", "ambient")
                 .edit("backdropOpacity", 0.34)
                 .edit("filterPlacement", "button")
-                .edit("filterLayout", "wrap"))),
+                .edit("filterLayout", "rows"))),
         HomeThemePreset("carousel-trio", "轮播三列", "两侧露边轮播 · 三列海报 · 简介两行", HomeLayoutSpec(
             id = "carousel-trio", heroStyle = "immersive", heroHeightDp = 340,
             filterStyle = "chips", gridColumns = 3, radiusDp = 16,
             homeForm = HomeFormRules.CAROUSEL,
             detail = HomeDetail().edit("heroWidth", 0.82).edit("indicator", "dots")
                 .edit("tagMiniStyle", "tiles")
-                .edit("filterLayout", "grid").edit("filterColumns", 4.0))),
+                .edit("filterLayout", "rows"))),
     )
 }

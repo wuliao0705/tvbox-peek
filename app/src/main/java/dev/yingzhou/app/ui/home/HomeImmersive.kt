@@ -43,6 +43,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
@@ -58,6 +59,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import coil.compose.AsyncImage
+import dev.yingzhou.app.ui.medialist.BadgeRow
+import dev.yingzhou.app.ui.medialist.CardArtworkImage
 import dev.yingzhou.app.data.ContinueWatchingRules
 import dev.yingzhou.app.data.LibraryStore
 import dev.yingzhou.app.data.MediaBadges
@@ -83,16 +86,9 @@ import kotlinx.coroutines.launch
 /** 沉浸首页纯规则（可单测）：徽章、历史文案、分类图块取图。 */
 object ImmersiveHomeRules {
 
-    /** 大图徽章行：评分★ / 豆瓣 / 画质规格 / 集数，最多 4 个，全真实字段。 */
-    fun badges(vod: Vod): List<String> {
-        val out = mutableListOf<String>()
-        HomeRules.heroScore(vod)?.let { out += "★ ${HomeRules.formatScore(it)}" }
-        HomeRules.doubanBadge(vod)?.let { out += it }
-        out += MediaBadges.of(vod.vodName, vod.vodRemarks, vod.vodPlayFrom, limit = 2)
-            .filter { it !in setOf("完结", "更新中") }
-        HomeRules.episodeLabel(vod).takeIf { it.isNotBlank() }?.let { out += it }
-        return out.distinct().take(4)
-    }
+    /** 大图徽章行全显：评分/规格/产地/评级/集数全真实字段，设置开关真生效。 */
+    fun badges(vod: Vod): List<String> =
+        MediaBadges.forVod(vod).map { it.label }
 
     /** 历史卡副文：剩余时长优先，其次集名/备注/类型；都没有回空串隐藏。 */
     fun historyMeta(entry: LibraryStore.HistoryEntry): String =
@@ -130,6 +126,27 @@ object ImmersiveHomeRules {
             ?: ""
         category.typeId to art
     }
+
+    /**
+     * 分类拼贴取图（学参考首页全部分类拼贴卡）：同分类货架/列表里
+     * 最多 4 张不同海报拼一卡；不足 4 张就少拼，不拿无关图充数，
+     * 一张都没有回空列表走渐变+分类名。
+     */
+    fun categoryArts(
+        classes: List<VodClass>,
+        sections: List<HomeSection>,
+        content: List<Vod>,
+        limit: Int = 4,
+    ): Map<String, List<String>> = classes.associate { category ->
+        val section = sections.firstOrNull {
+            it.typeId.isNotBlank() && it.typeId == category.typeId
+        } ?: sections.firstOrNull { it.title == category.typeName }
+        val pool = (section?.items.orEmpty() +
+            content.filter { it.typeName == category.typeName })
+        val arts = pool.map { it.vodPic.ifBlank { it.vodBackdrop } }
+            .filter { it.isNotBlank() }.distinct().take(limit.coerceAtLeast(1))
+        category.typeId to arts
+    }
 }
 
 /**
@@ -156,10 +173,10 @@ fun ImmersiveHomeHero(
     val dragged by pager.interactionSource.collectIsDraggedAsState()
     val reducedMotion = rememberYzReducedMotion()
     val life = LocalLifecycleOwner.current.lifecycle
-    val intervalSec = spec.detail.n("heroIntervalSec").let {
-        if (it > 0f) it.toLong() else 6L
-    }
-    if (interactive && YzMotion.carouselAutoPlayAllowed(count, reducedMotion) && !dragged) {
+    val intervalSec = CarouselWindow.autoIntervalSec(
+        spec.detail.has("heroIntervalSec"), spec.detail.n("heroIntervalSec"))
+    if (interactive && intervalSec != null &&
+        YzMotion.carouselAutoPlayAllowed(count, reducedMotion) && !dragged) {
         LaunchedEffect(pager, life, intervalSec) {
             life.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 while (true) {
@@ -178,6 +195,9 @@ fun ImmersiveHomeHero(
     val scope = rememberCoroutineScope()
     Box(Modifier.fillMaxWidth().height(heightDp.dp)
         .semantics { contentDescription = "沉浸推荐大图，共${count}部影片" }) {
+        // 背景氛围色随轮播页交叉过渡（深蓝→深红平滑溶接，不硬切）。
+        CarouselBackdropCrossfade(
+            pager, posters.map { it.vodBackdrop.ifBlank { it.vodPic } })
         HorizontalPager(
             state = pager, beyondViewportPageCount = 1,
             modifier = Modifier.fillMaxSize(),
@@ -202,7 +222,13 @@ fun ImmersiveHomeHero(
                         ).newBuilder().size(1080, 1350).build()
                     },
                     contentDescription = displayName,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxSize().graphicsLayer {
+                        // 视差：图比页慢半拍，滑动有纵深；只在图层读偏移。
+                        val o = (page - pager.currentPage - pager.currentPageOffsetFraction)
+                            .coerceIn(-1f, 1f)
+                        scaleX = 1.12f; scaleY = 1.12f
+                        translationX = o * size.width * .08f
+                    },
                     contentScale = ContentScale.Crop,
                 )
                 // 预览同款渐隐：顶部轻压暗托站源胶囊，下部渐隐入页面
@@ -214,17 +240,21 @@ fun ImmersiveHomeHero(
                     .72f to c.background.copy(alpha = .55f),
                     .99f to c.background,
                 )))
+                // 侧边暗角叠纵向溶底成多层渐变（电影氛围，同首页
+                // cinema 形态与详情背景同一强度）。
+                Box(Modifier.fillMaxSize().background(
+                    dev.yingzhou.app.ui.cinemaVignetteBrush()))
                 Column(
                     Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                        .padding(horizontal = 22.dp, vertical = 26.dp),
+                        .padding(horizontal = 16.dp, vertical = 18.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Text(
                         displayName,
-                        fontSize = (34f * spec.fontScale).sp,
-                        lineHeight = (39f * spec.fontScale).sp,
-                        fontWeight = FontWeight.ExtraBold, letterSpacing = 2.sp,
+                        fontSize = dev.yingzhou.app.ui.medialist.PageDesignRules.heroTitleSp(22f * spec.fontScale).sp,
+                        lineHeight = (26f * spec.fontScale).sp,
+                        fontWeight = FontWeight.ExtraBold, letterSpacing = 0.4.sp,
                         color = c.onBackground, textAlign = TextAlign.Center,
                         maxLines = 2, overflow = TextOverflow.Ellipsis,
                     )
@@ -235,26 +265,12 @@ fun ImmersiveHomeHero(
                         color = c.onSurfaceVariant, textAlign = TextAlign.Center,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
-                    val badges = ImmersiveHomeRules.badges(vod)
-                    if (badges.isNotEmpty()) Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        badges.forEach { badge ->
-                            Text(
-                                badge, fontSize = 11.sp, fontWeight = FontWeight.Medium,
-                                color = c.onSurface, maxLines = 1,
-                                modifier = Modifier.clip(RoundedCornerShape(7.dp))
-                                    .background(c.surface.copy(alpha = .55f))
-                                    .border(1.dp, c.outlineVariant.copy(alpha = .6f),
-                                        RoundedCornerShape(7.dp))
-                                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                            )
-                        }
-                    }
+                    // 徽章全显：共享 BadgeRow 消费样式/大小/排列设置。
+                    BadgeRow(ImmersiveHomeRules.badges(vod),
+                        showEmptyPlaceholder = true)
                     val overview = HomeRules.overview(vod)
                     if (overview.isNotBlank()) Text(
-                        overview, fontSize = 13.sp, lineHeight = 21.sp,
+                        overview, fontSize = 13.sp, lineHeight = 19.sp,
                         color = c.onSurfaceVariant, textAlign = TextAlign.Center,
                         maxLines = 2, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.widthIn(max = 330.dp),
@@ -312,7 +328,7 @@ fun ImmersiveSectionHeader(
 ) {
     val c = MaterialTheme.colorScheme
     Row(
-        Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 10.dp),
+        Modifier.fillMaxWidth().padding(top = 22.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(title, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = c.onSurface)
@@ -345,8 +361,8 @@ fun HomeHistoryRail(
     Column {
         ImmersiveSectionHeader("历史观看", "接着看", "全部 ›", onOpenAll)
         BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val cardWidth = (maxWidth * .62f).coerceAtMost(320.dp)
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(11.dp)) {
+            val cardWidth = (maxWidth * .62f).coerceAtMost(280.dp)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                 items(entries.take(12), key = { it.sourceId + "|" + it.vodId + "|" + it.updatedAt }) { entry ->
                     val displayName = entry.vodName.ifBlank { "未知片名" }
                     Column(
@@ -356,14 +372,15 @@ fun HomeHistoryRail(
                     ) {
                         Box(
                             Modifier.fillMaxWidth().aspectRatio(16f / 9f)
-                                .clip(RoundedCornerShape(16.dp))
+                                .clip(RoundedCornerShape(12.dp))
                                 .background(c.surfaceVariant),
                         ) {
                             if (entry.vodPic.isBlank()) {
                                 PosterPlaceholder(Modifier.fillMaxSize(), displayName.take(4))
                             } else {
                                 val context = LocalContext.current
-                                AsyncImage(
+                                // 全图完整显示：竖海报不被 16:9 横卡裁掉主体/片名。
+                                CardArtworkImage(
                                     model = remember(context, entry.vodPic) {
                                         dev.yingzhou.app.ui.imaging.CoverUrl.request(
                                             context, entry.vodPic,
@@ -371,58 +388,36 @@ fun HomeHistoryRail(
                                     },
                                     contentDescription = displayName,
                                     modifier = Modifier.fillMaxSize(),
-                                    contentScale = ContentScale.Crop,
                                 )
-                            }
-                            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
-                                0f to Color.Black.copy(alpha = .28f),
-                                .38f to Color.Transparent,
-                                .62f to Color.Transparent,
-                                1f to Color.Black.copy(alpha = .5f),
-                            )))
-                            if (entry.typeName.isNotBlank()) Text(
-                                entry.typeName, fontSize = 11.sp, color = Color.White,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.align(Alignment.TopStart)
-                                    .padding(8.dp).clip(RoundedCornerShape(7.dp))
-                                    .background(Color.Black.copy(alpha = .45f))
-                                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                            )
-                            if (entry.episodeName.isNotBlank()) Text(
-                                entry.episodeName, fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold, color = Color.White,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.align(Alignment.TopEnd)
-                                    .padding(top = 9.dp, end = 10.dp)
-                                    .widthIn(max = 140.dp),
-                            )
-                            val percent = ImmersiveHomeRules.historyPercent(entry)
-                            if (percent != null) {
-                                Text(
-                                    "$percent%", fontSize = 12.sp, color = Color.White,
-                                    modifier = Modifier.align(Alignment.BottomEnd)
-                                        .padding(end = 10.dp, bottom = 13.dp),
-                                )
-                                Box(
-                                    Modifier.align(Alignment.BottomStart).fillMaxWidth()
-                                        .padding(horizontal = 10.dp, vertical = 7.dp)
-                                        .height(3.dp).clip(RoundedCornerShape(2.dp))
-                                        .background(Color.White.copy(alpha = .35f)),
-                                ) {
-                                    Box(
-                                        Modifier.fillMaxHeight()
-                                            .fillMaxWidth(percent / 100f)
-                                            .clip(RoundedCornerShape(2.dp))
-                                            .background(c.primary),
-                                    )
-                                }
                             }
                         }
-                        Text(
-                            displayName, fontSize = 13.5.sp,
-                            fontWeight = FontWeight.SemiBold, color = c.onSurface,
+                        // 类型/集名/百分比/进度条全在图外下方，不压图、不遮标题。
+                        val percent = ImmersiveHomeRules.historyPercent(entry)
+                        val caption = listOf(entry.typeName, entry.episodeName,
+                            percent?.let { "$it%" }.orEmpty())
+                            .filter { it.isNotBlank() }.distinct().joinToString("  ·  ")
+                        if (caption.isNotBlank()) Text(
+                            caption, fontSize = 11.sp, color = c.onSurfaceVariant,
                             maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(top = 7.dp),
+                            modifier = Modifier.padding(top = 6.dp),
+                        )
+                        if (percent != null) Box(
+                            Modifier.fillMaxWidth().padding(top = 5.dp)
+                                .height(3.dp).clip(RoundedCornerShape(2.dp))
+                                .background(c.onSurface.copy(alpha = .18f)),
+                        ) {
+                            Box(
+                                Modifier.fillMaxHeight()
+                                    .fillMaxWidth(percent / 100f)
+                                    .clip(RoundedCornerShape(2.dp))
+                                    .background(c.primary),
+                            )
+                        }
+                        Text(
+                            displayName, fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold, color = c.onSurface,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(top = 5.dp),
                         )
                         val meta = ImmersiveHomeRules.historyMeta(entry)
                         if (meta.isNotBlank()) Text(
@@ -444,7 +439,7 @@ fun HomeHistoryRail(
 @Composable
 fun HomeCategoryTiles(
     classes: List<VodClass>,
-    artByTypeId: Map<String, String>,
+    artsByTypeId: Map<String, List<String>>,
     countByTypeId: Map<String, Int>,
     onPick: (VodClass) -> Unit,
 ) {
@@ -452,57 +447,65 @@ fun HomeCategoryTiles(
     val c = MaterialTheme.colorScheme
     Column {
         ImmersiveSectionHeader("全部分类", "点分类筛下方")
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
             classes.chunked(3).forEach { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                     row.forEach { category ->
-                        val art = artByTypeId[category.typeId].orEmpty()
-                        Box(
-                            Modifier.weight(1f).height(74.dp)
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(Brush.linearGradient(
-                                    listOf(c.primaryContainer, c.surfaceVariant)))
+                        val arts = artsByTypeId[category.typeId].orEmpty()
+                        // 分类拼贴卡重做：上方拼贴图区（每张海报 Fit 完整
+                        // 显示、空边模糊氛围底），下方独立文字条放部数+
+                        // 分类名，不再压图、不铺底部渐变遮海报片名。
+                        Column(
+                            Modifier.weight(1f)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(c.surfaceContainerHigh.copy(alpha = .72f))
                                 .border(1.dp, c.outlineVariant.copy(alpha = .5f),
-                                    RoundedCornerShape(16.dp))
+                                    RoundedCornerShape(12.dp))
                                 .semantics {
                                     contentDescription = "分类：${category.typeName}"
                                 }
                                 .clickable(role = Role.Button) { onPick(category) },
                         ) {
-                            if (art.isNotBlank()) {
-                                val context = LocalContext.current
-                                AsyncImage(
-                                    model = remember(context, art) {
-                                        dev.yingzhou.app.ui.imaging.CoverUrl.request(
-                                            context, art,
-                                        ).newBuilder().size(420, 240).build()
-                                    },
-                                    contentDescription = null,
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentScale = ContentScale.Crop,
-                                )
-                                Box(Modifier.fillMaxSize().background(
-                                    Brush.verticalGradient(
-                                        0f to Color.Black.copy(alpha = .18f),
-                                        1f to Color.Black.copy(alpha = .72f),
-                                    )))
-                            }
-                            Column(
-                                Modifier.align(Alignment.BottomStart)
-                                    .padding(start = 11.dp, bottom = 9.dp),
+                            Box(
+                                Modifier.fillMaxWidth().height(56.dp)
+                                    .background(Brush.linearGradient(
+                                        listOf(c.primaryContainer, c.surfaceVariant))),
                             ) {
+                                if (arts.isNotEmpty()) {
+                                    val context = LocalContext.current
+                                    Row(Modifier.fillMaxSize()) {
+                                        arts.forEach { tileArt ->
+                                            CardArtworkImage(
+                                                model = remember(context, tileArt) {
+                                                    dev.yingzhou.app.ui.imaging.CoverUrl.request(
+                                                        context, tileArt,
+                                                    ).newBuilder().size(160, 240).build()
+                                                },
+                                                contentDescription = null,
+                                                modifier = Modifier.weight(1f)
+                                                    .fillMaxHeight(),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            Row(
+                                Modifier.fillMaxWidth()
+                                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    category.typeName.ifBlank { "分类" },
+                                    fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                                    color = c.onSurface, maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false),
+                                )
                                 val count = countByTypeId[category.typeId]
                                 if (count != null && count > 0) Text(
                                     "$count 部", fontSize = 10.sp,
-                                    color = if (art.isNotBlank()) Color.White.copy(alpha = .85f)
-                                        else c.onSurfaceVariant,
-                                    maxLines = 1,
-                                )
-                                Text(
-                                    category.typeName.ifBlank { "分类" },
-                                    fontSize = 14.sp, fontWeight = FontWeight.Bold,
-                                    color = if (art.isNotBlank()) Color.White else c.onSurface,
-                                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    color = c.onSurfaceVariant, maxLines = 1,
                                 )
                             }
                         }

@@ -1,0 +1,914 @@
+package dev.yingzhou.app.ui.detail
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import dev.yingzhou.app.recommendation.EnrichedTitleDetail
+import dev.yingzhou.app.recommendation.TitleDetailRepository
+import dev.yingzhou.app.recommendation.TitleDetailRules
+import dev.yingzhou.app.recommendation.TmdbEpisodeInfo
+import dev.yingzhou.app.recommendation.TmdbSeasonInfo
+import dev.yingzhou.app.ui.appGlyph
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.isActive
+
+/** 「映舟·夜航」TMDB 页私有船头形（与详情页同母题、本文件自备）。 */
+private val tmdbBowPoster = RoundedCornerShape(
+    topStart = 6.dp, topEnd = 30.dp, bottomEnd = 6.dp, bottomStart = 30.dp)
+private val tmdbBowChip = RoundedCornerShape(
+    topStart = 16.dp, topEnd = 5.dp, bottomEnd = 16.dp, bottomStart = 5.dp)
+
+// 06：TMDB 重复详情页已删除，季集等资料组件并入 DetailScreen 单页。
+
+/**
+ * 以折叠状态的实际排版结果决定是否展示展开入口。
+ * 展开后保持收起按钮，避免全文排版消除溢出标记。
+ */
+@Composable
+private fun TmdbExpandableText(
+    text: String,
+    collapsedLines: Int,
+) {
+    if (text.isBlank()) return
+
+    var expanded by rememberSaveable(text, collapsedLines) {
+        mutableStateOf(false)
+    }
+    var overflowed by remember(text, collapsedLines) {
+        mutableStateOf(false)
+    }
+
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = dev.yingzhou.app.ui.YzSpace.page),
+    ) {
+        Text(
+            text,
+            style = MaterialTheme.typography.bodyMedium.copy(
+                lineHeight = MaterialTheme.typography.bodyMedium.lineHeight * 1.2f,
+            ),
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = .88f),
+            maxLines = if (expanded) Int.MAX_VALUE else collapsedLines,
+            overflow = TextOverflow.Ellipsis,
+            onTextLayout = { result ->
+                if (!expanded && overflowed != result.hasVisualOverflow) {
+                    overflowed = result.hasVisualOverflow
+                }
+            },
+        )
+
+        if (expanded || overflowed) {
+            TextButton(
+                onClick = { expanded = !expanded },
+                modifier = Modifier.heightIn(min = 48.dp),
+                contentPadding = PaddingValues(horizontal = 4.dp),
+            ) {
+                Text(if (expanded) "收起" else "展开全部")
+                Spacer(Modifier.width(4.dp))
+                Icon(
+                    appGlyph("expand"),
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp)
+                        .rotate(if (expanded) 180f else 0f),
+                )
+            }
+        }
+    }
+}
+
+private fun seasonDisplayName(season: TmdbSeasonInfo): String {
+    val name = season.name.trim()
+
+    if (season.seasonNumber == 0 &&
+        (name.isBlank() ||
+            name.equals("Specials", ignoreCase = true) ||
+            name.equals("Season 0", ignoreCase = true))
+    ) {
+        return "特别篇"
+    }
+
+    return TitleDetailRules.seasonLabel(season)
+}
+
+private fun cleanEpisodes(
+    raw: List<TmdbEpisodeInfo>,
+): List<TmdbEpisodeInfo> {
+    return raw.filter { it.episodeNumber >= 0 }
+        .groupBy { it.episodeNumber }
+        .map { (_, entries) ->
+            val first = entries.first()
+            first.copy(
+                name = entries.firstOrNull {
+                    it.name.isNotBlank()
+                }?.name?.trim().orEmpty(),
+                still = entries.firstOrNull {
+                    it.still.isNotBlank()
+                }?.still?.trim().orEmpty(),
+                overview = entries.firstOrNull {
+                    it.overview.isNotBlank()
+                }?.overview?.trim().orEmpty(),
+                airDate = entries.firstOrNull {
+                    it.airDate.isNotBlank()
+                }?.airDate?.trim().orEmpty(),
+                runtime = entries.firstOrNull {
+                    it.runtime > 0
+                }?.runtime ?: 0,
+                voteAverage = entries.firstOrNull {
+                    isValidDetailRating(it.voteAverage)
+                }?.voteAverage ?: 0.0,
+            )
+        }
+        .sortedBy { it.episodeNumber }
+}
+
+internal data class SeasonPanel(
+    val seasons: List<TmdbSeasonInfo>,
+    val season: TmdbSeasonInfo,
+    val episodes: List<TmdbEpisodeInfo>?,
+    val failed: Boolean,
+    val onVisible: () -> Unit,
+    val onSelect: (Int) -> Unit,
+    val onRetry: () -> Unit,
+)
+
+/**
+ * 此状态由 TMDB 页面持有，首次显示季集分区后再拉取季集资料。
+ * 缓存只在当前页面有效，最多保留三个成功且非空的季。
+ */
+@Composable
+internal fun rememberSeasonPanel(
+    repository: TitleDetailRepository,
+    detail: EnrichedTitleDetail,
+    seasons: List<TmdbSeasonInfo>,
+    siteTitle: String,
+): SeasonPanel {
+    val preferred = remember(seasons, siteTitle) {
+        val requested = TitleDetailRules.seasonOf(siteTitle)
+        seasons.firstOrNull { it.seasonNumber == requested }
+            ?: seasons.firstOrNull { it.seasonNumber > 0 }
+            ?: seasons.first()
+    }
+
+    var selected by rememberSaveable(
+        detail.tmdbId,
+        detail.tmdbMediaType,
+    ) {
+        mutableIntStateOf(preferred.seasonNumber)
+    }
+
+    val season = seasons.firstOrNull {
+        it.seasonNumber == selected
+    } ?: preferred
+
+    val number = season.seasonNumber
+
+    var activated by remember(repository, detail.tmdbId) {
+        mutableStateOf(false)
+    }
+
+    val cache = remember(
+        repository,
+        detail.tmdbId,
+        detail.tmdbMediaType,
+    ) {
+        linkedMapOf<Int, List<TmdbEpisodeInfo>>()
+    }
+
+    var retry by remember(repository, detail.tmdbId, number) {
+        mutableIntStateOf(0)
+    }
+
+    var episodes by remember(
+        repository,
+        detail.tmdbId,
+        number,
+        retry,
+    ) {
+        mutableStateOf<List<TmdbEpisodeInfo>?>(cache[number])
+    }
+
+    var failed by remember(
+        repository,
+        detail.tmdbId,
+        number,
+        retry,
+    ) {
+        mutableStateOf(false)
+    }
+
+    LaunchedEffect(
+        repository,
+        detail.tmdbId,
+        detail.tmdbMediaType,
+        activated,
+        number,
+        retry,
+    ) {
+        if (!activated) return@LaunchedEffect
+
+        val cached = cache[number]
+        if (cached != null) {
+            cache.remove(number)
+            cache[number] = cached
+            episodes = cached
+            failed = false
+            return@LaunchedEffect
+        }
+
+        episodes = null
+        failed = false
+
+        try {
+            val loaded = repository.tmdbSeasonEpisodes(
+                detail.tmdbMediaType,
+                detail.tmdbId,
+                number,
+            )
+
+            if (!isActive) return@LaunchedEffect
+
+            if (loaded == null) {
+                failed = true
+            } else {
+                val normalized = cleanEpisodes(loaded)
+
+                if (!isActive) return@LaunchedEffect
+
+                if (normalized.isNotEmpty()) {
+                    cache[number] = normalized
+                    while (cache.size > 3) {
+                        val oldest = cache.keys.firstOrNull() ?: break
+                        cache.remove(oldest)
+                    }
+                }
+
+                episodes = normalized
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (isActive) failed = true
+        }
+    }
+
+    return SeasonPanel(
+        seasons = seasons,
+        season = season,
+        episodes = episodes,
+        failed = failed,
+        onVisible = {
+            activated = true
+        },
+        onSelect = { next ->
+            if (next != number &&
+                seasons.any { it.seasonNumber == next }
+            ) {
+                selected = next
+            }
+        },
+        onRetry = {
+            if (failed || episodes?.isEmpty() == true) {
+                cache.remove(number)
+                retry++
+            }
+        },
+    )
+}
+
+@Composable
+internal fun TmdbSeasonsSection(
+    panel: SeasonPanel,
+    backdrop: String,
+    titleKey: String,
+) {
+    val seasons = panel.seasons
+    val season = panel.season
+    val number = season.seasonNumber
+    val episodes = panel.episodes
+
+    // 按条目记状态：换片不继承上一部的正倒序/打开中的集详情弹窗（串台）。
+    var descending by rememberSaveable(titleKey) {
+        mutableStateOf(false)
+    }
+
+    var viewingEpisode by remember(titleKey, number) {
+        mutableStateOf<TmdbEpisodeInfo?>(null)
+    }
+
+    // 这里只激活 TMDB 季集元数据请求。
+    LaunchedEffect(Unit) {
+        panel.onVisible()
+    }
+
+    val heading = seasonDisplayName(season)
+    val year = detailYearLabel(season.airDate)
+    val seasonHeading = if (year.isNotBlank()) {
+        "$heading · $year"
+    } else {
+        heading
+    }
+
+    DetailSectionTitle(seasonHeading, "list")
+
+    if (seasons.size > 1) {
+        val target = seasons.indexOfFirst {
+            it.seasonNumber == number
+        }.coerceAtLeast(0)
+
+        val rowState = rememberLazyListState(
+            initialFirstVisibleItemIndex = target,
+        )
+
+        LaunchedEffect(number, seasons) {
+            val layout = rowState.layoutInfo
+            val item = layout.visibleItemsInfo.firstOrNull {
+                it.index == target
+            }
+            if (item == null ||
+                item.offset < layout.viewportStartOffset ||
+                item.offset + item.size > layout.viewportEndOffset
+            ) {
+                rowState.scrollToItem(target)
+            }
+        }
+
+        LazyRow(
+            state = rowState,
+            contentPadding = PaddingValues(horizontal = dev.yingzhou.app.ui.YzSpace.page),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            items(
+                items = seasons,
+                key = { it.seasonNumber },
+                contentType = { "season-chip" },
+            ) { item ->
+                val active = item.seasonNumber == number
+                val name = seasonDisplayName(item)
+                val count = if (item.episodeCount > 0) {
+                    " · ${item.episodeCount} 集"
+                } else {
+                    ""
+                }
+
+                Box(
+                    Modifier.heightIn(min = 48.dp)
+                        .widthIn(max = 240.dp)
+                        .clip(tmdbBowPoster)
+                        .background(
+                            if (active) {
+                                MaterialTheme.colorScheme.primaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surfaceVariant
+                                    .copy(alpha = .6f)
+                            },
+                        )
+                        .semantics { this.selected = active }
+                        .clickable(
+                            role = Role.Button,
+                            onClickLabel = "查看$name",
+                            onClick = {
+                                panel.onSelect(item.seasonNumber)
+                            },
+                        )
+                        .padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 12.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        "$name$count",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (active) {
+                            FontWeight.SemiBold
+                        } else {
+                            FontWeight.Medium
+                        },
+                        color = if (active) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+
+    val overview = remember(season.overview) {
+        plainOverview(season.overview)
+    }
+
+    if (overview.isNotBlank()) {
+        Spacer(Modifier.height(12.dp))
+        key(number) {
+            TmdbExpandableText(
+                text = overview,
+                collapsedLines = 3,
+            )
+        }
+    }
+
+    when {
+        panel.failed -> {
+            TmdbSectionRetry(
+                message = "本季剧集加载失败",
+                action = "重试",
+                onRetry = panel.onRetry,
+            )
+        }
+
+        episodes == null -> {
+            TmdbEpisodeSkeleton()
+        }
+
+        episodes.isEmpty() -> {
+            TmdbSectionRetry(
+                message = "本季暂无剧集信息",
+                action = "重新加载",
+                onRetry = panel.onRetry,
+            )
+        }
+
+        else -> {
+            Row(
+                Modifier.fillMaxWidth()
+                    .padding(horizontal = dev.yingzhou.app.ui.YzSpace.page),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val countText = if (
+                    season.episodeCount > episodes.size
+                ) {
+                    "已收录 ${episodes.size} 集 · 共 ${season.episodeCount} 集"
+                } else {
+                    "共 ${episodes.size} 集"
+                }
+
+                Text(
+                    countText,
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+
+                if (episodes.size > 1) {
+                    TextButton(
+                        onClick = { descending = !descending },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Text(if (descending) "倒序" else "正序")
+                        Spacer(Modifier.width(4.dp))
+                        Icon(
+                            appGlyph("expand"),
+                            contentDescription = if (descending) {
+                                "切换为正序"
+                            } else {
+                                "切换为倒序"
+                            },
+                            modifier = Modifier.size(16.dp)
+                                .rotate(if (descending) 180f else 0f),
+                        )
+                    }
+                }
+            }
+
+            val ordered = remember(episodes, descending) {
+                if (descending) episodes.reversed() else episodes
+            }
+
+            key(number, descending) {
+                LazyRow(
+                    contentPadding = PaddingValues(
+                        horizontal = dev.yingzhou.app.ui.YzSpace.page,
+                        vertical = 4.dp,
+                    ),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    items(
+                        items = ordered,
+                        key = { it.episodeNumber },
+                        contentType = { "episode-card" },
+                    ) { episode ->
+                        TmdbEpisodeCard(
+                            episode = episode,
+                            season = season,
+                            backdrop = backdrop,
+                            onClick = {
+                                viewingEpisode = episode
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    viewingEpisode?.let { episode ->
+        TmdbEpisodeDialog(
+            episode = episode,
+            season = season,
+            backdrop = backdrop,
+            onDismiss = { viewingEpisode = null },
+        )
+    }
+}
+
+@Composable
+private fun TmdbSectionRetry(
+    message: String,
+    action: String,
+    onRetry: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth()
+            .padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 12.dp)
+            .clip(tmdbBowPoster)
+            .background(
+                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .4f),
+            )
+            .padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            message,
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        TextButton(
+            onClick = onRetry,
+            modifier = Modifier.heightIn(min = 48.dp),
+        ) {
+            Text(action)
+        }
+    }
+}
+
+@Composable
+private fun TmdbEpisodeSkeleton() {
+    val placeholder = MaterialTheme.colorScheme.surfaceVariant
+
+    Column(
+        Modifier.fillMaxWidth().padding(top = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(
+            Modifier.padding(horizontal = dev.yingzhou.app.ui.YzSpace.page),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            CircularProgressIndicator(
+                Modifier.size(16.dp),
+                strokeWidth = 2.dp,
+            )
+            Text(
+                "正在加载本季剧集…",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = dev.yingzhou.app.ui.YzSpace.page),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            userScrollEnabled = false,
+        ) {
+            items(
+                count = 3,
+                key = { "episode-skeleton-$it" },
+                contentType = { "episode-skeleton" },
+            ) {
+                Column(
+                    Modifier.width(148.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Box(
+                        Modifier.fillMaxWidth()
+                            .aspectRatio(16f / 9f)
+                            .clip(tmdbBowPoster)
+                            .background(placeholder),
+                    )
+
+                    Box(
+                        Modifier.fillMaxWidth(.8f)
+                            .height(16.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(placeholder),
+                    )
+
+                    Box(
+                        Modifier.fillMaxWidth(.6f)
+                            .height(12.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(placeholder.copy(alpha = .7f)),
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun episodeDisplayName(episode: TmdbEpisodeInfo): String {
+    val raw = episode.name.trim()
+    return if (
+        raw.isBlank() ||
+        raw.equals("Episode ${episode.episodeNumber}", ignoreCase = true)
+    ) {
+        "第 ${episode.episodeNumber} 集"
+    } else {
+        raw
+    }
+}
+
+@Composable
+private fun TmdbEpisodeCard(
+    episode: TmdbEpisodeInfo,
+    season: TmdbSeasonInfo,
+    backdrop: String,
+    onClick: () -> Unit,
+) {
+    val title = episodeDisplayName(episode)
+    val overview = remember(episode.overview) {
+        plainOverview(episode.overview)
+    }
+    val airDate = cleanDetailMeta(episode.airDate)
+        .takeUnless { it == "0000-00-00" }
+        .orEmpty()
+
+    Column(
+        // 优化05：集卡 176→148dp，弹层里一屏多露半张卡、密度提升。
+        Modifier.width(148.dp)
+            .clip(tmdbBowPoster)
+            .clickable(
+                role = Role.Button,
+                onClickLabel = "查看剧集详情",
+                onClick = onClick,
+            )
+            .padding(bottom = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        TmdbEpisodeArtwork(
+            episode = episode,
+            season = season,
+            backdrop = backdrop,
+        )
+
+        Text(
+            title,
+            modifier = Modifier.padding(horizontal = 4.dp),
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+
+        if (airDate.isNotBlank()) {
+            Text(
+                airDate,
+                modifier = Modifier.padding(horizontal = 4.dp),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+
+        // 紧凑选集卡：简介只露 2 行，全文点开集详情看，不占屏。
+        Text(
+            overview.ifBlank { "暂无本集简介" },
+            modifier = Modifier.padding(horizontal = 4.dp),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun TmdbEpisodeArtwork(
+    episode: TmdbEpisodeInfo,
+    season: TmdbSeasonInfo,
+    backdrop: String,
+) {
+    val number = TitleDetailRules.episodeLabel(episode.episodeNumber)
+
+    val candidates = remember(episode.still, season.poster, backdrop) {
+        TitleDetailRules.imageCandidates(
+            episode.still,
+            backdrop,
+            season.poster,
+        )
+    }
+
+    Box(
+        Modifier.fillMaxWidth()
+            .aspectRatio(16f / 9f)
+            .clip(tmdbBowPoster)
+            .background(MaterialTheme.colorScheme.surfaceVariant),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            appGlyph("image"),
+            contentDescription = null,
+            modifier = Modifier.size(28.dp),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                .copy(alpha = .45f),
+        )
+
+        if (candidates.isNotEmpty()) {
+            DetailFallbackImage(
+                candidates,
+                null,
+                Modifier.fillMaxSize(),
+            )
+        }
+
+        Box(
+            Modifier.fillMaxSize().background(
+                Brush.verticalGradient(
+                    0f to Color.Black.copy(alpha = .25f),
+                    .4f to Color.Transparent,
+                    1f to Color.Black.copy(alpha = .5f),
+                ),
+            ),
+        )
+
+        TmdbArtworkBadge(
+            text = number,
+            modifier = Modifier.align(Alignment.TopStart).padding(8.dp),
+        )
+
+        if (episode.runtime > 0) {
+            TmdbArtworkBadge(
+                text = detailMinutesLabel(episode.runtime),
+                modifier = Modifier.align(Alignment.BottomStart)
+                    .padding(8.dp),
+            )
+        }
+
+        if (isValidDetailRating(episode.voteAverage)) {
+            TmdbArtworkBadge(
+                text = "${detailRatingText(episode.voteAverage)} 分",
+                modifier = Modifier.align(Alignment.BottomEnd)
+                    .padding(8.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun TmdbArtworkBadge(
+    text: String,
+    modifier: Modifier = Modifier,
+) {
+    Text(
+        text,
+        modifier.clip(tmdbBowChip)
+            .background(Color.Black.copy(alpha = .64f))
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        color = Color.White,
+        style = MaterialTheme.typography.labelSmall,
+        fontWeight = FontWeight.SemiBold,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
+
+@Composable
+private fun TmdbEpisodeDialog(
+    episode: TmdbEpisodeInfo,
+    season: TmdbSeasonInfo,
+    backdrop: String,
+    onDismiss: () -> Unit,
+) {
+    val overview = remember(episode.overview) {
+        plainOverview(episode.overview)
+    }
+    val airDate = cleanDetailMeta(episode.airDate)
+        .takeUnless { it == "0000-00-00" }
+        .orEmpty()
+
+    Dialog(onDismissRequest = onDismiss) {
+        // 优化53：宽上限与竖屏内页同规格、限高滚动，表面不透明。
+        Surface(
+            modifier = Modifier.fillMaxWidth()
+                .widthIn(max = 520.dp)
+                .heightIn(max = 600.dp),
+            shape = dev.yingzhou.app.ui.YzShape.prow,
+            color = MaterialTheme.colorScheme.surface,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+        ) {
+            Column(
+                Modifier.fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(dev.yingzhou.app.ui.YzSpace.cardPadding),
+                verticalArrangement = Arrangement.spacedBy(dev.yingzhou.app.ui.YzSpace.cardGap),
+            ) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "${seasonDisplayName(season)} · " +
+                            TitleDetailRules.episodeLabel(
+                                episode.episodeNumber,
+                            ),
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.size(48.dp),
+                    ) {
+                        Icon(
+                            appGlyph("close"),
+                            contentDescription = "关闭剧集详情",
+                        )
+                    }
+                }
+
+                TmdbEpisodeArtwork(episode, season, backdrop)
+
+                Text(
+                    episodeDisplayName(episode),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold,
+                )
+
+                if (airDate.isNotBlank()) {
+                    Text(
+                        "播出日期 · $airDate",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+
+                Text(
+                    overview.ifBlank { "暂无本集简介。" },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface.copy(
+                        alpha = .88f,
+                    ),
+                )
+
+                // 优化53：删底部重复「关闭」钮，右上关闭键唯一入口。
+            }
+        }
+    }
+}
+

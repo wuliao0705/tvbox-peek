@@ -47,13 +47,10 @@ import dev.yingzhou.app.ui.appearance.ZoneEmptyState
 import dev.yingzhou.app.ui.appearance.ZoneSubHeader
 import dev.yingzhou.app.ui.medialist.*
 
-/** 映舟·夜航船头形（收藏库本地件）：左上/右下大弧、另两角收尖，镜像给错落列。 */
-private val LibBow = RoundedCornerShape(topStart = 36.dp, topEnd = 10.dp,
-    bottomEnd = 36.dp, bottomStart = 10.dp)
-private val LibBowMirror = RoundedCornerShape(topStart = 10.dp, topEnd = 36.dp,
-    bottomEnd = 10.dp, bottomStart = 36.dp)
-private val LibBowSmall = RoundedCornerShape(topStart = 18.dp, topEnd = 6.dp,
-    bottomEnd = 18.dp, bottomStart = 6.dp)
+/** 收藏库卡形：统一对称圆角 12（小件 8），与 YzShape 同值；旧对角大弧退役。 */
+private val LibBow = RoundedCornerShape(12.dp)
+private val LibBowMirror = RoundedCornerShape(12.dp)
+private val LibBowSmall = RoundedCornerShape(8.dp)
 
 /** 夜航卡面：斜向渐变玻璃 + 发丝描边，替代统一圆角玻璃卡。 */
 @Composable
@@ -61,7 +58,7 @@ private fun Modifier.libBowCard(mirror: Boolean = false): Modifier {
     val c = MaterialTheme.colorScheme
     val shape = if (mirror) LibBowMirror else LibBow
     return this
-        .shadow(8.dp, shape, clip = false,
+        .shadow(3.dp, shape, clip = false,
             ambientColor = c.primary.copy(alpha = .18f),
             spotColor = c.primary.copy(alpha = .13f))
         .clip(shape)
@@ -209,9 +206,9 @@ fun LibraryScreen(
             if (count > 0 && tab != LibraryTab.PY_SHELF && tab != LibraryTab.FOLLOW) {
                 YzIconButton("delete",
                     if (tab == LibraryTab.HISTORY) "清空观看历史" else "清空收藏",
-                    onClick = { clearPending = true })
+                    onClick = { clearPending = true }, tile = true)
             }
-            YzIconButton("search", "搜索影片", onClick = onOpenSearch)
+            YzIconButton("search", "搜索影片", onClick = onOpenSearch, tile = true)
         }
     }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
@@ -222,13 +219,15 @@ fun LibraryScreen(
                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 // 页签与全 App 筛选同一选中态：YzChip 实心面 + ✓，触控 ≥48dp
                 // （旧 M3 FilterChip 40dp、无对勾、与其它内页两套语言）。
-                listOf(LibraryTab.HISTORY to "观看历史",
-                    LibraryTab.FAVORITES to "收藏",
-                    LibraryTab.PY_SHELF to "py 书架",
-                    LibraryTab.FOLLOW to "追剧更新").forEach { (value, label) ->
+                listOf(
+                    Triple(LibraryTab.HISTORY, "观看历史", "timer"),
+                    Triple(LibraryTab.FAVORITES, "收藏", "heart"),
+                    Triple(LibraryTab.PY_SHELF, "py 书架", "bookshelf"),
+                    Triple(LibraryTab.FOLLOW, "追剧更新", "bookmark"),
+                ).forEach { (value, label, icon) ->
                     dev.yingzhou.app.ui.YzChip(
                         InnerPageRules.selectedLabel(label, tab == value),
-                        selected = tab == value,
+                        selected = tab == value, icon = icon,
                         onClick = {
                             if (tab != value) onSwitchTab(value)
                         })
@@ -344,8 +343,8 @@ private fun HistoryList(
         val now = System.currentTimeMillis()
         val grouped = rest.groupBy { historyDateGroup(it.updatedAt, now) }
         LazyColumn(Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-            contentPadding = PaddingValues(start = sidePadding, end = sidePadding, top = 8.dp, bottom = 24.dp + LocalBottomBarClearance.current)) {
+            verticalArrangement = Arrangement.spacedBy(YzSpace.rowGap),
+            contentPadding = PaddingValues(start = sidePadding, end = sidePadding, top = 8.dp, bottom = 22.dp + LocalBottomBarClearance.current)) {
             if (hero != null) item(key = "continue-hero", contentType = "continue-hero") {
                 ContinueHeroCard(hero, onOpenDetail, onResumePlay)
             }
@@ -379,8 +378,8 @@ private fun HistoryList(
         LazyVerticalGrid(columns = GridCells.Fixed(InnerPageRules.gridColumns(
                 androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp, layout.columns)),
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = sidePadding, end = sidePadding, top = 8.dp, bottom = 24.dp + LocalBottomBarClearance.current),
-            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+            contentPadding = PaddingValues(start = sidePadding, end = sidePadding, top = 8.dp, bottom = 22.dp + LocalBottomBarClearance.current),
+            horizontalArrangement = Arrangement.spacedBy(YzSpace.cardGap), verticalArrangement = Arrangement.spacedBy(YzSpace.cardGap)) {
             if (hero != null) item(key = "continue-hero", span = { GridItemSpan(maxLineSpan) },
                 contentType = { "continue-hero" }) {
                 ContinueHeroCard(hero, onOpenDetail, onResumePlay)
@@ -407,10 +406,10 @@ private fun HistoryRow(
         .padding(start = 10.dp, end = 2.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Box {
-            MediaPoster(e.vodPic, e.vodName, Modifier.width(68.dp), dev.yingzhou.app.data.MediaBadges.of(e.vodName))
+            MediaPoster(e.vodPic, e.vodName, Modifier.width(60.dp), dev.yingzhou.app.data.MediaBadges.of(e.vodName, e.vodRemarks))
             LibIndexBadge(index, Modifier.align(Alignment.BottomStart).padding(4.dp))
         }
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(9.dp))
         Column(Modifier.weight(1f)) {
             MediaTitle(e.vodName)
             MediaCaption(listOf(e.episodeName.ifBlank { e.vodRemarks }, e.typeName,
@@ -447,13 +446,13 @@ private fun HistoryGridItem(
     sourceCount: Int = 1,
 ) {
     val fraction = ContinueWatchingRules.fraction(e.positionMs, e.durationMs)
-    // 奇数列下沉 16dp 错落，网格不再横平竖直。
+    // 网格对齐排布，不再奇数列下沉错落。
     Column(Modifier.fillMaxWidth()
-        .padding(top = if (columns > 1 && index % columns == 1) 10.dp else 0.dp)
+        .padding(top = 0.dp)
         .libBowCard(mirror = index % 2 == 1)
         .clickable { onOpenDetail(e.sourceId, e.vodId) }.padding(8.dp)) {
         Box {
-            MediaPoster(e.vodPic, e.vodName, Modifier.fillMaxWidth(), dev.yingzhou.app.data.MediaBadges.of(e.vodName))
+            MediaPoster(e.vodPic, e.vodName, Modifier.fillMaxWidth(), dev.yingzhou.app.data.MediaBadges.of(e.vodName, e.vodRemarks))
             LibIndexBadge(index, Modifier.align(Alignment.BottomStart).padding(5.dp))
             HistoryActions(e, onRemove, Modifier.align(Alignment.TopEnd).padding(2.dp))
             if (ContinueWatchingRules.canResume(e.positionMs, e.durationMs)) LibResumePill(e.vodName,
@@ -462,7 +461,7 @@ private fun HistoryGridItem(
             }
         }
         Text(e.vodName, Modifier.fillMaxWidth().padding(top = 6.dp),
-            style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface,
+            style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface,
             minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
         Text(listOf(e.episodeName.ifBlank { e.vodRemarks },
             if (sourceCount > 1) "$sourceCount 个源看过" else "")
@@ -493,7 +492,7 @@ private fun HistoryActions(
         LibMoreButton("更多操作：${e.vodName}", overlay) { expanded = true }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             DropdownMenuItem(text = { Text("移除历史") },
-                leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("delete"), null, Modifier.size(20.dp)) },
+                leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("delete"), null, Modifier.size(18.dp)) },
                 onClick = { expanded = false; onRemove(e.sourceId, e.vodId) })
         }
     }
@@ -538,29 +537,38 @@ private fun FavoritesList(
     var category by rememberSaveable { mutableStateOf<String?>(null) }
     val categories = remember(favorites) {
         LibraryShelfRules.favoriteCategories(favorites.map { it.typeName }) }
-    val shown = LibraryShelfRules.filterFavorites(favorites, category) { it.typeName }
+    // 选中分类被删空/失效时回落全部，不留空白页（按键审计）。
+    val effectiveCategory = LibraryShelfRules.effectiveFavoriteCategory(
+        category, categories.map { it.first })
+    val shown = LibraryShelfRules.filterFavorites(favorites, effectiveCategory) { it.typeName }
     Column(Modifier.fillMaxSize()) {
     if (categories.isNotEmpty()) LazyRow(
         Modifier.fillMaxWidth().padding(horizontal = sidePadding, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         item(key = "fav-cat-all") {
             dev.yingzhou.app.ui.YzChip(
-                InnerPageRules.selectedLabel("全部 ${favorites.size}", category == null),
-                selected = category == null, onClick = { category = null })
+                InnerPageRules.selectedLabel("全部 ${favorites.size}", effectiveCategory == null),
+                selected = effectiveCategory == null, onClick = { category = null })
         }
         items(categories, key = { "fav-cat:" + it.first }) { (name, count) ->
             dev.yingzhou.app.ui.YzChip(
-                InnerPageRules.selectedLabel("$name $count", category == name),
-                selected = category == name,
-                onClick = { category = if (category == name) null else name })
+                InnerPageRules.selectedLabel("$name $count", effectiveCategory == name),
+                selected = effectiveCategory == name,
+                onClick = { category = if (effectiveCategory == name) null else name })
         }
+    }
+    if (shown.isEmpty()) {
+        LibraryEmpty(dev.yingzhou.app.ui.appGlyph("heart"), "这个分类下还没有收藏",
+            "切回全部看看，或去搜索找片收藏。",
+            actionLabel = "查看全部收藏", onAction = { category = null })
+        return@Column
     }
     val listMode = layout.columns == 1
     if (listMode) {
         LazyColumn(Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(YzSpace.rowGap),
             contentPadding = PaddingValues(start = sidePadding, end = sidePadding, top = 8.dp,
-                bottom = 24.dp + LocalBottomBarClearance.current)) {
+                bottom = 22.dp + LocalBottomBarClearance.current)) {
             itemsIndexed(shown, key = { _, it -> "${it.sourceId.length}:${it.sourceId}${it.vodId}" }) { index, f ->
                 Box(Modifier.animateItem()) { FavoriteRow(f, index, onOpenDetail) { _, _ -> pendingRemove = f } }
             }
@@ -570,8 +578,8 @@ private fun FavoritesList(
             columns = GridCells.Fixed(InnerPageRules.gridColumns(
                 androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp, layout.columns)), modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = sidePadding, end = sidePadding, top = 8.dp,
-                bottom = 24.dp + LocalBottomBarClearance.current),
-            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(18.dp),
+                bottom = 22.dp + LocalBottomBarClearance.current),
+            horizontalArrangement = Arrangement.spacedBy(YzSpace.cardGap), verticalArrangement = Arrangement.spacedBy(YzSpace.cardGap),
         ) {
             itemsIndexed(shown, key = { _, it -> "${it.sourceId.length}:${it.sourceId}${it.vodId}" }) { index, f ->
                 Box(Modifier.animateItem()) { FavoriteGridItem(f, index, InnerPageRules.gridColumns(androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp, layout.columns), onOpenDetail) { _, _ -> pendingRemove = f } }
@@ -592,10 +600,10 @@ private fun FavoriteRow(
         .padding(start = 10.dp, end = 2.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Box {
-            MediaPoster(f.vodPic, f.vodName, Modifier.width(68.dp), dev.yingzhou.app.data.MediaBadges.of(f.vodName))
+            MediaPoster(f.vodPic, f.vodName, Modifier.width(60.dp), dev.yingzhou.app.data.MediaBadges.of(f.vodName, f.vodRemarks))
             LibIndexBadge(index, Modifier.align(Alignment.BottomStart).padding(4.dp))
         }
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(9.dp))
         Column(Modifier.weight(1f)) {
             MediaTitle(f.vodName)
             MediaCaption(f.vodRemarks.ifBlank { f.typeName })
@@ -612,16 +620,16 @@ private fun FavoriteGridItem(
     onRemove: (String, String) -> Unit,
 ) {
     Column(Modifier.fillMaxWidth()
-        .padding(top = if (columns > 1 && index % columns == 1) 10.dp else 0.dp)
+        .padding(top = 0.dp)
         .libBowCard(mirror = index % 2 == 1)
         .clickable { onOpenDetail(f.sourceId, f.vodId) }.padding(8.dp)) {
         Box {
-            MediaPoster(f.vodPic, f.vodName, Modifier.fillMaxWidth(), dev.yingzhou.app.data.MediaBadges.of(f.vodName))
+            MediaPoster(f.vodPic, f.vodName, Modifier.fillMaxWidth(), dev.yingzhou.app.data.MediaBadges.of(f.vodName, f.vodRemarks))
             LibIndexBadge(index, Modifier.align(Alignment.BottomStart).padding(5.dp))
             FavoriteActions(f, onRemove, Modifier.align(Alignment.TopEnd).padding(2.dp))
         }
         Text(f.vodName, Modifier.fillMaxWidth().padding(top = 6.dp),
-            style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface,
+            style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface,
             minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
         Text(f.vodRemarks.ifBlank { f.typeName }, Modifier.fillMaxWidth().heightIn(min = 32.dp),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -668,7 +676,7 @@ private fun LibraryBanner(
         .border(1.dp, (if (warning) c.tertiary else c.error).copy(alpha = .35f), LibBowSmall)
         .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Icon(dev.yingzhou.app.ui.appGlyph("alert"), null, Modifier.size(20.dp),
+        Icon(dev.yingzhou.app.ui.appGlyph("alert"), null, Modifier.size(18.dp),
             tint = if (warning) c.onTertiaryContainer else c.onErrorContainer)
         Spacer(Modifier.width(8.dp))
         Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
@@ -710,10 +718,10 @@ private fun LibResumePill(name: String, modifier: Modifier = Modifier, onClick: 
         .border(1.dp, Color.White.copy(alpha = .28f), LibBowSmall)
         .semantics { contentDescription = "续播 $name" }
         .clickable(role = Role.Button, onClick = onClick)
-        .padding(start = 12.dp, end = 14.dp),
+        .padding(start = 12.dp, end = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-        Icon(dev.yingzhou.app.ui.appGlyph("play"), null, Modifier.size(16.dp),
+        Icon(dev.yingzhou.app.ui.appGlyph("play"), null, Modifier.size(18.dp),
             tint = c.onPrimary)
         Text("续播", style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.Bold, color = c.onPrimary, maxLines = 1)
@@ -769,7 +777,7 @@ private fun ContinueHeroCard(
     val fraction = ContinueWatchingRules.fraction(e.positionMs, e.durationMs)
     Column(Modifier.fillMaxWidth().libBowCard()
         .clickable { onOpenDetail(e.sourceId, e.vodId) }
-        .padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        .padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             YzWakeMark(height = 14.dp)
@@ -780,11 +788,11 @@ private fun ContinueHeroCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Row(verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            MediaPoster(e.vodPic, e.vodName, Modifier.width(72.dp),
-                dev.yingzhou.app.data.MediaBadges.of(e.vodName))
+            horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+            MediaPoster(e.vodPic, e.vodName, Modifier.width(64.dp),
+                dev.yingzhou.app.data.MediaBadges.of(e.vodName, e.vodRemarks))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(e.vodName, style = MaterialTheme.typography.titleLarge,
+                Text(e.vodName, style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.ExtraBold, maxLines = 2,
                     overflow = TextOverflow.Ellipsis)
                 MediaCaption(listOf(e.episodeName.ifBlank { e.vodRemarks }, e.typeName)

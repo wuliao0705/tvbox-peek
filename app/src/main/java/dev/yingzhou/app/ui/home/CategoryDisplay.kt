@@ -153,15 +153,11 @@ object CategoryDisplayRules {
      * 此前 filterStyle 被渲染层忽略，选了等于没选。
      */
     fun filterLayout(spec: HomeLayoutSpec): String {
-        if (spec.detail.has("filterLayout")) {
-            return spec.detail.s("filterLayout")
-                .takeIf { it in setOf("rows", "wrap", "grid") } ?: "rows"
-        }
-        return when (spec.filterStyle) {
-            "expanded" -> "wrap"
-            "chips" -> "grid"
-            else -> "rows"
-        }
+        // 2026-12-25 哥哥定稿：二级筛选恒为小胶囊横滑（rows）。
+        // 旧主题 wrap 平铺/grid 等宽网格/chips 映射网格会变成大字
+        // 网格平铺+大黑块（真机截图），全部归一到 rows；主题仍可
+        // 调配色/字号（钳紧凑档）/间距/位置，不再决定骨架。
+        return "rows"
     }
 
     /** 网格布局每行选项数（主题 filterColumns，钳 2–5）。 */
@@ -203,6 +199,27 @@ object CategoryDisplayRules {
     /** 已选筛选计数（筛选按键徽章/分类头摘要）：空值（全部）不算已选。 */
     fun activeFilterCount(selected: Map<String, String>): Int =
         selected.values.count { it.isNotBlank() }
+
+    /**
+     * 进分类时二级筛选是否展开（2026-12-25 按键审计接线）：只认用户
+     * 「二级筛选默认展开」开关——此前开关只落盘、进分类恒展开，
+     * 关了等于没关。手动点功能行筛选键仍可随时展开/收起。
+     */
+    fun filtersVisibleOnEnterCategory(prefs: CategoryDisplayPrefs): Boolean =
+        prefs.filterDefaultExpanded
+
+    /** 筛选按键（filterPlacement=button）摘要：维度名串，已选时报已选数。 */
+    fun filterButtonSummary(
+        dimensionNames: List<String>,
+        selected: Map<String, String>,
+    ): String {
+        val active = activeFilterCount(selected)
+        if (active > 0) return "已选 $active 项筛选"
+        val names = dimensionNames.map { it.trim() }.filter { it.isNotBlank() }
+            .distinct().take(4)
+        return if (names.isEmpty()) "地区 · 年代 · 类型等二级分类"
+        else names.joinToString(" · ")
+    }
 }
 
 /** 进程内单例真源：设置页/功能区写、首页读，改完即时生效不重载内容。 */

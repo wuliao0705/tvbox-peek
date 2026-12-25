@@ -47,6 +47,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import dev.yingzhou.app.ui.medialist.CardArtworkImage
 import dev.yingzhou.app.data.VodClass
 import dev.yingzhou.app.ui.YzMotion
 import dev.yingzhou.app.ui.yzPressable
@@ -84,22 +85,22 @@ fun HomeMiniCategories(
     val c = MaterialTheme.colorScheme
     val style = d.s("tagMiniStyle")
     if (style == "none") return
-    val height = d.n("tagMiniHeightDp").dp
-    val fontSp = d.n("tagMiniSp")
-    val shape = RoundedCornerShape(d.n("tagRadiusDp").dp)
+    val height = d.n("tagMiniHeightDp").coerceIn(48f, 64f).dp
+    val fontSp = d.n("tagMiniSp").coerceIn(11f, 13f)
+    val shape = RoundedCornerShape(dev.yingzhou.app.ui.medialist.PageDesignRules.radiusDp(d.n("tagRadiusDp")).dp)
     Column {
         Row(
-            Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 8.dp),
+            Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("分类", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = c.onSurface)
+            Text("分类", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = c.onSurface)
             Text("点分类动态进入", fontSize = 11.sp, color = c.onSurfaceVariant,
                 modifier = Modifier.padding(start = 7.dp))
             Spacer(Modifier.weight(1f))
             Text("共 ${classes.size} 类", fontSize = 11.sp, color = c.onSurfaceVariant)
         }
         LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(d.n("tagGapDp").dp),
+            horizontalArrangement = Arrangement.spacedBy(dev.yingzhou.app.ui.medialist.PageDesignRules.cardGapDp(d.n("tagGapDp")).dp),
             contentPadding = PaddingValues(vertical = 2.dp),
         ) {
             items(classes, key = { "mini:" + it.typeId }) { category ->
@@ -121,7 +122,7 @@ fun HomeMiniCategories(
                                 contentDescription = "分类：$name"
                             }
                             .yzPressable(onClick = { onPick(category) }, pressedScale = .94f)
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(name, fontSize = fontSp.sp, color = ink,
@@ -129,12 +130,13 @@ fun HomeMiniCategories(
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 } else {
-                    val tileWidth = (height * 1.9f).coerceIn(96.dp, 168.dp)
-                    Box(
-                        Modifier.width(tileWidth).height(height)
+                    val tileWidth = (height * 1.9f).coerceIn(96.dp, 144.dp)
+                    // 图块重做：上方图区全图 Fit 完整显示，下方独立
+                    // 文字条放分类名+部数，不压图、不铺底部渐变。
+                    Column(
+                        Modifier.width(tileWidth)
                             .clip(shape)
-                            .background(Brush.linearGradient(
-                                listOf(c.primaryContainer, c.surfaceVariant)))
+                            .background(c.surfaceContainerHigh.copy(alpha = .72f))
                             .border(
                                 if (selected) 2.dp else 1.dp,
                                 if (selected) c.primary
@@ -146,48 +148,51 @@ fun HomeMiniCategories(
                             }
                             .yzPressable(onClick = { onPick(category) }, pressedScale = .95f),
                     ) {
-                        if (art.isNotBlank()) {
-                            val context = LocalContext.current
-                            AsyncImage(
-                                model = remember(context, art) {
-                                    dev.yingzhou.app.ui.imaging.CoverUrl.request(
-                                        context, art, targetPx = 320,
-                                    )
-                                },
-                                contentDescription = null,
-                                modifier = Modifier.fillMaxSize(),
-                                contentScale = ContentScale.Crop,
-                            )
-                            Box(Modifier.fillMaxSize().background(
-                                Brush.verticalGradient(
-                                    0f to Color.Black.copy(alpha = .10f),
-                                    1f to Color.Black.copy(alpha = .68f),
-                                )))
-                        }
-                        Column(
-                            Modifier.align(Alignment.BottomStart)
-                                .padding(start = 10.dp, bottom = 7.dp, end = 8.dp),
+                        Box(
+                            Modifier.fillMaxWidth()
+                                .height((height - 24.dp).coerceAtLeast(32.dp))
+                                .background(Brush.linearGradient(
+                                    listOf(c.primaryContainer, c.surfaceVariant))),
                         ) {
-                            val count = countByTypeId[category.typeId]
-                            if (count != null && count > 0) Text(
-                                "$count 部", fontSize = 10.sp, maxLines = 1,
-                                color = if (art.isNotBlank()) Color.White.copy(alpha = .85f)
-                                    else c.onSurfaceVariant,
-                            )
+                            if (art.isNotBlank()) {
+                                val context = LocalContext.current
+                                CardArtworkImage(
+                                    model = remember(context, art) {
+                                        dev.yingzhou.app.ui.imaging.CoverUrl.request(
+                                            context, art, targetPx = 320,
+                                        )
+                                    },
+                                    contentDescription = null,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
+                            if (selected) Box(
+                                Modifier.align(Alignment.TopEnd).padding(6.dp)
+                                    .size(18.dp).clip(CircleShape).background(c.primary),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text("✓", fontSize = 11.sp, color = c.onPrimary,
+                                    fontWeight = FontWeight.Bold)
+                            }
+                        }
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .padding(horizontal = 9.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
                             Text(
                                 name, fontSize = fontSp.sp,
                                 fontWeight = FontWeight.Bold, maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                color = if (art.isNotBlank()) Color.White else c.onSurface,
+                                color = c.onSurface,
+                                modifier = Modifier.weight(1f, fill = false),
                             )
-                        }
-                        if (selected) Box(
-                            Modifier.align(Alignment.TopEnd).padding(7.dp)
-                                .size(18.dp).clip(CircleShape).background(c.primary),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text("✓", fontSize = 11.sp, color = c.onPrimary,
-                                fontWeight = FontWeight.Bold)
+                            val count = countByTypeId[category.typeId]
+                            if (count != null && count > 0) Text(
+                                "$count 部", fontSize = 10.sp, maxLines = 1,
+                                color = c.onSurfaceVariant,
+                            )
                         }
                     }
                 }
@@ -308,7 +313,7 @@ fun HomeFilterButton(
 ) {
     val d = LocalHomeLayout.current.detail
     val c = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(d.n("filterRadiusDp").dp)
+    val shape = RoundedCornerShape(dev.yingzhou.app.ui.medialist.PageDesignRules.radiusDp(d.n("filterRadiusDp")).dp)
     val fill = if (activeCount > 0) d.tint("filterActiveFill", c.onSurface)
         else d.tint("filterFill", c.surfaceVariant.copy(alpha = .55f))
     val ink = (if (activeCount > 0) d.tint("filterActiveInk", c.surface)
@@ -322,13 +327,13 @@ fun HomeFilterButton(
                     if (activeCount > 0) "，已选 $activeCount 项" else "，未选择"
             }
             .clickable(role = Role.Button) { onToggle() }
-            .padding(horizontal = 14.dp, vertical = 8.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         dev.yingzhou.app.ui.SvgIcon("filter", null, tint = ink, size = 18.dp)
         Text(
-            "筛选", fontSize = d.n("filterSp").sp, fontWeight = FontWeight.SemiBold,
+            "筛选", fontSize = d.n("filterSp").coerceIn(12f, 13.5f).sp, fontWeight = FontWeight.SemiBold,
             color = ink, maxLines = 1,
         )
         if (activeCount > 0) Box(

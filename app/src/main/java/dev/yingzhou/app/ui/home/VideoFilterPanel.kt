@@ -85,8 +85,8 @@ internal fun VideoFilterPanel(filters: List<VodFilter>, selected: Map<String, St
     val density = LocalDensity.current
     val rowHeight = with(density) {
         maxOf(d.n("filterHeightDp"), 48f,
-            (d.n("filterSp") * 1.35f).sp.toDp().value + 10f,
-            (d.n("filterLabelSp") * 1.3f).sp.toDp().value + 8f)
+            (d.n("filterSp").coerceIn(12.0, 13.5) * 1.35f).sp.toDp().value + 10f,
+            (d.n("filterLabelSp").coerceIn(11.0, 12.5) * 1.3f).sp.toDp().value + 8f)
     }
     val visibleHeight = filterViewportHeight(dimensions.size, rowHeight).dp
     val active = dimensions.firstOrNull { it.key == opened }
@@ -197,7 +197,7 @@ internal fun VideoFilterPanel(filters: List<VodFilter>, selected: Map<String, St
                 ) {
                     // 弹层页头与站源/接口选择同一层级（titleLarge 20sp 加粗）。
                     Text(active.name.ifBlank { "选择条件" }, Modifier.weight(1f),
-                        style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp),
+                        style = MaterialTheme.typography.titleLarge,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         fontWeight = FontWeight.Bold)
@@ -261,7 +261,7 @@ internal fun VideoFilterPanel(filters: List<VodFilter>, selected: Map<String, St
                 }
                 LazyVerticalGrid(GridCells.Fixed(sheetColumns), Modifier.weight(1f),
                     state = resultGrid,
-                    contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp),
+                    contentPadding = PaddingValues(top = 12.dp, bottom = 22.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (shown.isEmpty()) {
                         item(
@@ -270,7 +270,7 @@ internal fun VideoFilterPanel(filters: List<VodFilter>, selected: Map<String, St
                             contentType = "filter-empty",
                         ) {
                             Column(
-                                Modifier.fillMaxWidth().padding(vertical = 20.dp),
+                                Modifier.fillMaxWidth().padding(vertical = 16.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
@@ -328,7 +328,7 @@ private fun CompactFilterRow(dimension: VodFilter, current: String, rowHeight: D
     val options = remember(dimension) { filterEntries(dimension) }
     val d = LocalHomeLayout.current.detail
     val dimensionName = dimension.name.trim().ifBlank { dimension.key }
-    val style = MaterialTheme.typography.labelLarge.copy(fontSize=d.n("filterSp").sp,lineHeight=(d.n("filterSp")*1.35f).sp,fontWeight = androidx.compose.ui.text.font.FontWeight.Medium)
+    val style = MaterialTheme.typography.labelLarge.copy(fontSize=d.n("filterSp").coerceIn(12.0, 13.5).sp,lineHeight=(d.n("filterSp")*1.35f).sp,fontWeight = androidx.compose.ui.text.font.FontWeight.Medium)
     val selectedStyle = remember(style) { style.copy(fontWeight = FontWeight.SemiBold) }
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
@@ -396,7 +396,7 @@ private fun CompactFilterRow(dimension: VodFilter, current: String, rowHeight: D
             }
             .wrapContentHeight(Alignment.CenterVertically),
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall.copy(fontSize=d.n("filterLabelSp").sp,lineHeight=(d.n("filterLabelSp")*1.3f).sp), color = c.onSurfaceVariant)
+            overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall.copy(fontSize=d.n("filterLabelSp").coerceIn(11.0, 12.5).sp,lineHeight=(d.n("filterLabelSp")*1.3f).sp), color = c.onSurfaceVariant)
         LazyRow(
             state = listState,
             modifier = Modifier.weight(1f).height(touchHeight).filterRowEdgeFade(listState),
@@ -411,20 +411,20 @@ private fun CompactFilterRow(dimension: VodFilter, current: String, rowHeight: D
             ) { index, option ->
                 val selected = current == option.value
                 val label = option.homeDisplayName
-                val shape = RoundedCornerShape(d.n("filterRadiusDp").dp)
+                val shape = RoundedCornerShape(dev.yingzhou.app.ui.medialist.PageDesignRules.radiusDp(d.n("filterRadiusDp")).dp)
                 // 主题二级配色：显式设置才覆盖，未设置与旧版一致
                 // （选中实心 onSurface、未选透明）。
                 val pillFill = when {
                     selected && d.has("filterActiveFill") ->
-                        d.tint("filterActiveFill", c.onSurface)
-                    selected -> c.onSurface
+                        d.tint("filterActiveFill", c.primary)
+                    selected -> c.primary
                     d.has("filterFill") -> d.tint("filterFill", Color.Transparent)
                     else -> Color.Transparent
                 }
                 val pillInk = when {
                     selected && d.has("filterActiveInk") ->
-                        d.tint("filterActiveInk", c.surface).legibleOn(pillFill)
-                    selected -> c.surface
+                        d.tint("filterActiveInk", c.onPrimary).legibleOn(pillFill)
+                    selected -> c.onPrimary
                     d.has("filterInk") ->
                         d.tint("filterInk", c.onSurfaceVariant)
                     else -> c.onSurfaceVariant
@@ -524,18 +524,18 @@ private fun FilterTile(
     // 主题二级配色/圆角/字号：显式设置才覆盖弹层与网格共用此块，
     // 未设置与旧版一致（船头形+onSurface 实心选中）。
     val tileShape = if (d.has("filterRadiusDp"))
-        RoundedCornerShape(d.n("filterRadiusDp").dp)
+        RoundedCornerShape(dev.yingzhou.app.ui.medialist.PageDesignRules.radiusDp(d.n("filterRadiusDp")).dp)
     else dev.yingzhou.app.ui.YzShape.prowControl
     val tileFill = when {
-        selected && d.has("filterActiveFill") -> d.tint("filterActiveFill", c.onSurface)
-        selected -> c.onSurface
+        selected && d.has("filterActiveFill") -> d.tint("filterActiveFill", c.primary)
+        selected -> c.primary
         d.has("filterFill") -> d.tint("filterFill", c.surfaceVariant.copy(alpha = .45f))
         else -> c.surfaceVariant.copy(alpha = .45f)
     }
     val tileInk = when {
         selected && d.has("filterActiveInk") ->
-            d.tint("filterActiveInk", c.surface).legibleOn(tileFill)
-        selected -> c.surface
+            d.tint("filterActiveInk", c.onPrimary).legibleOn(tileFill)
+        selected -> c.onPrimary
         d.has("filterInk") -> d.tint("filterInk", c.onSurface)
         else -> c.onSurface
     }
@@ -567,8 +567,8 @@ private fun FilterTile(
                     modifier = Modifier.weight(1f, fill = false),
                     style = if (d.has("filterSp"))
                         MaterialTheme.typography.labelLarge.copy(
-                            fontSize = d.n("filterSp").sp,
-                            lineHeight = (d.n("filterSp") * 1.35f).sp)
+                            fontSize = d.n("filterSp").coerceIn(12.0, 13.5).sp,
+                            lineHeight = (d.n("filterSp").coerceIn(12.0, 13.5) * 1.35f).sp)
                     else MaterialTheme.typography.labelLarge,
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                     maxLines = 2,
@@ -605,18 +605,18 @@ private fun ExpandedFilterDimension(
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(dimensionName,
                 style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = d.n("filterLabelSp").sp,
-                    lineHeight = (d.n("filterLabelSp") * 1.3f).sp),
+                    fontSize = d.n("filterLabelSp").coerceIn(11.0, 12.5).sp,
+                    lineHeight = (d.n("filterLabelSp").coerceIn(11.0, 12.5) * 1.3f).sp),
                 fontWeight = FontWeight.SemiBold, color = c.onSurface,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(" · $currentName",
                 style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = d.n("filterLabelSp").sp),
+                    fontSize = d.n("filterLabelSp").coerceIn(11.0, 12.5).sp),
                 color = c.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.weight(1f))
             Text("${options.size} 项",
                 style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = d.n("filterLabelSp").sp),
+                    fontSize = d.n("filterLabelSp").coerceIn(11.0, 12.5).sp),
                 color = c.onSurfaceVariant, maxLines = 1)
         }
         if (grid) {
@@ -661,17 +661,17 @@ private fun FilterOptionChip(
     val c = MaterialTheme.colorScheme
     val d = LocalHomeLayout.current.detail
     val label = option.homeDisplayName
-    val shape = RoundedCornerShape(d.n("filterRadiusDp").dp)
+    val shape = RoundedCornerShape(dev.yingzhou.app.ui.medialist.PageDesignRules.radiusDp(d.n("filterRadiusDp")).dp)
     val fill = when {
-        selected && d.has("filterActiveFill") -> d.tint("filterActiveFill", c.onSurface)
-        selected -> c.onSurface
+        selected && d.has("filterActiveFill") -> d.tint("filterActiveFill", c.primary)
+        selected -> c.primary
         d.has("filterFill") -> d.tint("filterFill", c.surfaceVariant.copy(alpha = .45f))
         else -> c.surfaceVariant.copy(alpha = .45f)
     }
     val ink = when {
         selected && d.has("filterActiveInk") ->
-            d.tint("filterActiveInk", c.surface).legibleOn(fill)
-        selected -> c.surface
+            d.tint("filterActiveInk", c.onPrimary).legibleOn(fill)
+        selected -> c.onPrimary
         d.has("filterInk") -> d.tint("filterInk", c.onSurface)
         else -> c.onSurface
     }
@@ -695,8 +695,8 @@ private fun FilterOptionChip(
             Text(
                 dev.yingzhou.app.ui.medialist.InnerPageRules
                     .selectedLabel(label, selected),
-                fontSize = d.n("filterSp").sp,
-                lineHeight = (d.n("filterSp") * 1.35f).sp,
+                fontSize = d.n("filterSp").coerceIn(12.0, 13.5).sp,
+                lineHeight = (d.n("filterSp").coerceIn(12.0, 13.5) * 1.35f).sp,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                 color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )

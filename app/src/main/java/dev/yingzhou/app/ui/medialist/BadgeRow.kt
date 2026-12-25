@@ -1,0 +1,107 @@
+package dev.yingzhou.app.ui.medialist
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import dev.yingzhou.app.data.BadgeLayout
+import dev.yingzhou.app.data.BadgeSettingsState
+import dev.yingzhou.app.data.BadgeStyle
+import dev.yingzhou.app.ui.YzShape
+
+/**
+ * 共享徽章行（2026-12-25 徽章全显示）：首页/搜索/推荐/卡片共用，
+ * 真消费徽章设置——样式（液态玻璃/实心/描边）、大小（sizePx）、
+ * 排列（单排横滑/双排按每行枚数分行/轮播横滑）、无识别隐藏。
+ * 传入的徽章已由 MediaBadges 按分组/单枚开关/置顶过滤排序，
+ * 这里一枚不截断；设置改动经 BadgeSettingsState 快照立即重组。
+ */
+@Composable
+internal fun BadgeRow(
+    badges: List<String>,
+    modifier: Modifier = Modifier,
+    accentFirst: Boolean = false,
+    showEmptyPlaceholder: Boolean = false,
+) {
+    val settings = BadgeSettingsState.current.normalized()
+    if (badges.isEmpty()) {
+        if (showEmptyPlaceholder && !settings.hideWhenEmpty) Text(
+            "无徽章识别",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .7f),
+            modifier = modifier,
+        )
+        return
+    }
+    when (settings.layout) {
+        BadgeLayout.SINGLE_ROW, BadgeLayout.CAROUSEL -> Row(
+            modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            badges.forEachIndexed { index, badge ->
+                BadgeChip(badge, accent = accentFirst && index == 0)
+            }
+        }
+        BadgeLayout.DOUBLE_ROW -> Column(
+            modifier,
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            settings.rows(badges).forEachIndexed { rowIndex, row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    row.forEachIndexed { index, badge ->
+                        BadgeChip(badge,
+                            accent = accentFirst && rowIndex == 0 && index == 0)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 单枚徽章芯片：样式/字号读徽章设置，accent 为主色强调（如来源）。 */
+@Composable
+internal fun BadgeChip(label: String, accent: Boolean = false) {
+    val settings = BadgeSettingsState.current.normalized()
+    val c = MaterialTheme.colorScheme
+    val shape = YzShape.prowBadge
+    val (bg, ink, edge) = when {
+        accent -> Triple(c.primary.copy(alpha = .16f), c.primary,
+            c.primary.copy(alpha = .45f))
+        settings.style == BadgeStyle.SOLID -> Triple(
+            c.surfaceContainerHighest, c.onSurface,
+            c.outlineVariant.copy(alpha = .6f))
+        settings.style == BadgeStyle.OUTLINE -> Triple(
+            Color.Transparent, c.onSurfaceVariant,
+            c.outline.copy(alpha = .7f))
+        else -> Triple( // 液态玻璃
+            c.surfaceContainerHigh.copy(alpha = .72f), c.onSurfaceVariant,
+            c.outlineVariant.copy(alpha = .45f))
+    }
+    Text(
+        label,
+        fontSize = settings.sizePx.sp,
+        lineHeight = (settings.sizePx + 4).sp,
+        fontWeight = FontWeight.Medium,
+        color = ink,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.clip(shape)
+            .background(bg)
+            .border(1.dp, edge, shape)
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+    )
+}
