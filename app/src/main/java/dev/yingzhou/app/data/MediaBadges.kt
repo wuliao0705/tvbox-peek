@@ -50,6 +50,10 @@ object MediaBadges {
         BadgeKind.UPDATING to Regex("(更新至|连载中)"),
         BadgeKind.REMUX to Regex("(?i)(原盘|remux|\\biso\\b)"),
         BadgeKind.WEB to Regex("(?i)(web[- ]?dl|webrip|\\bweb\\b)"),
+        // 高帧率/位深/IMAX/平台：只认明写规格，不从分辨率猜。
+        BadgeKind.HFR to Regex("(?i)(60\\s*fps|60帧|120\\s*fps|120帧|高帧率|\\bhfr\\b)"),
+        BadgeKind.BIT10 to Regex("(?i)(10\\s*-?\\s*bit|10位)"),
+        BadgeKind.IMAX to Regex("(?i)\\bimax\\b"),
     )
 
     // 台湾分级：明写级名，或「分级 12+」式年龄标；不从片名数字猜。
@@ -134,6 +138,65 @@ object MediaBadges {
         return MediaBadge(BadgeKind.ORIGIN, first)
     }
 
+    /** 平台徽章：只认明写的流媒体平台名（Netflix/Disney+/HBO/Apple TV+/Prime Video）。 */
+    fun platformBadge(
+        vararg texts: String,
+        settings: BadgeSettings = BadgeSettingsState.current,
+    ): MediaBadge? {
+        val joined = texts.joinToString(" ")
+        val label = listOf(
+            Regex("(?i)netflix") to "Netflix",
+            Regex("(?i)disney\\s*\\+") to "Disney+",
+            Regex("(?i)\\bhbo\\b") to "HBO",
+            Regex("(?i)apple\\s*tv\\s*\\+") to "Apple TV+",
+            Regex("(?i)prime\\s*video") to "Prime Video",
+        ).firstOrNull { it.first.containsMatchIn(joined) }?.second ?: return null
+        if (!settings.normalized().isKindEnabled(BadgeKind.PLATFORM)) return null
+        return MediaBadge(BadgeKind.PLATFORM, label)
+    }
+
+    /** 年份徽章：只认 vod_year 明写的四位年份（1900–2099）。 */
+    fun yearBadge(
+        year: String,
+        settings: BadgeSettings = BadgeSettingsState.current,
+    ): MediaBadge? {
+        val y = Regex("(19|20)\\d{2}").find(year)?.value ?: return null
+        if (!settings.normalized().isKindEnabled(BadgeKind.YEAR)) return null
+        return MediaBadge(BadgeKind.YEAR, y)
+    }
+
+    /** 时长徽章：只认 vod_duration 明写的分钟/时分，不猜。 */
+    fun durationBadge(
+        duration: String,
+        settings: BadgeSettings = BadgeSettingsState.current,
+    ): MediaBadge? {
+        val raw = duration.trim()
+        val label = when {
+            Regex("^\\d{1,3}\\s*(分钟|min)$", RegexOption.IGNORE_CASE)
+                .matches(raw) ->
+                raw.replace(Regex("(?i)\\s*(分钟|min)$"), "") + "分钟"
+            Regex("^\\d+\\s*小时(\\d+\\s*分?)?$").matches(raw) ->
+                raw.replace(" ", "")
+            Regex("^\\d{1,3}$").matches(raw) &&
+                (raw.toIntOrNull() ?: 0) in 1..600 -> raw + "分钟"
+            else -> return null
+        }
+        if (!settings.normalized().isKindEnabled(BadgeKind.DURATION)) return null
+        return MediaBadge(BadgeKind.DURATION, label)
+    }
+
+    /** 类型徽章：只认 vod_class 首段（如 剧情/动作），空/未知不显。 */
+    fun genreBadge(
+        genre: String,
+        settings: BadgeSettings = BadgeSettingsState.current,
+    ): MediaBadge? {
+        val first = genre.split('/', '、', ',', '，', ' ', '|')
+            .map { it.trim() }.firstOrNull { it.isNotBlank() } ?: return null
+        if (first.length > 6 || first in setOf("未知", "其他", "其它")) return null
+        if (!settings.normalized().isKindEnabled(BadgeKind.GENRE)) return null
+        return MediaBadge(BadgeKind.GENRE, first)
+    }
+
     /** 集数徽章：只认备注明写的更新至X集/全X集/第X集。 */
     fun episodeBadge(
         remarks: String,
@@ -165,6 +228,11 @@ object MediaBadges {
         all += detect(vod.vodName, vod.vodRemarks, vod.vodPlayFrom,
             vod.vodLang, settings = s)
         originBadge(vod.vodArea, s)?.let { all += it }
+        yearBadge(vod.vodYear, s)?.let { all += it }
+        durationBadge(vod.vodDuration, s)?.let { all += it }
+        genreBadge(vod.vodClass, s)?.let { all += it }
+        platformBadge(vod.vodName, vod.vodRemarks, vod.vodPlayFrom,
+            settings = s)?.let { all += it }
         val episode = episodeBadge(vod.vodRemarks, s)
         if (episode != null) {
             all.removeAll { it.kind == BadgeKind.UPDATING }

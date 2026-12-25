@@ -6,6 +6,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.graphics.TileMode
 
 /**
  * 电影氛围感觉对齐（2026-12-25 哥哥补充「达成那个 app 的感觉，
@@ -37,6 +39,13 @@ object CinemaFeelRules {
 
     /** 背景视差封顶（dp）：放大余量内，防露边。 */
     const val BACKDROP_PARALLAX_MAX_DP = 64f
+
+    /** 背景模糊上限 px：上滑溶接时背景由清到糊，与缩放/渐隐同步。 */
+    const val BACKDROP_BLUR_MAX_PX = 28f
+
+    /** 背景模糊半径：0→[BACKDROP_BLUR_MAX_PX]，进度线性。 */
+    fun backdropBlurPx(progress: Float): Float =
+        BACKDROP_BLUR_MAX_PX * progress.coerceIn(0f, 1f)
 
     /** 头图标题渐隐下限：滑离时先淡，不与下方分区硬叠字。 */
     const val HEADER_ALPHA_MIN = .15f
@@ -131,6 +140,12 @@ fun Modifier.cinemaBackdropMotion(
         scaleY = scale
         alpha = CinemaFeelRules.backdropAlpha(p)
         translationY = CinemaFeelRules.backdropParallaxPx(scroll, parallaxMaxPx())
+        // 模糊溶接：上滑背景渐糊溶入氛围底（API31+ RenderEffect，
+        // 低版本只有缩放/视差/渐隐，不硬凑）。
+        val blur = CinemaFeelRules.backdropBlurPx(p)
+        renderEffect = if (blur > .5f &&
+            android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S)
+            BlurEffect(blur, blur, TileMode.Clamp) else null
         transformOrigin = TransformOrigin(.5f, 0f)
     }
 }

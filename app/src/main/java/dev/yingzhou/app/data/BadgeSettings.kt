@@ -43,7 +43,7 @@ enum class BadgeLayout(val title: String) {
 enum class BadgeGroup(val title: String) {
     SCORE("评分"), RESOLUTION("分辨率"), HDR("HDR"), CODEC("编码"),
     AUDIO("音频"), SUBTITLE("字幕语言"), ORIGIN("产地"),
-    RATING("评级"), STATUS("状态来源");
+    INFO("年份时长"), RATING("评级"), STATUS("状态来源");
 
     companion object {
         fun of(name: String): BadgeGroup? = entries.firstOrNull { it.name == name }
@@ -90,6 +90,13 @@ enum class BadgeKind(val group: BadgeGroup, val title: String) {
     KOREAN(BadgeGroup.SUBTITLE, "韩语"),
     ENGLISH(BadgeGroup.SUBTITLE, "英语"),
     ORIGIN(BadgeGroup.ORIGIN, "产地"),
+    YEAR(BadgeGroup.INFO, "年份"),
+    DURATION(BadgeGroup.INFO, "时长"),
+    GENRE(BadgeGroup.INFO, "类型"),
+    HFR(BadgeGroup.RESOLUTION, "高帧率"),
+    BIT10(BadgeGroup.HDR, "10bit"),
+    IMAX(BadgeGroup.STATUS, "IMAX"),
+    PLATFORM(BadgeGroup.STATUS, "平台"),
     RATING_TW(BadgeGroup.RATING, "台湾分级"),
     RATING_US(BadgeGroup.RATING, "美国分级"),
     EPISODES(BadgeGroup.STATUS, "集数"),

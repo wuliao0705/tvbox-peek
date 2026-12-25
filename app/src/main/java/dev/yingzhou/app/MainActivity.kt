@@ -23,6 +23,7 @@ import dev.yingzhou.app.ui.YingzhouTheme
  * 页面少，手写路由更少依赖、更容易验证返回栈与系统返回行为。
  */
 class MainActivity : ComponentActivity() {
+    private var volumeKeyConsumed = false
     private val importModel: PythonImportViewModel by viewModels()
     private val importSessionsKey = "python_import_sessions"
     private val importRoot: File get() = File(filesDir, "python_import_sessions")
@@ -71,6 +72,27 @@ class MainActivity : ComponentActivity() {
 
     // 17 小窗修复：PiP 进出只通知状态流，不重建、不清导航；
     // 播放页（内联/独立）据此切换小窗布局，回前台恢复原页。
+    // 音量键翻页（py 阅读）：阅读页注册处理器才拦截，其余页面照常调音量。
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        val direction = when (event.keyCode) {
+            android.view.KeyEvent.KEYCODE_VOLUME_DOWN -> 1
+            android.view.KeyEvent.KEYCODE_VOLUME_UP -> -1
+            else -> 0
+        }
+        if (direction != 0) {
+            if (event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                volumeKeyConsumed =
+                    dev.yingzhou.app.reader.VolumeKeyPageBus.dispatch(direction)
+                if (volumeKeyConsumed) return true
+            } else if (volumeKeyConsumed) {
+                // 已消费按下的长按重复/抬起一并吞掉，不让系统音量条闪现。
+                if (event.action == android.view.KeyEvent.ACTION_UP) volumeKeyConsumed = false
+                return true
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
     override fun onPictureInPictureModeChanged(
         isInPictureInPictureMode: Boolean, newConfig: Configuration,
     ) {

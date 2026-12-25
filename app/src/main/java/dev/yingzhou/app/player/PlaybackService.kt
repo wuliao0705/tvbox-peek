@@ -13,7 +13,9 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import dev.yingzhou.app.player.kernel.KernelRegistry
+import dev.yingzhou.app.player.kernel.KernelOptions
 import dev.yingzhou.app.player.kernel.KernelOptionsStore
+import dev.yingzhou.app.player.kernel.KernelProfileRules
 import dev.yingzhou.app.player.advanced.*
 import android.os.SystemClock
 import androidx.media3.common.util.UnstableApi
@@ -48,7 +50,12 @@ class PlaybackService : MediaSessionService() {
 
     // For independent, non-suspending side effects only. Never log provider exception text.
     private inline fun guarded(stage: String, block: () -> Unit) {
-        try { block() } catch (_: Throwable) { warn(stage) }
+        try { block() } catch (e: Throwable) {
+            // 带异常类型与消息（ClassCast 的源/目标类型在消息里），
+            // 混淆栈下也能定位是哪处强转，不只剩一句阶段名。
+            runCatching { dev.yingzhou.app.diagnostics.AppLog.record(
+                "播放", stage, "WARN", detail = "${e.javaClass.name}: ${e.message.orEmpty()}") }
+        }
     }
     private val localBinder = LocalBinder()
     private var current: PlaybackItem? = null
@@ -439,8 +446,11 @@ class PlaybackService : MediaSessionService() {
     }
 
     private data class Rollback(val old: VideoKernel, val item: PlaybackItem, val position: Long,
-        val speed: Float, val playing: Boolean)
+        val speed: Float, val playing: Boolean, val appliedOptions: KernelOptions? = null)
     private var rollback: Rollback? = null
+    // 当前内核实例构造时用的参数快照：设置页改了首选/专属项后，
+    // accept 前与落盘值对齐（换核或同核重建），不让旧实例吞掉新设置。
+    private var appliedKernelOptions: KernelOptions? = null
     // 当前内核实例构造时的直播档（缓冲参数构造期定型）：条目直播性与之
     // 不一致时 accept 重建同 id 内核；创建失败记键防每集重试刷屏。
     private var kernelLiveProfile = false
@@ -477,6 +487,7 @@ class PlaybackService : MediaSessionService() {
             KernelRegistry.usableIds(this))
         kernel = runCatching { KernelRegistry.create(this, initialKernel, options) }
             .getOrElse { switchError = "默认内核不可用，已使用 Exo"; ExoKernel(this, options) }
+        appliedKernelOptions = options
         val activity = PendingIntent.getActivity(this, 0,
             Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
                 .setAction(ACTION_OPEN), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
@@ -777,42 +788,44 @@ class PlaybackService : MediaSessionService() {
     private fun ensureKernelProfile(item: PlaybackItem) {
         if (rollback != null || destroyed) return
         val live = LiveDolbyRules.isLiveSourceKind(item.sourceKind)
+        val stored = KernelOptionsStore(this).read()
         // 回首选也过注册表解析：首选已被停用时回 Exo，不拉起停用核。
         val preferred = dev.yingzhou.app.plugin.KernelPlugins.resolvePreferred(
-            KernelOptionsStore(this).read().preferredKernel,
+            stored.preferredKernel,
             KernelOptionsStore(this).disabledKernels(),
             KernelRegistry.usableIds(this))
-        val restorePreferred = (dolbyAutoSwitched || fallbackAutoSwitched) &&
-            dolbySwitchedIdentity != item.identity && fallbackIdentity != item.identity &&
-            kernel.id != preferred
         // 自动档按片源选核（直播/老格式 IJK、MKV/ASS MPV、其余 Media3）；
         // 本集已自动回退过则不抢回，尊重回退结果到换集为止。
-        val selection = KernelOptionsStore(this).read().preferredKernel
+        val selection = stored.preferredKernel
         val autoTarget = if (dev.yingzhou.app.player.kernel.KernelSelectionRules
                 .isAuto(selection) && fallbackIdentity != item.identity)
             dev.yingzhou.app.player.kernel.KernelSelectionRules.autoPick(
                 item.data.url, item.data.format, item.data.subtitle,
                 live, KernelRegistry.usableIds(this))
         else null
-        val targetId = when {
-            autoTarget != null -> autoTarget
-            restorePreferred -> preferred
-            else -> kernel.id
-        }
-        if (live == kernelLiveProfile && targetId == kernel.id) return
-        val key = "$targetId:$live"
+        // 设置页改首选/专属项真生效：手动首选就是下次播放的目标核，
+        // 专属项变了同核也重建；仅本集杜比/回退自动切的核同集不抢回。
+        val autoSwitchedSameIdentity = (dolbyAutoSwitched &&
+            dolbySwitchedIdentity == item.identity) ||
+            (fallbackAutoSwitched && fallbackIdentity == item.identity)
+        val targetId = KernelProfileRules.targetId(selection, preferred,
+            kernel.id, autoTarget, autoSwitchedSameIdentity)
+        val option = stored.copy(live = live)
+        if (live == kernelLiveProfile && targetId == kernel.id &&
+            !KernelProfileRules.optionsChanged(appliedKernelOptions, option)) return
+        val key = "$targetId:$live:${option.hashCode()}"
         if (liveProfileFailedKey == key) return
         val old = kernel
         transitioning = true
         try {
-            val option = KernelOptionsStore(this).read().copy(live = live)
             val next = KernelRegistry.create(this, targetId, option)
             old.pause(); old.stop()
             rebind(next)
             old.release()
             kernelLiveProfile = live
+            appliedKernelOptions = option
             liveProfileFailedKey = null
-            if (restorePreferred) {
+            if (!autoSwitchedSameIdentity) {
                 dolbyAutoSwitched = false; fallbackAutoSwitched = false; viaFallback = false
             }
             trace(if (live) "直播缓冲档" else "点播缓冲档", text = targetId)
@@ -1003,7 +1016,16 @@ class PlaybackService : MediaSessionService() {
                     KernelRegistry.usableIds(this))
         } else normalized
         store.write(store.read().copy(preferredKernel = normalized))
-        if (target == kernel.id) { publish(); return Result.success(Unit) }
+        if (target == kernel.id) {
+            // 同核重选也要把设置页改过的专属项真应用，不只打勾。
+            val desired = store.read().copy(live = kernelLiveProfile)
+            if (!KernelProfileRules.optionsChanged(appliedKernelOptions, desired)) {
+                publish(); return Result.success(Unit)
+            }
+            return switchKernel(target, recreate = true).onFailure {
+                store.write(store.read().copy(preferredKernel = previous))
+            }
+        }
         return switchKernel(target).onFailure {
             store.write(store.read().copy(preferredKernel = previous))
         }
@@ -1038,13 +1060,16 @@ class PlaybackService : MediaSessionService() {
         // Stop the old decoder before creating the new one; retained object is idle rollback only.
         transitioning = true
         var next: VideoKernel? = null
+        val previousApplied = appliedKernelOptions
         try {
             // The old view keeps its Surface reference while idle. If creation
             // fails before rebind, preparing the same renderer restores its image.
             old.pause(); old.stop()
             next = KernelRegistry.create(this, targetId, option)
-            if (item != null) rollback = Rollback(old, item, position, speed, playing)
+            if (item != null) rollback = Rollback(old, item, position, speed, playing,
+                appliedKernelOptions)
             rebind(next)
+            appliedKernelOptions = option
             next.exoPlayer().setPlaybackSpeed(speed)
             if (item != null) {
                 next.prepare(item.data, item.identity.toString(), item.title, item.episodeName, position)
@@ -1054,6 +1079,7 @@ class PlaybackService : MediaSessionService() {
             switchError = null
         } catch (e: Throwable) {
             if (kernel !== old) rebind(old)
+            appliedKernelOptions = previousApplied
             next?.let { runCatching { it.release() } }
             rollback = null
             if (item != null) {
@@ -1081,6 +1107,7 @@ class PlaybackService : MediaSessionService() {
         try {
             failed.pause(); failed.stop(); failed.attachSurface(null)
             rebind(saved.old)
+            appliedKernelOptions = saved.appliedOptions
             failed.release()
             current = saved.item
             kernel.exoPlayer().setPlaybackSpeed(saved.speed)

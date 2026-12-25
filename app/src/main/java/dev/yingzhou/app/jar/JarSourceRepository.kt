@@ -40,7 +40,6 @@ class JarSourceRepository(rawContext: Context, private val subscriptions: Subscr
         // 同一 spider 实例非线程安全（Guard 内层状态），内容调用串行；代理不走此锁。
         val callLock = kotlinx.coroutines.sync.Mutex()
     }
-    private val holders = ConcurrentHashMap<String, Holder>()
     private val instances = ConcurrentHashMap<String, Instance>()
     private fun gatewayBase(): String = bridge.gatewayPort.takeIf { it > 0 }?.let { "http://127.0.0.1:$it" }.orEmpty()
     private suspend fun instance(site: SubscriptionSite): Instance = withContext(Dispatchers.IO) {
@@ -52,23 +51,16 @@ class JarSourceRepository(rawContext: Context, private val subscriptions: Subscr
         val key = "jar:${site.id}:$fingerprint"
         instances[key] ?: synchronized(instances) {
             instances[key] ?: guarded(site, "load") {
-                val holder = holders[file.name] ?: run {
-                    val trusted = File(context.filesDir,"subscriptions/resources").canonicalFile
-                    require(file.canonicalFile.parentFile == trusted) { "JAR不在可信私有目录" }
-                    check(file.setReadOnly()) { "动态代码只读策略失败" }
-                    val optimized = File(context.codeCacheDir,"catvod").apply { mkdirs() }
-                    val loader = DexClassLoader(file.absolutePath, optimized.absolutePath,
-                        JarNativeAssets.extract(context, file), context.classLoader)
-                    val h = Holder(loader,file)
-                    // Missing Init is allowed; an existing but failing Init is an explicit runtime error.
-                    val init = try { loader.loadClass("com.github.catvod.spider.Init") } catch (_: ClassNotFoundException) { null }
-                    init?.getMethod("init", Context::class.java)?.invoke(null,appContext)
-                    holders[file.name] = h
-                    h
-                }
+                // One loader + one Init per jar process-wide (JarLoaderRegistry):
+                // a second DexClassLoader for a Guard jar breaks its JNI natives.
+                val holder = Holder(JarLoaderRegistry.loader(context, file, appContext), file)
                 val name = if (site.api.startsWith("csp_")) "com.github.catvod.spider.${site.api.removePrefix("csp_")}" else site.api
                 val spiderClass = holder.loader.loadClass(name)
-                val spider = spiderClass.getDeclaredConstructor().newInstance()
+                // Guard constructor delegates to Init.getSpider (native);
+                // run it with the jar loader as TCCL like FongMi.
+                val spider = JarLoaderRegistry.withContextClassLoader(holder.loader) {
+                    spiderClass.getDeclaredConstructor().newInstance()
+                }
                 val api = object : SpiderApi() {
                     override fun getAddress(local: Boolean): String = gatewayBase().ifBlank { error("媒体代理尚未就绪") }
                     override fun getPort(): String = bridge.gatewayPort.toString()
@@ -80,8 +72,10 @@ class JarSourceRepository(rawContext: Context, private val subscriptions: Subscr
                 SpiderBridge.bindHost(spider, site.key, api)
                 val init = spiderClass.methods.firstOrNull { it.name == "init" && it.parameterTypes.contentEquals(arrayOf(Context::class.java,String::class.java)) }
                 val spiderContext = GuardHostContext.spiderContext(context, appContext, site.api)
-                if (init != null) init.invoke(spider,spiderContext, resolvedExtend(site))
-                else spiderClass.getMethod("init",Context::class.java).invoke(spider,spiderContext)
+                JarLoaderRegistry.withContextClassLoader(holder.loader) {
+                    if (init != null) init.invoke(spider,spiderContext, resolvedExtend(site))
+                    else spiderClass.getMethod("init",Context::class.java).invoke(spider,spiderContext)
+                }
                 // Guard 内层也可能在 init() 里才创建：init 后再绑一次（幂等），
                 // 否则内层 siteKey/spiderApi 为空，detailContent 等委托调用全空。
                 SpiderBridge.bindHost(spider, site.key, api)
@@ -111,7 +105,9 @@ class JarSourceRepository(rawContext: Context, private val subscriptions: Subscr
         val (data, _) = call(site, "action", action)
         return data.toString()
     }
-    private fun proxy(instance: Instance, params: Map<String,String>): Array<*>? {
+    private fun proxy(instance: Instance, params: Map<String,String>): Array<*>? =
+        JarLoaderRegistry.withContextClassLoader(instance.holder.loader) { proxyInner(instance, params) }
+    private fun proxyInner(instance: Instance, params: Map<String,String>): Array<*>? {
         val s = instance.spider
         val own = s.javaClass.methods.firstOrNull { it.name in setOf("localProxy","proxyLocal","proxy") &&
             it.parameterCount == 1 && Map::class.java.isAssignableFrom(it.parameterTypes[0]) && it.declaringClass != Spider::class.java }
@@ -133,7 +129,9 @@ class JarSourceRepository(rawContext: Context, private val subscriptions: Subscr
                 // Unimplemented content methods are empty results (FongMi semantics),
                 // e.g. Guard sites whose inner spider has no detailContent.
                 if (method == null) return@guarded JSONObject() to instance
-                val result = method.invoke(instance.spider,*args)?.toString()
+                val result = JarLoaderRegistry.withContextClassLoader(instance.holder.loader) {
+                    method.invoke(instance.spider,*args)?.toString()
+                }
                 SpiderBridge.parseResult(result) to instance
             } } finally { instance.callLock.unlock() }
         }
@@ -177,8 +175,15 @@ class JarSourceRepository(rawContext: Context, private val subscriptions: Subscr
         val human=when {
             // 宿主侧已翻成人话的错误（如返回网页/无法解析）原样透传，不再盖成泛泛的 JAR 失败。
             cause is YingzhouException -> cause.message.orEmpty()
-            cause is ClassNotFoundException || cause is NoClassDefFoundError ->
-                "spider 类 ${site.api} 不在 JAR 里，接口与 JAR 版本可能对不上，请更新接口"
+            cause is ClassNotFoundException || cause is NoClassDefFoundError -> {
+                val missing = cause.message.orEmpty().substringBefore(' ').trim()
+                    .removePrefix("L").removeSuffix(";").replace('/', '.')
+                val spiderName = site.api.removePrefix("csp_")
+                if (missing.isBlank() || missing.endsWith(spiderName))
+                    "spider 类 ${site.api} 不在 JAR 里，接口与 JAR 版本可能对不上，请更新接口"
+                else
+                    "JAR 内层缺少类 $missing（宿主兼容层或 Guard 内层未就绪），不是接口类本身缺失"
+            }
             cause is UnsatisfiedLinkError ->
                 "JAR 的 native 库加载失败，此 Guard 包可能与本机架构/系统不兼容"
             cause is ClassCastException ->

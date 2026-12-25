@@ -157,9 +157,10 @@ fun RefinedNavHost() {
         if (AppGraph.settings.sourceFingerprint() != beforeManage && (route is UiRoute.Interfaces || route is UiRoute.Custom)) reload++
         route = stack.lastOrNull(); stack = stack.dropLast(if (stack.isEmpty()) 0 else 1)
     }
-    // 卡片点击统一分发（全部入口共用）：哥哥拍板点视频直接进入播放起播，
-    // 取代优化54先预览；folder 仍进文件夹列表。详情预览保留次入口
-    // （播放页「详情预览」钮、收藏/历史点开、深链）。判定走
+    // 卡片点击统一分发（全部入口共用）：哥哥 2026-12-26 定点视频
+    // 先进入选择界面不直接播放（封面形态、继续播放/选集才播）；
+    // folder 仍进文件夹列表，继续播放/直播/小窗放大等明确播放
+    // 意图仍直达起播。判定走
     // SkeletonWiring.decideTap，文件夹只认协议 vod_tag（FolderRules）。
     val openVod: (Vod, SourceSearchResult?) -> Unit = { vod, target ->
         val decision = dev.yingzhou.app.ui.upgrade20261224.SkeletonWiring.decideTap(
@@ -250,7 +251,7 @@ fun RefinedNavHost() {
                         push(UiRoute.Folder(recorded))
                     } else {
                         // 收藏/历史点开是详情预览保留入口；「继续播放」直达播放器续播。
-                        // py 书架带章节坐标时直达该章目录位（小说/漫画不走视频取链）。
+                        // 书阁带章节坐标时直达该章目录位（小说/漫画不走视频取链）。
                         push(when {
                             resume && group >= 0 && episode >= 0 ->
                                 UiRoute.Player(vodId, group, episode)
@@ -321,9 +322,16 @@ fun RefinedNavHost() {
             })
         val activeTheme = if (route == null && tab == RootTab.HOME) activeLibraryTheme else null
         val allowPersonal = route != UiRoute.HomeTheme
-        HomePresentation(activeTheme, allowPersonal = allowPersonal) {
+        // 壁纸禁区（2026-12-26 哥哥定）：主界面沉浸与播放界面（含选择/
+        // 详情界面）不受个人壁纸影响——不铺图、轮播氛围背景照常跟随、
+        // 面板不透明、配色字影回无壁纸档；其余页面壁纸只作背景。
+        val wallpaperFree = !wallpaperAppliesToZone(
+            isHome = route == null && tab == RootTab.HOME,
+            isPlayback = route is UiRoute.Player || route is UiRoute.Detail)
+        HomePresentation(activeTheme, allowPersonal = allowPersonal,
+            wallpaperExcluded = wallpaperFree) {
         // 根表面：壁纸启用时全屏铺图，否则主题氛围背景（见 PageAppearanceSurface）。
-        PageAppearanceSurface(Modifier.fillMaxSize()) {
+        PageAppearanceSurface(Modifier.fillMaxSize(), wallpaperEnabled = !wallpaperFree) {
         val clearance = if (route == null && tab.hasRootBar) bottomBarClearance() else 0.dp
         CompositionLocalProvider(LocalBottomBarClearance provides clearance) {
         Scaffold(containerColor = Color.Transparent, contentWindowInsets = WindowInsets(0, 0, 0, 0)) { _ ->
@@ -457,7 +465,7 @@ fun RefinedNavHost() {
                                     onPlay = { result -> openVod(result.vod, result) },
                                     onBack = pop)
                                 UiRoute.Logs -> LogScreen(pop)
-                                UiRoute.HomeTheme -> AppearanceCenter(pop, homeVm, onTelegram = { push(UiRoute.Telegram) }, onCloudPan = { push(UiRoute.CloudPan) })
+                                UiRoute.HomeTheme -> AppearanceCenter(pop, homeVm)
                                 UiRoute.PlaybackSettings -> PlaybackPreferencesScreen(pop)
                                 UiRoute.CloudPan -> dev.yingzhou.app.ui.settings.CloudPanScreen(pop)
                                 UiRoute.Telegram -> TelegramScreen(pop)
@@ -617,6 +625,7 @@ private fun FloatingOrbs(
                         dev.yingzhou.app.ui.floating.AudioOrbRules.timeLabel(musicState.durationMs)
                     else "",
                 error = musicState.error,
+                shuffle = musicState.repeatMode == dev.yingzhou.app.music.MusicRepeatMode.SHUFFLE,
             ),
             stackIndex = 0,
             onToggle = { musicPlayer.togglePlay() },
@@ -624,6 +633,7 @@ private fun FloatingOrbs(
             onReturnZone = onReturnMusic,
             onNext = { musicPlayer.next() },
             onPrevious = { musicPlayer.previous() },
+            onToggleShuffle = { musicPlayer.setShuffle(musicState.repeatMode != dev.yingzhou.app.music.MusicRepeatMode.SHUFFLE) },
         )
     }
     if (speechOrbVisible) {

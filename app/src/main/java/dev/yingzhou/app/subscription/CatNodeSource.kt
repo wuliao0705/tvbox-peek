@@ -27,8 +27,9 @@ object CatNodeSource {
         val query = url.substringAfter('?', "").substringBefore('#')
             .takeIf { it.isNotBlank() }?.let { "?$it" }.orEmpty()
         return when {
-            clean.endsWith("index.js.md5", true) ->
-                clean.removeSuffix(".md5").removeSuffix(".MD5") + query
+            // endsWith 忽略大小写、removeSuffix 不忽略：.Md5 混合大小写
+            // 此前剥不掉，js 地址仍指向 md5 文件。按长度截断。
+            clean.endsWith("index.js.md5", true) -> clean.dropLast(4) + query
             clean.endsWith("/index.js", true) -> clean + query
             else -> ""
         }
@@ -39,7 +40,7 @@ object CatNodeSource {
     fun bundleOf(url: String, text: String): Bundle? {
         val js = jsUrlOf(url)
         if (js.isBlank()) return null
-        val md5 = text.trim().lowercase().substringBefore(' ').substringBefore('\t')
+        val md5 = text.removePrefix("\uFEFF").trim().lowercase().substringBefore(' ').substringBefore('\t')
             .substringBefore('\n').trim()
         val expected = if (md5.matches(Regex("[0-9a-f]{32}"))) md5 else ""
         if (url.substringBefore('?').endsWith(".md5", true) && expected.isBlank()) return null

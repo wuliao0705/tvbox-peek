@@ -301,6 +301,7 @@ fun GlassBottomBar(selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifi
                         width = if (returnHome || (pluginAction && itemIndex == selectableLast + 1))
                             cellWidths[itemIndex] - 2.dp else cellWidths[itemIndex],
                         style = style,
+                        design = LocalBottomBarDesign.current,
                         reducedMotion = reducedMotion,
                         unselectedAlpha = treat.unselectedAlpha,
                         onClick = {
@@ -340,6 +341,7 @@ private fun GlassNavItem(
     isAction: Boolean = returnHome,
     width: Dp,
     style: String,
+    design: BottomBarDesign = BottomBarDesign(),
     reducedMotion: Boolean,
     unselectedAlpha: Float,
     onClick: () -> Unit,
@@ -380,22 +382,24 @@ private fun GlassNavItem(
         // 选中项图标进彩色渐变图标块（每功能固定配色，与首页/设置
         // 同语言），未选中保持线性图标；选中信号三重：透镜+图标块+
         // 标签加粗，不再另加航迹线（minimal 档 dock 底线保留）。
+        // 底部导航栏设计真生效：显示方式/图标大小/选中彩色块由设置消费。
+        val iconDp = when (design.iconSize) { "small" -> 24.dp; "large" -> 34.dp; else -> 30.dp }
         Column(horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Box(Modifier.size(30.dp).graphicsLayer {
+            if (design.labelMode != "text") Box(Modifier.size(iconDp).graphicsLayer {
                 scaleX = glyphScale.value; scaleY = glyphScale.value
             }, contentAlignment = Alignment.Center) {
-                if (selected) {
+                if (selected && design.selectedTile) {
                     YzGlassIconTile(
                         glyph = glyphName, seed = title,
-                        size = 30.dp, active = true)
+                        size = iconDp, active = true)
                 } else {
                     Icon(appGlyph(glyphName), null,
-                        Modifier.size(YzChromeSpec.dockIconDp.dp),
+                        Modifier.size(iconDp - 6.dp),
                         tint = color)
                 }
             }
-            Text(displayTitle, color = color,
+            if (design.labelMode != "icon") Text(displayTitle, color = color,
                 style = MaterialTheme.typography.labelSmall.copy(
                     shadow = null,
                     letterSpacing = if (selected) .6.sp else .2.sp),

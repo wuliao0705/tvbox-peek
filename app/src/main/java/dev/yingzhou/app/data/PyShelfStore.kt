@@ -142,7 +142,7 @@ class PyShelfStore(context: Context) {
     }
 }
 
-/** py 书架纯规则（可单测，不碰 Android/JSON）：合并、排序、封顶、进度。 */
+/** 书阁纯规则（可单测，不碰 Android/JSON）：合并、排序、封顶、进度。 */
 object PyShelfRules {
     const val KIND_NOVEL = "novel"
     const val KIND_COMIC = "comic"
@@ -231,4 +231,8 @@ object PyShelfRules {
 
     fun kindLabel(kind: String): String =
         if (normalizeKind(kind) == KIND_COMIC) "漫画" else "小说"
+
+    /** 书阁两区块：小说区只放小说、漫画区只放漫画，未知 kind 归小说不丢条目。 */
+    fun section(entries: List<PyShelfStore.Entry>, kind: String): List<PyShelfStore.Entry> =
+        entries.filter { normalizeKind(it.kind) == normalizeKind(kind) }
 }

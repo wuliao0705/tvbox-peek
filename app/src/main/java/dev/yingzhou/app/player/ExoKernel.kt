@@ -47,9 +47,19 @@ class ExoKernel(context: Context, private val options: dev.yingzhou.app.player.k
         androidx.media3.exoplayer.upstream.DefaultBandwidthMeter.Builder(appContext).build()
 
     // Only PlaybackService constructs this kernel. UI views never own/release it.
+    // Media3 细化（androidx/media DefaultTrackSelector）：隧道播放
+    // setTunnelingEnabled（TV/盒子音视频隧道直通，手机默认关）、
+    // 自适应上限 setMaxVideoSize。构造期定型，下次播放生效。
+    private val trackSelector = androidx.media3.exoplayer.trackselection.DefaultTrackSelector(appContext).apply {
+        setParameters(buildUponParameters()
+            .setTunnelingEnabled(options.exoTunneling)
+            .setMaxVideoSize(options.exoMaxVideo.w, options.exoMaxVideo.h)
+            .build())
+    }
     private val player: ExoPlayer = ExoPlayer.Builder(appContext)
+        .setTrackSelector(trackSelector)
         .setRenderersFactory(androidx.media3.exoplayer.DefaultRenderersFactory(appContext)
-            .setEnableDecoderFallback(true).setMediaCodecSelector { mime, secure, tunneling ->
+            .setEnableDecoderFallback(options.exoDecoderFallback).setMediaCodecSelector { mime, secure, tunneling ->
                 val codecs = androidx.media3.exoplayer.mediacodec.MediaCodecSelector.DEFAULT
                     .getDecoderInfos(mime, secure, tunneling)
                 when (options.decoderMode) {
@@ -91,7 +101,7 @@ class ExoKernel(context: Context, private val options: dev.yingzhou.app.player.k
             // 快退一步就要重新取片等缓冲；保留已播 10 秒并从关键帧起留，
             // 快退落点直接命中内存缓冲（39 深研·播放器批，官方 setBackBuffer）。
             // 直播不留回退缓冲：已播分片对追边缘无用，只占内存。
-            .setBackBuffer(if (options.live) 0 else 10_000, !options.live)
+            .setBackBuffer(if (options.live) 0 else options.exoBackBufferSec*1000, !options.live && options.exoBackBufferSec>0)
             .build())
         .build().apply {
         setAudioAttributes(androidx.media3.common.AudioAttributes.Builder()
@@ -99,6 +109,19 @@ class ExoKernel(context: Context, private val options: dev.yingzhou.app.player.k
             .setContentType(androidx.media3.common.C.AUDIO_CONTENT_TYPE_MOVIE).build(), options.audioFocus)
         setHandleAudioBecomingNoisy(true)
         setWakeMode(androidx.media3.common.C.WAKE_MODE_NETWORK)
+        // 音频卸载（AudioOffloadPreferences）：支持的设备把音频解码
+        // 交 DSP 省电；不支持自动不卸载，不挡播放。默认关。
+        runCatching {
+            trackSelectionParameters = trackSelectionParameters.buildUpon()
+                .setAudioOffloadPreferences(
+                    androidx.media3.common.TrackSelectionParameters.AudioOffloadPreferences.DEFAULT
+                        .buildUpon()
+                        .setAudioOffloadMode(if (options.exoAudioOffload)
+                            androidx.media3.common.TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_ENABLED
+                        else androidx.media3.common.TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED)
+                        .build())
+                .build()
+        }
     }
     private var released = false
     // 响度均衡（学 MyDouyin）：系统 LoudnessEnhancer 挂本播放器音频会话，

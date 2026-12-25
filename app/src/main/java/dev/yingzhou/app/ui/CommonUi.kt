@@ -261,8 +261,15 @@ fun InlineEmptyState(
                         spotColor = c.primary.copy(alpha = .16f))
                     .clip(YzShape.prowControl)
                     .background(
-                        Brush.radialGradient(
-                            listOf(c.primary.copy(alpha = .24f), c.primary.copy(alpha = .06f)),
+                        // 空态图标座全 App 同口径：按标题确定性彩色液态渐变。
+                        Brush.linearGradient(
+                            YzGlassIconPalette.huePair(title).let { pair ->
+                                listOf(
+                                    Color.hsl((pair.startHue - 14f + 360f) % 360f, .72f, .62f),
+                                    Color.hsl(pair.startHue % 360f, .72f, .50f),
+                                    Color.hsl(pair.endHue % 360f, .72f, .40f),
+                                )
+                            },
                         ),
                     )
                     .border(1.dp, yzEdgeBrush(LocalThemeDark.current, c.primary,
@@ -270,7 +277,7 @@ fun InlineEmptyState(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(icon, contentDescription = null, modifier = Modifier.size(YzIcon.standard),
-                    tint = c.primary)
+                    tint = Color.White)
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(title, style = MaterialTheme.typography.titleSmall,
