@@ -178,31 +178,35 @@ class PlayerControlsRulesTest {
         assertEquals(0f, PlayerControlsRules.accentLightenFraction(0.60f), 0.001f)
     }
 
-    @Test fun `landscape edge key layout episodes top right more bottom`() {
-        // 选集恒右上角；切换播放源/更多/播放信息不显示在顶右，
-        // 更多在底边、内核与播放信息收进更多面板。
-        assertEquals(listOf("episodes"),
+    @Test fun `landscape edge key layout more top right episodes bottom left`() {
+        // 更多恒右上角、选集恒左下角（哥哥 2026-12-26 定）。
+        assertEquals(listOf("more"),
             PlayerControlsRules.topRightKeyOrder)
         assertEquals(
-            listOf("seek-back-10", "seek-forward-10",
-                "speed", "danmaku", "more", "exit-fullscreen"),
+            listOf("episodes", "seek-back-10", "seek-forward-10",
+                "danmaku", "subtitle", "timer", "speed", "exit-fullscreen"),
             PlayerControlsRules.fullscreenBottomKeyOrder)
-        assertEquals(2, PlayerControlsRules.FULLSCREEN_BOTTOM_LEFT_KEYS)
+        assertEquals(4, PlayerControlsRules.FULLSCREEN_BOTTOM_LEFT_KEYS)
         val fs = PlayerControlsRules.planeKeys(true)
         assertEquals(fs.size, fs.toSet().size)
         assertTrue(fs.containsAll(listOf("danmaku",
             "ratio", "lock-controls", "more")))
-        // 定时/字幕/音轨收进更多面板，横屏底边不摆。
-        assertFalse(fs.contains("timer"))
-        assertFalse(fs.contains("subtitle"))
+        // 横屏底边补字幕/定时真键；竖屏不摆、收进更多面板。
+        assertTrue(fs.contains("timer"))
+        assertTrue(fs.contains("subtitle"))
+        assertFalse(PlayerControlsRules.planeKeys(false).contains("timer"))
+        assertFalse(PlayerControlsRules.planeKeys(false).contains("subtitle"))
+        assertFalse(PlayerControlsRules.planeKeys(false).contains("ratio"))
+        assertFalse(PlayerControlsRules.planeKeys(false).contains("lock-controls"))
         assertFalse(fs.contains("audio-track"))
-        assertTrue(PlayerControlsRules.fullscreenBottomKeyOrder.contains("more"))
+        assertFalse(PlayerControlsRules.fullscreenBottomKeyOrder.contains("more"))
         assertFalse(fs.contains("kernel-switch"))
         assertFalse(fs.contains("playback-info"))
         assertTrue(fs.contains("episodes"))
-        assertEquals(listOf("back", "episodes", "speed", "more", "fullscreen"),
+        assertEquals(listOf("back", "more", "episodes", "seek-back-10",
+            "seek-forward-10", "danmaku", "speed", "fullscreen"),
             PlayerControlsRules.planeKeys(false))
-        assertFalse(PlayerControlsRules.planeKeys(false).contains("danmaku"))
+        assertTrue(PlayerControlsRules.planeKeys(false).contains("danmaku"))
         // 横屏边距贴最边上（4），仍宽于竖屏（2）。
         val f = PlayerControlsRules.metrics(PlayerControlsRules.Mode.FULLSCREEN)
         assertEquals(4, f.horizontalPadding)
@@ -237,5 +241,11 @@ class PlayerControlsRulesTest {
         assertEquals(13, PlayerControlsRules.KERNEL_DROPDOWN_SP)
         // 四档总高不超 180dp，不遮画面中央。
         assertTrue(PlayerControlsRules.KERNEL_DROPDOWN_ITEM_DP * 4 <= 180)
+    }
+
+    @Test fun `narrow portrait episode dock label compacts`() {
+        assertTrue(PlayerControlsRules.compactEpisodeDockLabel(360f, false))
+        assertFalse(PlayerControlsRules.compactEpisodeDockLabel(480f, false))
+        assertFalse(PlayerControlsRules.compactEpisodeDockLabel(360f, true))
     }
 }

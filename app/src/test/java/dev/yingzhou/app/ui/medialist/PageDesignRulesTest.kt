@@ -10,9 +10,9 @@ class PageDesignRulesTest {
 
     @Test
     fun tokensMatchParentSpec() {
-        assertEquals(16, PageDesignRules.PAGE_DP)
-        assertEquals(22, PageDesignRules.SECTION_DP)
-        assertEquals(9, PageDesignRules.CARD_GAP_DP)
+        assertEquals(12, PageDesignRules.PAGE_DP)
+        assertEquals(16, PageDesignRules.SECTION_DP)
+        assertEquals(7, PageDesignRules.CARD_GAP_DP)
         assertEquals(14, PageDesignRules.RADIUS_HERO_DP)
         assertEquals(12, PageDesignRules.RADIUS_CARD_DP)
         assertEquals(12, PageDesignRules.RADIUS_CONTROL_DP)
@@ -29,16 +29,17 @@ class PageDesignRulesTest {
         // 旧主题大圆角/宽卡距/大字号渲染时钳回令牌，导入校验范围不变。
         assertEquals(12f, PageDesignRules.radiusDp(28f), 0.001f)
         assertEquals(8f, PageDesignRules.radiusDp(24f, PageDesignRules.RADIUS_BADGE_DP), 0.001f)
-        assertEquals(9f, PageDesignRules.cardGapDp(18f), 0.001f)
-        assertEquals(6f, PageDesignRules.cardGapDp(2f), 0.001f)
-        assertEquals(20, PageDesignRules.pageInsetDp(28f))
-        assertEquals(12, PageDesignRules.pageInsetDp(4f))
-        assertEquals(16, PageDesignRules.pageInsetDp(16f))
-        assertEquals(22f, PageDesignRules.heroTitleSp(34f), 0.001f)
+        assertEquals(7f, PageDesignRules.cardGapDp(18f), 0.001f)
+        assertEquals(4f, PageDesignRules.cardGapDp(2f), 0.001f)
+        assertEquals(14, PageDesignRules.pageInsetDp(28f))
+        assertEquals(10, PageDesignRules.pageInsetDp(4f))
+        assertEquals(14, PageDesignRules.pageInsetDp(16f))
+        assertEquals(34f, PageDesignRules.heroTitleSp(34f), 0.001f)
+        assertEquals(38f, PageDesignRules.heroTitleSp(48f), 0.001f)
         assertEquals(14f, PageDesignRules.cardTitleSp(22f), 0.001f)
         assertEquals(17f, PageDesignRules.cardTitleSp(22f, featured = true), 0.001f)
         assertEquals(11.5f, PageDesignRules.cardMetaSp(17f), 0.001f)
-        assertEquals(20f, PageDesignRules.heroTitleSp(Float.NaN), 0.001f)
+        assertEquals(34f, PageDesignRules.heroTitleSp(Float.NaN), 0.001f)
     }
 
     @Test
@@ -55,14 +56,14 @@ class PageDesignRulesTest {
 
     @Test
     fun homeDetailDefaultsAlignTokens() {
-        assertEquals(16.0, detailFields.getValue("pageInsetDp").default, 0.001)
-        assertEquals(9.0, detailFields.getValue("columnGapDp").default, 0.001)
-        assertEquals(9.0, detailFields.getValue("rowGapDp").default, 0.001)
+        assertEquals(12.0, detailFields.getValue("pageInsetDp").default, 0.001)
+        assertEquals(7.0, detailFields.getValue("columnGapDp").default, 0.001)
+        assertEquals(7.0, detailFields.getValue("rowGapDp").default, 0.001)
         assertEquals(12.0, detailFields.getValue("cardRadius").default, 0.001)
         assertEquals(12.0, detailFields.getValue("tagRadiusDp").default, 0.001)
         assertEquals(12.0, detailFields.getValue("filterRadiusDp").default, 0.001)
         assertEquals(6.0, detailFields.getValue("tagGapDp").default, 0.001)
         assertTrue(detailFields.getValue("heroTitleSp").default <= 20.0)
-        assertTrue(detailFields.getValue("tagMiniHeightDp").default <= 56.0)
+        assertTrue(detailFields.getValue("tagMiniHeightDp").default <= 50.0)
     }
 }

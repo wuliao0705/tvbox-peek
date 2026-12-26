@@ -109,6 +109,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.legado.app.ui.widget.compose.BookCoverImage
+import io.legado.app.ui.widget.compose.readableColorOn
 import io.legado.app.ui.widget.compose.releaseComposeImage
 import androidx.compose.ui.zIndex
 import io.legado.app.R
@@ -328,8 +329,15 @@ fun bookInfoComposeStyle(context: Context, coverColor: Int? = null): BookInfoCom
     } else {
         coverAccent.coverTone(saturation = 0.44f, value = 0.18f)
     }
-    val primaryText = context.primaryTextColor
-    val secondaryText = context.secondaryTextColor
+    // 哥哥 2026-12-26：卡面由封面取色、文字色来自主题，两边不匹配时简介发淡看不清。
+    // 按实际落点（页底/内容底/卡面/变体面）校验对比度，不足翻黑/白，次级文字同门槛。
+    val textSurfaces = listOf(
+        Color(pageBackground), Color(contentBackground), Color(surface), Color(variant)
+    )
+    val primaryText = readableColorOn(Color(context.primaryTextColor), textSurfaces).toArgb()
+    val secondaryText = readableColorOn(
+        Color(context.secondaryTextColor), textSurfaces, minContrast = 4.5f
+    ).toArgb()
     return BookInfoComposeStyle(
         colors = BookInfoComposeColors(
             background = Color(pageBackground),

@@ -1,6 +1,8 @@
 package dev.yingzhou.app.ui.detail
 
+import dev.yingzhou.app.recommendation.CommentInfo
 import dev.yingzhou.app.recommendation.RatingInfo
+import dev.yingzhou.app.recommendation.ReviewInfo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -73,7 +75,7 @@ class DetailSectionOrderRulesTest {
             visible(externalAllowed = false))
     }
 
-    @Test fun `badges douban gold tmdb glass spec glass status blue`() {
+    @Test fun `badges platform colors tmdb douban spec glass status blue`() {
         val badges = DetailBadgeRules.build(
             ratings = listOf(
                 RatingInfo("TMDB", 8.4, 1200),
@@ -85,8 +87,8 @@ class DetailSectionOrderRulesTest {
         )
         assertEquals(
             listOf(
-                "豆瓣 ★ 8.7" to HeaderBadgeKind.GOLD_FILLED,
-                "TMDB ★ 8.4" to HeaderBadgeKind.GLASS,
+                "TMDB 8.4" to HeaderBadgeKind.PLATFORM_TMDB,
+                "豆瓣 8.7" to HeaderBadgeKind.PLATFORM_DOUBAN,
                 "4K" to HeaderBadgeKind.GLASS,
                 "杜比视界" to HeaderBadgeKind.GLASS,
                 "连载中 · 更新至12集" to HeaderBadgeKind.STATUS_BLUE,
@@ -124,7 +126,7 @@ class DetailSectionOrderRulesTest {
             externalAllowed = true,
         )
         assertEquals(
-            listOf("站点 ★ 7.5" to HeaderBadgeKind.GLASS),
+            listOf("站点 7.5" to HeaderBadgeKind.GLASS),
             siteOnly.map { it.label to it.kind })
     }
 
@@ -162,5 +164,38 @@ class DetailSectionOrderRulesTest {
         assertTrue(DoubanCommentRules.emptyHint("", true).contains("加载中"))
         assertTrue(DoubanCommentRules.emptyHint("123", false).contains("已匹配"))
         assertTrue(DoubanCommentRules.emptyHint("", false).contains("未匹配"))
+    }
+
+    @Test fun `douban comment sort distribution relative time`() {
+        val comments = listOf(
+            CommentInfo("甲", stars = 5, text = "a", time = "2026-12-20 10:00", votes = 3),
+            CommentInfo("乙", stars = 4, text = "b", time = "2026-12-25 10:00", votes = 9),
+            CommentInfo("丙", stars = 5, text = "c", time = "2026-12-24 10:00", votes = 9),
+        )
+        assertEquals(listOf("乙", "丙", "甲"),
+            DoubanCommentRules.sortComments(comments, 1).map { it.author })
+        assertEquals(listOf("乙", "丙", "甲"),
+            DoubanCommentRules.sortComments(comments, 2).map { it.author })
+        assertEquals(comments, DoubanCommentRules.sortComments(comments, 0))
+        val reviews = listOf(
+            ReviewInfo("旧", "甲", time = "2026-01-01", votes = 50),
+            ReviewInfo("新", "乙", time = "2026-12-01", votes = 1),
+        )
+        assertEquals("旧", DoubanCommentRules.sortReviews(reviews, 0).first().title)
+        assertEquals("新", DoubanCommentRules.sortReviews(reviews, 1).first().title)
+        // 真分布优先；无真分布退样本并标 false。
+        val (real, isReal) = DoubanCommentRules.distributionPercents(
+            RatingInfo("豆瓣", 6.5, 100, listOf(10.0, 20.0, 30.0, 25.0, 15.0)), comments)
+        assertTrue(isReal); assertEquals(30.0, real[2], 0.001)
+        val (sample, sampleReal) = DoubanCommentRules.distributionPercents(null, comments)
+        assertTrue(!sampleReal)
+        assertEquals(200.0 / 3, sample[0], 0.001)
+        assertTrue(DoubanCommentRules.distributionPercents(null, emptyList()).first.isEmpty())
+        assertEquals("今天", DoubanCommentRules.relativeTime("2026-12-26 09:00", "2026-12-26"))
+        assertEquals("昨天", DoubanCommentRules.relativeTime("2026-12-25", "2026-12-26"))
+        assertEquals("6天前", DoubanCommentRules.relativeTime("2026-12-20", "2026-12-26"))
+        assertEquals("2个月前", DoubanCommentRules.relativeTime("2026-10-26", "2026-12-26"))
+        assertEquals("1年前", DoubanCommentRules.relativeTime("2025-12-26", "2026-12-26"))
+        assertEquals("", DoubanCommentRules.relativeTime("", "2026-12-26"))
     }
 }

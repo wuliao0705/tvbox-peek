@@ -770,12 +770,12 @@ class MainActivity : VMBaseActivity<ActivityMainBinding, MainViewModel>(),
         val selectedColor = readableColorIntOn(
             accentColor,
             listOf(selectedSurface),
-            minContrast = 3.5f
+            minContrast = 4.5f
         )
         val unselectedColor = readableColorIntOn(
             secondaryTextColor,
             bottomBackground,
-            minContrast = 3.5f
+            minContrast = 4.5f
         )
         val colors = ColorStateList(
             arrayOf(

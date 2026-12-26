@@ -46,6 +46,50 @@ class WallpaperStateTest {
         assertTrue(!wallpaperAppliesToZone(isHome = true, isPlayback = false))
         assertTrue(!wallpaperAppliesToZone(isHome = false, isPlayback = true))
         assertTrue(wallpaperAppliesToZone(isHome = false, isPlayback = false))
+        // 主界面选「用我的壁纸」后适用，播放界面恒不适用。
+        assertTrue(wallpaperAppliesToZone(isHome = true, isPlayback = false,
+            homeUsesWallpaper = true))
+        assertTrue(!wallpaperAppliesToZone(isHome = true, isPlayback = true,
+            homeUsesWallpaper = true))
+        assertEquals("carousel", AppearanceState().normalized().homeBackgroundMode)
+        assertEquals("carousel", AppearanceState(
+            homeBackgroundMode = "bad").normalized().homeBackgroundMode)
+    }
+
+    @Test fun blockOpacityClampedAndDefaults() {
+        assertEquals(DEFAULT_BLOCK_OPACITY, AppearanceState().normalized().blockOpacity, 0f)
+        assertEquals(.25f, AppearanceState(blockOpacity = .25f).normalized().blockOpacity, 0f)
+        assertEquals(MIN_BLOCK_OPACITY,
+            AppearanceState(blockOpacity = 0f).normalized().blockOpacity, 0f)
+        assertEquals(1f, AppearanceState(blockOpacity = 9f).normalized().blockOpacity, 0f)
+        assertEquals(DEFAULT_BLOCK_OPACITY,
+            AppearanceState(blockOpacity = Float.NaN).normalized().blockOpacity, 0f)
+    }
+
+    @Test fun historyNormalizedCurrentFirstDedupedCapped() {
+        val paths = (1..15).map { "/app/files/appearance/wallpaper-$it.jpg" }
+        val state = AppearanceState(
+            wallpaperPath = paths[2],
+            wallpaperHistory = listOf(paths[0], paths[2], paths[0]) + paths,
+            wallpaperEnabled = true).normalized()
+        assertEquals(paths[2], state.wallpaperHistory.first())
+        assertEquals(state.wallpaperHistory.distinct(), state.wallpaperHistory)
+        assertEquals(WALLPAPER_HISTORY_MAX, state.wallpaperHistory.size)
+        // 移除当前图后历史保留其余，可切换回。
+        val removed = state.copy(wallpaperPath = null,
+            wallpaperHistory = state.wallpaperHistory - paths[2]).normalized()
+        assertTrue(paths[2] !in removed.wallpaperHistory)
+        assertTrue(removed.wallpaperHistory.isNotEmpty())
+    }
+
+    @Test fun blockPanelAlphaFollowsSlider() {
+        // 无壁纸恒实色；密集面用滑杆值保底 .35；普通面更透。
+        assertEquals(1f, blockPanelAlpha(false, true, .1f), 0f)
+        assertEquals(.85f, blockPanelAlpha(true, true, .85f), 0f)
+        assertEquals(.35f, blockPanelAlpha(true, true, .05f), 0f)
+        assertEquals(1f, blockPanelAlpha(true, true, 9f), 0f)
+        assertTrue(blockPanelAlpha(true, false, .85f) <
+            blockPanelAlpha(true, true, .85f))
     }
 
     @Test fun statusLabelFollowsPathAndSwitch() {

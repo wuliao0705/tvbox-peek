@@ -95,5 +95,7 @@ class ImmersiveHeader58Test {
     @Test fun `overview collapse only for long text`() {
         assertTrue(!ImmersiveHeaderRules.overviewCollapseVisible("短简介"))
         assertTrue(ImmersiveHeaderRules.overviewCollapseVisible("长".repeat(200)))
+        // 超过约一行就给展开钮静态读，不只剩跑马灯。
+        assertTrue(ImmersiveHeaderRules.overviewCollapseVisible("长".repeat(60)))
     }
 }

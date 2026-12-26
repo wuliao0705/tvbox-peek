@@ -55,6 +55,10 @@ class HomeRulesTest {
         assertEquals("", HomeRules.heroStatusLine(Vod()))
         assertTrue(HomeRules.heroBadges(Vod(vodName = "普通片")).isEmpty())
         assertEquals("", HomeRules.heroSynopsis(Vod(vodContent = "暂无简介")))
+        // 参考视频层级：短片名大字 34，长片名逐档收小，竖版卡再收一档。
+        assertEquals(38f, HomeRules.heroTitleSp("云初令"), 0.001f)
+        assertEquals(30f, HomeRules.heroTitleSp("一二三四五六七八九十"), 0.001f)
+        assertEquals(28f, HomeRules.heroTitleSp("云初令", compact = true), 0.001f)
     }
 
     @Test
@@ -94,9 +98,10 @@ class HomeRulesTest {
     fun `底部导航隐藏规则首页设置常驻`() {
         assertEquals(listOf("home", "reading", "live", "music", "drama", "settings"),
             NavTabs.visible(emptySet()))
-        assertEquals(NavTabs.ALL, NavTabs.visible(setOf("reading", "live", "music", "drama")))
-        assertEquals("drama", NavTabs.resolveSelected("drama", setOf("drama")))
-        assertEquals(emptySet<String>(), NavTabs.parseHidden("reading,home,recommend"))
+        assertEquals(listOf("home", "settings"),
+            NavTabs.visible(setOf("reading", "live", "music", "drama")))
+        assertEquals("home", NavTabs.resolveSelected("drama", setOf("drama")))
+        assertEquals(setOf("reading"), NavTabs.parseHidden("reading,home,recommend"))
     }
 
     @Test

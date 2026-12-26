@@ -13,10 +13,15 @@ class DayNightAdaptationTest {
         assertTrue(night.opacity < day.opacity)
         assertTrue(night.scrim >= .42f)
         assertTrue(night.blur >= 6f)
-        assertTrue(night.panelAlpha > day.panelAlpha)
-        // 玻璃面板透壁纸但保对比：日 .80/夜 .86，不再近不透明 slab。
-        assertEquals(.80f, day.panelAlpha, .001f)
-        assertEquals(.86f, night.panelAlpha, .001f)
+        // 区块清晰度默认 .85 日夜同值，不再写死日 .80/夜 .86。
+        assertEquals(DEFAULT_BLOCK_OPACITY, day.panelAlpha, .001f)
+        assertEquals(DEFAULT_BLOCK_OPACITY, night.panelAlpha, .001f)
+        // 用户自由调节：滑杆值直达面板不透明度，越界钳制。
+        assertEquals(.3f, wallpaperTreatment(false, .78f, .12f, 4f, .3f).panelAlpha, .001f)
+        assertEquals(.3f, wallpaperTreatment(true, .78f, .12f, 4f, .3f).panelAlpha, .001f)
+        assertEquals(MIN_BLOCK_OPACITY,
+            wallpaperTreatment(false, .78f, .12f, 4f, 0f).panelAlpha, .001f)
+        assertEquals(1f, wallpaperTreatment(false, .78f, .12f, 4f, 2f).panelAlpha, .001f)
     }
 
     @Test fun surfaceLadderIsMonotonicDayAndNight() {

@@ -135,7 +135,7 @@ private fun SearchBookListText(
         Text(
             text = context.getString(R.string.author_show, book.author),
             color = palette.secondaryText,
-            fontSize = 11.5.sp,
+            fontSize = 12.sp,
             fontFamily = palette.bodyFontFamily,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -169,7 +169,7 @@ private fun SearchBookListText(
             Text(
                 text = context.getString(R.string.lasted_show, lasted),
                 color = palette.secondaryText,
-                fontSize = 11.5.sp,
+                fontSize = 12.sp,
                 fontFamily = palette.bodyFontFamily,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -181,7 +181,7 @@ private fun SearchBookListText(
             Text(
                 text = intro,
                 modifier = Modifier.fillMaxWidth(),
-                color = if (rounded) palette.secondaryText else palette.primaryText,
+                color = palette.primaryText,
                 fontSize = 12.sp,
                 lineHeight = 17.sp,
                 fontFamily = palette.bodyFontFamily,

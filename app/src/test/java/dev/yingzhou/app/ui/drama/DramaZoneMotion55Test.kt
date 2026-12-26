@@ -22,16 +22,14 @@ class DramaZoneMotion55Test {
         assertFalse(dramaBottomBarVisible(hasDetail = true, clean = true))
     }
 
-    @Test fun tabDestinationWithoutSiteOpensSources() {
-        // 无源：浏览/收藏不假跳选中态，打开源列表导入/切换；
-        // 精选留空态页，返回主页恒退出。有源四键各归其位。
-        assertEquals(DramaTabDestination.OPEN_SOURCES, dramaTabDestination(1, false))
-        assertEquals(DramaTabDestination.OPEN_SOURCES, dramaTabDestination(2, false))
-        assertEquals(DramaTabDestination.SWITCH_TAB, dramaTabDestination(0, false))
-        assertEquals(DramaTabDestination.EXIT_HOME, dramaTabDestination(3, false))
-        for (index in 0..2)
-            assertEquals(DramaTabDestination.SWITCH_TAB, dramaTabDestination(index, true))
-        assertEquals(DramaTabDestination.EXIT_HOME, dramaTabDestination(3, true))
+    @Test fun tabDestinationIsolatedFromSourcePicker() {
+        // 页签与选源弹层状态隔离：有无源，浏览/收藏都真切页签，
+        // 无源在页签内显空态；选源只由换源键打开。返回主页恒退出。
+        for (hasSite in listOf(false, true)) {
+            for (index in 0..2)
+                assertEquals(DramaTabDestination.SWITCH_TAB, dramaTabDestination(index, hasSite))
+            assertEquals(DramaTabDestination.EXIT_HOME, dramaTabDestination(3, hasSite))
+        }
     }
 
     @Test fun motionHierarchy() {

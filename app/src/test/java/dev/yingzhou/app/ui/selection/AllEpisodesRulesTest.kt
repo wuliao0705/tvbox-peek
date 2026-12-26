@@ -95,11 +95,11 @@ class AllEpisodesRulesTest {
     }
 
     @Test fun `grid columns bounded`() {
-        assertEquals(4, AllEpisodesRules.gridColumns(0f))
-        assertEquals(4, AllEpisodesRules.gridColumns(-10f))
-        assertEquals(3, AllEpisodesRules.gridColumns(200f))
-        assertEquals(4, AllEpisodesRules.gridColumns(354f))
-        assertEquals(6, AllEpisodesRules.gridColumns(1200f))
+        assertEquals(2, AllEpisodesRules.gridColumns(0f))
+        assertEquals(2, AllEpisodesRules.gridColumns(-10f))
+        assertEquals(2, AllEpisodesRules.gridColumns(200f))
+        assertEquals(2, AllEpisodesRules.gridColumns(354f))
+        assertEquals(4, AllEpisodesRules.gridColumns(1200f))
     }
 
     @Test fun `header subtitle joins only real parts`() {

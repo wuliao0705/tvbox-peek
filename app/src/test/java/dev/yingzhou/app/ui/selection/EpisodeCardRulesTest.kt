@@ -58,9 +58,9 @@ class EpisodeCardRulesTest {
 
     @Test fun `card width and grid columns`() {
         // 紧凑小卡（哥哥真机判大黑卡后收小）
-        assertEquals(96, EpisodeCardRules.cardWidthDp(390))
-        assertEquals(124, EpisodeCardRules.cardWidthDp(700))
-        assertEquals(140, EpisodeCardRules.cardWidthDp(1200))
+        assertEquals(164, EpisodeCardRules.cardWidthDp(390))
+        assertEquals(208, EpisodeCardRules.cardWidthDp(700))
+        assertEquals(240, EpisodeCardRules.cardWidthDp(1200))
         assertEquals(2, EpisodeCardRules.gridColumns(320f))
         assertEquals(2, EpisodeCardRules.gridColumns(390f))
         assertEquals(4, EpisodeCardRules.gridColumns(700f))

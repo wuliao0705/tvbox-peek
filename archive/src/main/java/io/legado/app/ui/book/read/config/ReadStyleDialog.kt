@@ -127,15 +127,15 @@ class ReadStyleDialog : ReaderBottomSheetComposeDialogFragment(),
                     )
                     return@Column
                 }
+                StyleLibrarySection(
+                    style = style,
+                    onThemeApplied = { selectedAnim = ReadBook.pageAnim() }
+                )
                 TextMetricSection(style = style)
                 AnimAndToolsSection(
                     style = style,
                     selectedAnim = selectedAnim,
                     onSelectedAnimChange = { selectedAnim = it }
-                )
-                StyleLibrarySection(
-                    style = style,
-                    onThemeApplied = { selectedAnim = ReadBook.pageAnim() }
                 )
             }
         }
@@ -442,17 +442,16 @@ class ReadStyleDialog : ReaderBottomSheetComposeDialogFragment(),
         val context = LocalContext.current
         Column(
             modifier = Modifier
-                .width(62.dp),
+                .width(62.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+                .padding(vertical = 4.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Box(
                 modifier = Modifier
-                    .size(48.dp)
+                    .size(52.dp)
                     .clip(CircleShape)
-                    .combinedClickable(
-                        onClick = onClick,
-                        onLongClick = onLongClick
-                    )
             ) {
                 AndroidView(
                     factory = { viewContext ->
@@ -471,11 +470,15 @@ class ReadStyleDialog : ReaderBottomSheetComposeDialogFragment(),
                     imageView.setTextBold(selected)
                 },
                 onRelease = { it.releaseComposeImage() },
-                modifier = Modifier.size(48.dp)
+                modifier = Modifier.size(52.dp)
             )
+                // AndroidView 会吞触摸：覆盖层必须自己接 combinedClickable，
+                // 空 Box 不消费指针事件，点选/长按仍会落到 ImageView 上丢掉。
+                Box(Modifier.matchParentSize()
+                    .combinedClickable(onClick = onClick, onLongClick = onLongClick))
             }
             Text(
-                text = config.name.ifBlank { stringResource(R.string.text) },
+                text = (if (selected) "✓ " else "") + config.name.ifBlank { stringResource(R.string.text) },
                 color = if (selected) style.accent else style.secondaryText,
                 fontSize = 11.sp,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,

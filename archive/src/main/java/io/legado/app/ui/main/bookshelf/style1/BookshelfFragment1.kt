@@ -205,6 +205,7 @@ class BookshelfFragment1() : BaseBookshelfFragment(R.layout.fragment_bookshelf1)
 
     @Synchronized
     override fun upGroup(data: List<BookGroup>) {
+        if (!isAdded || view == null) return
         // 只保留「全部」一页（无全部组时取第一组兜底），分组数据本身不动，
         // 书架管理页仍可管分组；此处不再摆分组条切换。
         val allOnly = listOfNotNull(
@@ -231,7 +232,9 @@ class BookshelfFragment1() : BaseBookshelfFragment(R.layout.fragment_bookshelf1)
     }
 
     private fun selectSavedGroup() {
+        if (!isAdded || view == null) return
         binding.viewPagerBookshelf.post {
+            if (!isAdded || view == null) return@post
             if (bookGroups.isEmpty()) {
                 binding.topBar.setPrimaryItems(emptyList(), -1)
                 binding.topBar.tagsBar.submitItems(emptyList(), -1)
@@ -252,11 +255,13 @@ class BookshelfFragment1() : BaseBookshelfFragment(R.layout.fragment_bookshelf1)
     }
 
     private fun updateHeaderTitle() {
+        if (!isAdded || view == null) return
         binding.topBar.setTitle(getString(R.string.bookshelf))
         renderGroupSelector()
     }
 
     private fun renderGroupSelector() {
+        if (!isAdded || view == null) return
         // 分组条已删：恒不摆 primaryBar。
         binding.topBar.setPrimaryItems(emptyList(), -1)
         scheduleTopBarOverlayUpdate()
@@ -306,6 +311,7 @@ class BookshelfFragment1() : BaseBookshelfFragment(R.layout.fragment_bookshelf1)
 
 
     private fun switchToGroup(index: Int) {
+        if (!isAdded || view == null) return
         if (index !in bookGroups.indices) return
         currentGroupIndex = index
         binding.viewPagerBookshelf.setCurrentItem(index, false)

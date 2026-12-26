@@ -247,6 +247,11 @@ class BestMatchSplitTest {
             SearchAggregateSort.RELEVANCE, false).first)
     }
 
+    @Test fun `无关首条不标最佳匹配`() {
+        val unrelated = hit("x").copy(titleRank = 3)
+        assertNull(bestMatchSplit(listOf(unrelated, hit("b")),
+            SearchAggregateSort.RELEVANCE, false).first)
+    }
     @Test fun exactModeKeepsOnlyExactAndPrefixHits() {
         val a = source("a")
         val groups = listOf(SourceSearchGroup(a, listOf(
@@ -267,15 +272,25 @@ class BestMatchSplitTest {
         assertTrue(SearchSourceRailSpec.showRail(800, 1))
         assertTrue(SearchSourceRailSpec.showRail(360, 0, always = true))
         assertTrue(SearchSourceRailSpec.showRail(320, 1, always = true))
-        assertTrue(SearchSourceRailSpec.RAIL_WIDTH_DP in 100..124)
+        assertTrue(SearchSourceRailSpec.RAIL_WIDTH_DP in 128..144)
     }
 
     @Test fun searchLayoutDefaultsThreeCardsRow() {
+        // 缺失/未知偏好回三列默认，已存选择照常尊重。
+        assertEquals(SearchResultLayout.THREE, SearchResultLayout.fromPreference(null))
+        assertEquals(SearchResultLayout.THREE, SearchResultLayout.fromPreference("bogus"))
+        assertEquals(SearchResultLayout.CARDS, SearchResultLayout.fromPreference("cards_2"))
+        assertEquals(SearchResultLayout.LIST, SearchResultLayout.fromPreference("list"))
         // 默认三卡一行；可切双列/列表；宽窗网格增一列、列表恒一列。
         assertEquals(3, searchEffectiveColumns(SearchResultLayout.THREE, 360))
         assertEquals(2, searchEffectiveColumns(SearchResultLayout.CARDS, 360))
         assertEquals(1, searchEffectiveColumns(SearchResultLayout.LIST, 360))
         assertEquals(4, searchEffectiveColumns(SearchResultLayout.THREE, 800))
         assertEquals(1, searchEffectiveColumns(SearchResultLayout.LIST, 800))
+        // 右栏实宽过窄减列保卡宽（小屏+左站源栏），未知宽不减。
+        assertEquals(2, searchEffectiveColumns(SearchResultLayout.THREE, 184))
+        assertEquals(3, searchEffectiveColumns(SearchResultLayout.THREE, 224))
+        assertEquals(1, searchEffectiveColumns(SearchResultLayout.CARDS, 160))
+        assertEquals(3, searchEffectiveColumns(SearchResultLayout.THREE, 0))
     }
 }

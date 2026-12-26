@@ -33,6 +33,14 @@ class BadgeTokenRulesTest {
         assertNull(BadgeTokenRules.ageRatingLabel("剧情 家庭"))
     }
 
+    @Test fun `spec labels include every named platform`() {
+        // 详情/播放规格行多平台：明写几个显几个，与 forVod 同口径。
+        assertEquals(
+            listOf("1080P", "优酷", "腾讯视频", "Netflix"),
+            BadgeTokenRules.specLabels(listOf("1080P 优酷 腾讯视频 Netflix")))
+        assertTrue(BadgeTokenRules.specLabels(listOf("普通剧情片")).isEmpty())
+    }
+
     @Test fun `area badge only real area`() {
         assertEquals("中国大陆", BadgeTokenRules.areaLabel("中国大陆"))
         assertNull(BadgeTokenRules.areaLabel(""))
@@ -51,7 +59,7 @@ class BadgeTokenRulesTest {
             area = "中国大陆",
         )
         assertEquals(
-            listOf("豆瓣 ★ 8.7", "TMDB ★ 8.4", "站点 ★ 7.5", "中国大陆",
+            listOf("TMDB 8.4", "豆瓣 8.7", "站点 7.5", "中国大陆",
                 "1080P", "HEVC", "AAC", "中字", "已完结 · 全40集"),
             badges.map { it.label })
     }

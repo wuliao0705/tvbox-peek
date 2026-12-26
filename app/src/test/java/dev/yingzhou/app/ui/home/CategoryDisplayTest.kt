@@ -143,9 +143,9 @@ class CategoryDisplayTest {
         assertTrue(HomeFunctionSheetRules.STRIP_WIDTH_FRACTION in 0.75f..0.85f)
         // 左侧当前源槽固定留位：功能条给源胶囊+间距让宽，
         // 键槽恒 48 不被源名挤小，窄屏少露一键靠横滑。
-        assertEquals(88, HomeFunctionSheetRules.SOURCE_SLOT_DP)
-        assertEquals(232, HomeFunctionSheetRules.stripWidthDp(328))
-        assertEquals(262, HomeFunctionSheetRules.stripWidthDp(358))
+        assertEquals(104, HomeFunctionSheetRules.SOURCE_SLOT_DP)
+        assertEquals(216, HomeFunctionSheetRules.stripWidthDp(328))
+        assertEquals(246, HomeFunctionSheetRules.stripWidthDp(358))
         assertTrue(HomeFunctionSheetRules.stripWidthDp(358) +
             HomeFunctionSheetRules.SOURCE_SLOT_DP +
             HomeFunctionSheetRules.SOURCE_GAP_DP <= 358)
@@ -176,7 +176,7 @@ class CategoryDisplayTest {
         // 图标适配：全行同图标尺寸与键框，图标小于键框不挤压。
         assertTrue(HomeFunctionSheetRules.ICON_SIZE_DP in 16..18)
         assertTrue(HomeFunctionSheetRules.KEY_SLOT_DP >= 48)
-        assertTrue(HomeFunctionSheetRules.KEY_TILE_DP in 30..34)
+        assertTrue(HomeFunctionSheetRules.KEY_TILE_DP in 36..40)
         assertTrue(HomeFunctionSheetRules.KEY_TILE_DP >
             HomeFunctionSheetRules.ICON_SIZE_DP)
         // 三点只开全部大分类网格（紧凑不高），分类显示默认固定：几卡跟随主题、
@@ -269,8 +269,9 @@ class CategoryDisplayTest {
 }
 
 class CategoryFilterWiringTest {
-    @org.junit.Test fun `二级筛选默认展开开关真裁决进分类展开态`() {
-        org.junit.Assert.assertFalse(CategoryDisplayRules
+    @org.junit.Test fun `有二级分类进分类默认展开不用二次点击`() {
+        // 2026-12-26 哥哥定：默认展开；无二级不显示由 hasFilters 门控。
+        org.junit.Assert.assertTrue(CategoryDisplayRules
             .filtersVisibleOnEnterCategory(CategoryDisplayPrefs()))
         org.junit.Assert.assertTrue(CategoryDisplayRules
             .filtersVisibleOnEnterCategory(

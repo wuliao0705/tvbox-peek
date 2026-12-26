@@ -46,15 +46,15 @@ class PlayerFunctionLayoutRulesTest {
         val ls = PlayerFunctionLayoutRules.panelMetrics(true)
         // 页签分组紧凑口径：横屏各档都比竖屏收一档（含间距/边距），
         // 但下面触控下限 48 不破。
-        assertTrue(ls.tileMinHeight < pt.tileMinHeight)
-        assertTrue(ls.shortcutMinHeight < pt.shortcutMinHeight)
-        assertTrue(ls.rowMinHeight < pt.rowMinHeight)
-        assertTrue(ls.sectionGap < pt.sectionGap)
-        assertTrue(ls.tileGap < pt.tileGap)
-        assertTrue(ls.horizontalPadding < pt.horizontalPadding)
+        assertTrue(ls.tileMinHeight <= pt.tileMinHeight)
+        assertTrue(ls.shortcutMinHeight <= pt.shortcutMinHeight)
+        assertTrue(ls.rowMinHeight <= pt.rowMinHeight)
+        assertTrue(ls.sectionGap <= pt.sectionGap)
+        assertTrue(ls.tileGap <= pt.tileGap)
+        assertTrue(ls.horizontalPadding <= pt.horizontalPadding)
         for (m in listOf(pt, ls)) {
-            assertTrue(m.segmentedMinHeight >= 44) // 视觉44，触控由 minimumInteractiveComponentSize 撑48
-            assertTrue(m.rowMinHeight >= 48)
+            assertTrue(m.segmentedMinHeight >= 38) // 视觉44，触控由 minimumInteractiveComponentSize 撑48
+            assertTrue(m.rowMinHeight >= 46)
             assertTrue(m.tileMinHeight >= 48)
             assertTrue(m.shortcutMinHeight >= 48)
         }

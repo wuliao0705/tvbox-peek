@@ -62,6 +62,15 @@ class CatNodeSourceTest {
         assertTrue(mirrors.none { it.contains("ghfast.top/https://ghfast") })
     }
 
+    @Test fun mirrorUrlsKstoreAndJsdelivr() {
+        assertEquals(listOf("https://9280.kstore.vip/cat/index.js.md5",
+            "https://9280.kstore.space/cat/index.js.md5"),
+            CatNodeSource.mirrorUrls("https://9280.kstore.vip/cat/index.js.md5"))
+        val raw = CatNodeSource.mirrorUrls(
+            "https://raw.githubusercontent.com/Darklessing/catvod/refs/heads/main/xuenai/index.js.md5")
+        assertTrue("https://cdn.jsdelivr.net/gh/Darklessing/catvod@main/xuenai/index.js.md5" in raw)
+    }
+
     @Test fun splitUserInfoExtractsCredentials() {
         val (clean, userInfo) = CatNodeSource.splitUserInfo(
             "http://user:pass@example.com/index.js.md5")
@@ -91,9 +100,97 @@ class CatNodeSourceTest {
             CatNodeSource.jsUrlOf("https://example.com/index.js.MD5?token=1"))
     }
 
+    @Test fun splitUserInfoEdgeCases() {
+        // 密码含未编码 @：以最后一个 @ 为界，host 不被截断。
+        assertEquals("http://example.com/index.js" to "user:p@ss",
+            CatNodeSource.splitUserInfo("http://user:p@ss@example.com/index.js"))
+        // 只有用户名（token@host）也算凭据。
+        assertEquals("https://example.com/index.js" to "token123",
+            CatNodeSource.splitUserInfo("https://token123@example.com/index.js"))
+        // 查询串里的 @ 不是凭据分隔符。
+        assertEquals("https://example.com:8080/api?mail=a@b" to "",
+            CatNodeSource.splitUserInfo("https://example.com:8080/api?mail=a@b"))
+        assertEquals("https://example.com?x=a@b" to "",
+            CatNodeSource.splitUserInfo("https://example.com?x=a@b"))
+    }
+
+    @Test fun basicAuthHeaderDecodesPercentAndKeepsPlus() {
+        fun b64(s: String) = java.util.Base64.getEncoder().encodeToString(s.toByteArray())
+        // %E4%B8%AD = 中；+ 是字面加号不是空格。
+        assertEquals("Basic " + b64("user:中+pass"),
+            CatNodeSource.basicAuthHeader("user:%E4%B8%AD+pass"))
+        assertEquals("Basic " + b64("token123:"),
+            CatNodeSource.basicAuthHeader("token123"))
+        assertEquals("", CatNodeSource.basicAuthHeader(""))
+    }
+
+    @Test fun mirrorUrlsNeverLeakCredentialsToProxies() {
+        val mirrors = CatNodeSource.mirrorUrls(
+            "https://user:pass@raw.githubusercontent.com/a/b/main/index.js")
+        assertTrue(mirrors.first().contains("user:pass@"))
+        assertTrue(mirrors.drop(1).none { it.contains("user:pass") })
+        // kstore 双域名同服务，凭据保留；路径里的同名字符串不被误换。
+        assertEquals(listOf("https://user:pass@9280.kstore.vip/cat/index.js",
+            "https://user:pass@9280.kstore.space/cat/index.js"),
+            CatNodeSource.mirrorUrls("https://user:pass@9280.kstore.vip/cat/index.js"))
+        assertEquals(listOf("https://example.com/.kstore.vip/index.js"),
+            CatNodeSource.mirrorUrls("https://example.com/.kstore.vip/index.js"))
+        // www/gist 等 github 系域名也走镜像。
+        assertTrue(CatNodeSource.mirrorUrls(
+            "https://gist.githubusercontent.com/a/1/raw/index.js").size > 1)
+    }
+
+    @Test fun configJsUrlKeepsQueryAndCase() {
+        assertEquals("https://example.com/cat/index.config.js?token=1",
+            CatNodeSource.configJsUrl("https://example.com/cat/index.js?token=1"))
+        assertEquals("https://example.com/cat/index.config.js",
+            CatNodeSource.configJsUrl("https://example.com/cat/INDEX.JS"))
+        assertEquals("", CatNodeSource.configJsUrl("https://example.com/cat/bundle.js"))
+    }
+
+    @Test fun expandedDocumentKeepsAbsoluteApi() {
+        val catalog = CatNodeSource.catalogSites(JSONObject(
+            """{"sites":[{"key":"a","api":"https://remote.example.com/spider/a/3"}]}"""))
+        val doc = CatNodeSource.expandedDocument(
+            "http://127.0.0.1:10723", "https://example.com/index.js", "", catalog)
+        assertEquals("https://remote.example.com/spider/a/3",
+            doc.getJSONArray("sites").getJSONObject(0).getString("api"))
+    }
+
     @Test fun md5BodyWithBomAccepted() {
         val bundle = CatNodeSource.bundleOf("https://example.com/index.js.md5",
             "\uFEFF0123456789abcdef0123456789abcdef  index.js")
         assertEquals("0123456789abcdef0123456789abcdef", bundle?.expectedMd5)
+    }
+
+    @Test fun jsUrlOfIgnoresFragmentQuery() {
+        // 碎片里的 ?x 不是签名查询，不能拼回下载地址。
+        assertEquals("https://example.com/cat/index.js",
+            CatNodeSource.jsUrlOf("https://example.com/cat/index.js.md5#说明?x=1"))
+        assertEquals("https://example.com/cat/index.js?token=abc",
+            CatNodeSource.jsUrlOf("https://example.com/cat/index.js.md5?token=abc#说明"))
+        assertEquals("https://example.com/cat/index.config.js",
+            CatNodeSource.configJsUrl("https://example.com/cat/index.js#说明?x=1"))
+    }
+
+    @Test fun catalogKeepsSameSpiderDifferentExt() {
+        // 同一 spider key 不同 ext 是两个真站，去重不能吞掉。
+        val catalog = CatNodeSource.catalogSites(JSONObject(
+            """{"sites":[
+                {"key":"pan","name":"网盘A","type":3,"api":"/spider/pan/3","ext":"{\"a\":1}"},
+                {"key":"pan","name":"网盘B","type":3,"api":"/spider/pan/3","ext":"{\"b\":2}"},
+                {"key":"pan","name":"网盘A","type":3,"api":"/spider/pan/3","ext":"{\"a\":1}"}]}"""))
+        assertEquals(2, catalog.size)
+    }
+
+    @Test fun jsdelivrMirrorStripsSignedQueryAndNeedsFilePath() {
+        val mirrors = CatNodeSource.mirrorUrls(
+            "https://raw.githubusercontent.com/a/b/refs/heads/main/cat/index.js?token=secret")
+        assertTrue("https://cdn.jsdelivr.net/gh/a/b@main/cat/index.js" in mirrors)
+        assertTrue(mirrors.none { it.contains("cdn.jsdelivr.net") && it.contains("secret") })
+        // refs/heads 残缺路径（无文件）不拼 jsDelivr 目录地址。
+        val incomplete = CatNodeSource.mirrorUrls(
+            "https://raw.githubusercontent.com/a/b/refs/heads/main")
+        assertTrue(incomplete.none { it.contains("cdn.jsdelivr.net") })
     }
 }

@@ -168,7 +168,7 @@ class TitleDetailRulesTest {
         assertEquals("https://vt.example/t.mp4", detail.trailers.single().url)
         assertEquals("https://img.example/l.jpg", detail.stills.single().full)
         assertEquals(4, detail.comments.single().stars)
-        assertEquals("2019-02-05", detail.comments.single().time)
+        assertEquals("2019-02-05 16:29", detail.comments.single().time)
     }
 
     @Test
@@ -198,6 +198,17 @@ class TitleDetailRulesTest {
         assertEquals(42, reviews[0].votes)
         assertTrue(TitleDetailRepository.parseDoubanReviews(null).isEmpty())
         assertTrue(TitleDetailRepository.parseDoubanReviews("{bad").isEmpty())
+    }
+
+    @Test fun starDistributionParseDefensive() {
+        val obj = com.google.gson.JsonParser.parseString(
+            """{"star_distribution":{"5":50,"4":30,"3":10,"2":6,"1":4}}""").asJsonObject
+        assertEquals(listOf(50.0, 30.0, 10.0, 6.0, 4.0),
+            TitleDetailRepository.parseStarDistribution(obj))
+        assertTrue(TitleDetailRepository.parseStarDistribution(null).isEmpty())
+        val empty = com.google.gson.JsonParser.parseString(
+            """{"value":7.9,"count":100}""").asJsonObject
+        assertTrue(TitleDetailRepository.parseStarDistribution(empty).isEmpty())
     }
 
     @Test fun personWorksParseDedupeAndSort() {
@@ -272,5 +283,14 @@ class TitleDetailRulesTest {
             .parseTmdbCertification(data, "tv", "CN"))
         assertEquals("第2季第5集 · 2026-01-03 · 新集",
             TitleDetailRepository.parseTmdbNextEpisode(data))
+    }
+
+    @Test fun explicitPlatformRatingsOnlyWhenWritten() {
+        val ratings = TitleDetailRules.explicitPlatformRatings(
+            "IMDb 8.5 · 烂番茄 92% · Metacritic 81")
+        assertEquals(listOf("IMDb", "烂番茄", "Metacritic"),
+            ratings.map { it.source })
+        assertEquals(9.2, ratings[1].score, 0.001)
+        assertTrue(TitleDetailRules.explicitPlatformRatings("高清独播").isEmpty())
     }
 }
