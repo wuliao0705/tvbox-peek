@@ -123,12 +123,12 @@ internal fun StudioHero(items: List<Vod>, spec: HomeLayoutSpec, onOpen: (Vod) ->
     // 氛围色由当前片取色溶接，主题只影响功能按键等控件色。
     val shade = if (ink.luminance() > .23f) Color.Black else Color.White
     val dim = d.n("heroDim")
-    val titleSize = dev.yingzhou.app.ui.medialist.PageDesignRules.heroTitleSp(d.n("heroTitleSp") * spec.fontScale)
-    val metaSize = d.n("heroMetaSp") * spec.fontScale
-    val textPadding = if (mode == "immersive") 16.dp else 12.dp
+    val titleSize = maxOf(dev.yingzhou.app.ui.medialist.PageDesignRules.heroTitleSp(d.n("heroTitleSp") * spec.fontScale), HomeRules.heroTitleSp("", spec.fontScale, compact = mode == "portrait" || mode == "split"))
+    val metaSize = maxOf(d.n("heroMetaSp"), HomeRules.HERO_STATUS_SP) * spec.fontScale
+    val synopsisSize = HomeRules.HERO_SYNOPSIS_SP * spec.fontScale
+    val textPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 24.dp, top = 12.dp)
     val minimumTextHeight = with(LocalDensity.current) {
-        (titleSize * 1.28f * 2f + metaSize * 1.28f).sp.toDp() +
-            textPadding * 2 + 12.dp
+        (titleSize * 1.18f * 2f + metaSize * 1.28f + synopsisSize * 1.5f * 2f).sp.toDp() + 36.dp + 28.dp
     }
     val gradient = remember(mode, shade, dim) {
         Brush.verticalGradient(
@@ -221,8 +221,8 @@ internal fun StudioHero(items: List<Vod>, spec: HomeLayoutSpec, onOpen: (Vod) ->
                     }
                     val block = if (split) Alignment.CenterEnd else Alignment.BottomStart
                     Column(Modifier.align(block).fillMaxWidth(if (split) .58f else 1f).padding(textPadding),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        HeroText(copy.title,titleSize,ink,d,2)
+                        verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                        HeroText(copy.title,HomeRules.heroTitleSp(copy.title, spec.fontScale, compact = split || mode == "portrait"),ink,d,2)
                         // 文字/徽章显示升级：状态集数行 → 徽章全显行 →
                         // 简介两行，真实有才显（参考图感觉，不照抄布局）。
                         val status = HomeRules.heroStatusLine(vod)
@@ -235,7 +235,7 @@ internal fun StudioHero(items: List<Vod>, spec: HomeLayoutSpec, onOpen: (Vod) ->
                                 HomeRules.heroSynopsis(vod)
                             }
                             if (synopsis.isNotBlank()) {
-                                HeroText(synopsis,metaSize,ink,d,2,
+                                HeroText(synopsis,synopsisSize,ink,d,2,
                                     weight = FontWeight.Normal)
                             }
                         }
@@ -251,7 +251,7 @@ internal fun StudioHero(items: List<Vod>, spec: HomeLayoutSpec, onOpen: (Vod) ->
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.End) {
             Text("${nightIndexText(active)} / ${count.toString().padStart(2, '0')}",
                 fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp,
-                color = c.onSurfaceVariant, modifier = Modifier.padding(end = 8.dp))
+                color = c.onSurface, modifier = Modifier.padding(end = 8.dp))
             when (d.s("indicator")) {
                 "dots" -> StudioHeroDots(active, count)
                 "bar" -> BoxWithConstraints(

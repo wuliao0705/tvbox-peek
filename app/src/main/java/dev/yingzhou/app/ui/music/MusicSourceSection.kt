@@ -28,7 +28,7 @@ import dev.yingzhou.app.ui.YzSwitch
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 // 作者：无聊
-// 音乐音源专区：无内置音源，只管理用户导入的洛雪 / MusicFree 脚本；
+// 音乐音源专区：内置 Audius/Openverse 实时源 + 管理用户导入脚本；
 // 启用/禁用、上下排序定优先序、删除、userVariables 填写（加密存）。
 
 @Composable
@@ -250,7 +250,7 @@ fun MusicSourceSection(repository: MusicRepository, onMessage: (String) -> Unit)
         }
         if (plugins.isEmpty()) {
             InlineEmptyState(
-                "暂无音源脚本", "点上方文件 / 链接 / 粘贴导入；没有内置音源。",
+                "暂无导入音源", "内置 Audius / Openverse 已可搜可播；导入洛雪 / MusicFree 可听中文曲库。",
                 icon = dev.yingzhou.app.ui.appGlyph("code"),
             )
         } else {
@@ -286,7 +286,7 @@ fun MusicSourceSection(repository: MusicRepository, onMessage: (String) -> Unit)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Text("MusicFree 管搜索/榜单/歌词/取链，洛雪只取链。",
+                Text("洛雪源可直接搜歌播放；MusicFree 另带榜单歌单。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f))

@@ -48,6 +48,7 @@ import dev.yingzhou.app.ui.appGlyph
 import dev.yingzhou.app.ui.rememberYzTapHaptic
 import dev.yingzhou.app.ui.yzPressable
 import dev.yingzhou.app.ui.yzLiquidGlass
+import dev.yingzhou.app.ui.YzMarqueeText
 
 // 作者：无聊
 /**
@@ -160,25 +161,24 @@ fun PlaybackFunctionPanel(options: PlaybackDisplayOptions, onOptions: (PlaybackD
                 color = androidx.compose.ui.graphics.Color.Transparent,
                 tonalElevation = 0.dp, shadowElevation = 12.dp) {
                 Column(Modifier.safeDrawingPadding().imePadding()) {
-                    if (!landscape) Box(Modifier.fillMaxWidth().padding(top = 10.dp),
+                    if (!landscape) Box(Modifier.fillMaxWidth().padding(top = 6.dp),
                         contentAlignment = Alignment.Center) {
-                        Spacer(Modifier.size(40.dp, 4.dp)
+                        Spacer(Modifier.size(34.dp, 3.dp)
                             .clip(RoundedCornerShape(2.dp))
                             .background(colors.outlineVariant))
                     }
-                    Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 4.dp),
+                    Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        YzWakeMark(height = 18.dp)
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                            Text("播放功能", style = MaterialTheme.typography.titleMedium,
+                            Text("播放功能", style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold, maxLines = 1)
-                            Text("倍速 ${PlaybackSpeedRules.label(speed)} · ${FunctionPanelRules.ratioLabel(ratio)}" +
+                            YzMarqueeText("倍速 ${PlaybackSpeedRules.label(speed)} · ${FunctionPanelRules.ratioLabel(ratio)}" +
                                 " · 弹幕${if (options.showDanmaku) "开" else "关"}" +
                                 " · 定时${FunctionPanelRules.timerValueLabel(timerLabel)}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = colors.onSurfaceVariant,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                modifier = Modifier.fillMaxWidth())
                         }
                         TextButton(onClick = onDismiss,
                             modifier = Modifier.heightIn(min = 48.dp)) {
@@ -186,15 +186,15 @@ fun PlaybackFunctionPanel(options: PlaybackDisplayOptions, onOptions: (PlaybackD
                                 fontWeight = FontWeight.Bold)
                         }
                     }
-                    // 页签行：彩色图标块 + 文字，选中玻璃金舱。
+                    // 页签行：五签等宽全显（旧横滑把「更多」藏出屏外），
+                    // 图标块+小字竖排，选中玻璃金舱。
                     Row(Modifier.fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = pm.horizontalPadding.dp, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        .padding(horizontal = pm.horizontalPadding.dp, vertical = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         FunctionPanelTabs.tabs.forEach { entry ->
                             val selected = tab == entry
-                            Row(Modifier.yzLiquidGlass(colors,
-                                    RoundedCornerShape(12.dp), selected = selected)
+                            Column(Modifier.weight(1f).yzLiquidGlass(colors,
+                                    RoundedCornerShape(14.dp), selected = selected)
                                 .yzPressable(onClick = { tab = entry },
                                     pressedScale = .96f)
                                 .semantics {
@@ -203,14 +203,14 @@ fun PlaybackFunctionPanel(options: PlaybackDisplayOptions, onOptions: (PlaybackD
                                         if (selected) "，当前页签" else ""
                                 }
                                 .heightIn(min = 48.dp)
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                .padding(horizontal = 2.dp, vertical = 5.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 dev.yingzhou.app.ui.YzGlassIconTile(
                                     glyph = entry.icon, seed = entry.label,
-                                    size = 24.dp, active = selected)
+                                    size = 20.dp, active = selected)
                                 Text(entry.label,
-                                    style = MaterialTheme.typography.labelLarge,
+                                    style = MaterialTheme.typography.labelSmall,
                                     fontWeight = if (selected) FontWeight.Bold
                                         else FontWeight.Medium,
                                     color = if (selected) colors.onPrimary
@@ -221,58 +221,50 @@ fun PlaybackFunctionPanel(options: PlaybackDisplayOptions, onOptions: (PlaybackD
                     }
                     Column(Modifier.fillMaxWidth().weight(1f)
                         .verticalScroll(rememberScrollState(tab))
-                        .padding(horizontal = pm.horizontalPadding.dp, vertical = 4.dp)
-                        .padding(bottom = 10.dp),
+                        .padding(horizontal = pm.horizontalPadding.dp, vertical = 2.dp)
+                        .padding(bottom = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(pm.sectionGap.dp)) {
                         when (tab) {
                         FunctionPanelTabs.Tab.PLAY -> {
-                            // 倍速/定时状态舱 + 一键分段（唯一入口）。
-                            Row(Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(pm.tileGap.dp)) {
-                                // 状态舱点按进自定义对话框（真键，不摆假舱）。
-                                StateTile(pm.tileMinHeight, "speed", "倍速",
-                                    PlaybackSpeedRules.label(speed), speed != 1f,
-                                    chevron = true) { onSpeed() }
-                                StateTile(pm.tileMinHeight, "timer", "定时关闭",
-                                    FunctionPanelRules.timerValueLabel(timerLabel),
-                                    FunctionPanelRules.timerState(timerLabel) !=
-                                        FunctionPanelRules.TimerState.OFF,
-                                    chevron = true) { onTimer() }
+                            // 倍速/定时各一张紧凑玻璃卡：头行当前值+自定义，分段一键档。
+                            Column(Modifier.fillMaxWidth().yzLiquidGlass(colors, RoundedCornerShape(14.dp), elevation = 2.dp)
+                                .padding(horizontal = 10.dp, vertical = 7.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                    dev.yingzhou.app.ui.YzGlassIconTile(glyph = "speed", seed = "倍速", size = 24.dp, active = speed != 1f)
+                                    Text("倍速", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                                    Text(PlaybackSpeedRules.label(speed), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = colors.primary)
+                                    Text("自定义 ›", Modifier.yzPressable(onClick = onSpeed, pressedScale = .96f).padding(horizontal = 4.dp, vertical = 6.dp),
+                                        style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+                                }
+                                Segmented(
+                                    labels = FunctionPanelRules.speedQuickChoices.map { PlaybackSpeedRules.label(it) },
+                                    selectedIndex = FunctionPanelRules.speedQuickChoices.indexOfFirst { FunctionPanelRules.isSpeedSelected(speed, it) },
+                                    semanticsPrefix = "倍速", minHeightDp = pm.segmentedMinHeight,
+                                ) { index -> onSpeedValue(FunctionPanelRules.speedQuickChoices[index]) }
                             }
-                            Segmented(
-                                labels = FunctionPanelRules.speedQuickChoices.map {
-                                    PlaybackSpeedRules.label(it) } + "自定义",
-                                selectedIndex = FunctionPanelRules.speedQuickChoices
-                                    .indexOfFirst {
-                                        FunctionPanelRules.isSpeedSelected(speed, it) }
-                                    .takeIf { it >= 0 }
-                                    ?: if (FunctionPanelRules.isCustomSpeed(speed))
-                                        FunctionPanelRules.speedQuickChoices.size else -1,
-                                semanticsPrefix = "倍速", minHeightDp = pm.segmentedMinHeight,
-                            ) { index ->
-                                if (index < FunctionPanelRules.speedQuickChoices.size)
-                                    onSpeedValue(
-                                        FunctionPanelRules.speedQuickChoices[index])
-                                else onSpeed()
-                            }
-                            Segmented(
-                                labels = FunctionPanelRules.timerQuickMinutes
-                                    .map { "$it 分" } + "播完本集",
-                                selectedIndex = FunctionPanelRules
-                                    .timerQuickSelectedIndex(timerLabel, timerMinutes),
-                                semanticsPrefix = "定时关闭", minHeightDp = pm.segmentedMinHeight,
-                            ) { index ->
-                                if (index < FunctionPanelRules.timerQuickMinutes.size)
-                                    onTimerMinutes(
-                                        FunctionPanelRules.timerQuickMinutes[index])
-                                else onTimerEndOfEpisode()
-                            }
-                            TextButton(onClick = onTimer,
-                                modifier = Modifier.align(Alignment.End)
-                                    .heightIn(min = 48.dp)) {
-                                Text(if (FunctionPanelRules.timerState(timerLabel) ==
-                                        FunctionPanelRules.TimerState.OFF)
-                                    "自定义分钟" else "自定义 / 关闭定时")
+                            Column(Modifier.fillMaxWidth().yzLiquidGlass(colors, RoundedCornerShape(14.dp), elevation = 2.dp)
+                                .padding(horizontal = 10.dp, vertical = 7.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                    dev.yingzhou.app.ui.YzGlassIconTile(glyph = "timer", seed = "定时关闭", size = 24.dp,
+                                        active = FunctionPanelRules.timerState(timerLabel) != FunctionPanelRules.TimerState.OFF)
+                                    Text("定时关闭", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                                    Text(FunctionPanelRules.timerValueLabel(timerLabel), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = colors.primary)
+                                    Text(if (FunctionPanelRules.timerState(timerLabel) == FunctionPanelRules.TimerState.OFF) "自定义 ›" else "自定义/关闭 ›",
+                                        Modifier.yzPressable(onClick = onTimer, pressedScale = .96f).padding(horizontal = 4.dp, vertical = 6.dp),
+                                        style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+                                }
+                                Segmented(
+                                    labels = FunctionPanelRules.timerQuickMinutes.map { "$it 分" } + "播完本集",
+                                    selectedIndex = FunctionPanelRules.timerQuickSelectedIndex(timerLabel, timerMinutes),
+                                    semanticsPrefix = "定时关闭", minHeightDp = pm.segmentedMinHeight,
+                                ) { index ->
+                                    if (index < FunctionPanelRules.timerQuickMinutes.size) onTimerMinutes(FunctionPanelRules.timerQuickMinutes[index])
+                                    else onTimerEndOfEpisode()
+                                }
                             }
                             Row(Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(pm.tileGap.dp)) {
@@ -283,9 +275,6 @@ fun PlaybackFunctionPanel(options: PlaybackDisplayOptions, onOptions: (PlaybackD
                                         onPictureInPicture)
                                 else Spacer(Modifier.weight(1f))
                             }
-                            Text("倍速按剧记忆，下次打开本剧自动恢复；长按画面加速、松开恢复原速。",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.onSurfaceVariant)
                             if (!pipSupported) Text("画中画：当前设备或系统不支持，未提供入口。",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = colors.onSurfaceVariant)
@@ -448,17 +437,6 @@ fun PlaybackFunctionPanel(options: PlaybackDisplayOptions, onOptions: (PlaybackD
                             }
                             // 插件播放功能区宿主位：无启用插件声明
                             // player_action 时不渲染。
-                            FunctionGroup("未接线", caption = "不摆假键") {
-                                Column(Modifier.padding(vertical = 7.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Text("投屏：尚未接线，暂不支持。",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = colors.onSurfaceVariant)
-                                    Text("离线缓存下载：尚未接线，暂不支持（边播边缓存的播放缓存照常工作）。",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = colors.onSurfaceVariant)
-                                }
-                            }
                             dev.yingzhou.app.ui.plugin.PluginPlayerActions(
                                 org.json.JSONObject()
                                     .put("title", pluginTitle)
@@ -484,8 +462,9 @@ private fun ControlHead(icon: String, label: String, value: String) {
             glyph = icon, seed = label, size = 30.dp, active = true)
         Text(label, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.SemiBold, maxLines = 1)
-        Text(value, style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold, color = c.primary, maxLines = 1)
+        YzMarqueeText(value, style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold, color = c.primary,
+            modifier = Modifier.widthIn(max = 160.dp))
     }
 }
 
@@ -498,9 +477,9 @@ private fun Segmented(labels: List<String>, selectedIndex: Int,
     semanticsPrefix: String, minHeightDp: Int = 48, onPick: (Int) -> Unit) {
     val c = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth()
-        .yzLiquidGlass(c, RoundedCornerShape(12.dp), elevation = 2.dp)
-        .padding(3.dp),
-        horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+        .yzLiquidGlass(c, RoundedCornerShape(11.dp), elevation = 1.dp)
+        .padding(2.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp)) {
         labels.forEachIndexed { index, label ->
             val selected = index == selectedIndex
             Box(Modifier.weight(1f)
@@ -519,9 +498,9 @@ private fun Segmented(labels: List<String>, selectedIndex: Int,
                 Row(verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                     if (selected) Icon(appGlyph("check"), null,
-                        Modifier.size(14.dp), tint = c.onPrimary)
-                    Text(label, style = MaterialTheme.typography.labelLarge,
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                        Modifier.size(12.dp), tint = c.onPrimary)
+                    Text(label, style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                         color = if (selected) c.onPrimary else c.onSurfaceVariant,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                         textAlign = TextAlign.Center)
@@ -553,10 +532,10 @@ private fun RowScope.StateTile(minHeightDp: Int, icon: String, label: String, va
             Text(label, style = MaterialTheme.typography.labelMedium,
                 color = if (active || expanded) c.onPrimary.copy(alpha = .75f)
                     else c.onSurfaceVariant, maxLines = 1)
-            Text(value, style = MaterialTheme.typography.titleSmall,
+            YzMarqueeText(value, style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
                 color = if (active || expanded) c.onPrimary else c.onSurfaceVariant,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                modifier = Modifier.fillMaxWidth())
         }
         if (chevron) {
             val chevronAngle by animateFloatAsState(if (expanded) 90f else 0f,
@@ -573,19 +552,21 @@ private fun RowScope.StateTile(minHeightDp: Int, icon: String, label: String, va
 private fun RowScope.Shortcut(minHeightDp: Int, icon: String, label: String, caption: String,
     onClick: () -> Unit) {
     val c = MaterialTheme.colorScheme
-    Column(Modifier.weight(1f).yzLiquidGlass(c, RoundedCornerShape(14.dp))
+    Row(Modifier.weight(1f).yzLiquidGlass(c, RoundedCornerShape(12.dp))
         .yzPressable(onClick = onClick, pressedScale = .96f)
         .semantics { contentDescription = "$label，$caption" }
-        .heightIn(min = minHeightDp.dp).padding(vertical = 8.dp, horizontal = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
-        horizontalAlignment = Alignment.CenterHorizontally) {
-        dev.yingzhou.app.ui.YzGlassIconTile(
-            glyph = icon, seed = label,
-            size = dev.yingzhou.app.ui.YzIconTileSize.large)
-        Text(label, style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = 1)
-        Text(caption, style = MaterialTheme.typography.labelSmall,
-            color = c.onSurfaceVariant, textAlign = TextAlign.Center, maxLines = 1)
+        .heightIn(min = minHeightDp.dp).padding(vertical = 5.dp, horizontal = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)) {
+        dev.yingzhou.app.ui.YzGlassIconTile(glyph = icon, seed = label, size = 26.dp)
+        // 副文案真显示（旧版只进无障碍描述，键面靠猜用途）。
+        Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
+            Text(label, style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+            if (caption.isNotBlank()) Text(caption,
+                style = MaterialTheme.typography.labelSmall,
+                color = c.onSurfaceVariant, maxLines = 1, softWrap = false)
+        }
     }
 }
 
@@ -602,10 +583,9 @@ private fun FunctionGroup(title: String, caption: String = "",
     content: @Composable ColumnScope.() -> Unit) {
     val c = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(start = 2.dp, bottom = 5.dp),
+        Row(Modifier.padding(start = 2.dp, bottom = 3.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            YzWakeMark(height = 14.dp)
             Text(title, Modifier.semantics { heading() }.weight(1f),
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold, color = c.onSurface)
@@ -617,8 +597,8 @@ private fun FunctionGroup(title: String, caption: String = "",
                     c.primary.copy(alpha = .55f), c.primary.copy(alpha = 0f)))))
         }
         Column(Modifier.fillMaxWidth()
-            .yzLiquidGlass(c, RoundedCornerShape(14.dp), elevation = 2.dp)
-            .padding(horizontal = 10.dp, vertical = 2.dp), content = content)
+            .yzLiquidGlass(c, RoundedCornerShape(14.dp), elevation = 1.dp)
+            .padding(horizontal = 9.dp, vertical = 1.dp), content = content)
     }
 }
 
@@ -638,9 +618,9 @@ internal fun FunctionToggle(label: String, value: Boolean, onChange: (Boolean) -
             size = dev.yingzhou.app.ui.YzIconTileSize.standard,
             active = value && enabled, enabled = enabled,
             modifier = Modifier.rotate(angle))
-        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge,
-            maxLines = 1, overflow = TextOverflow.Ellipsis,
-            color = if (enabled) c.onSurface else c.onSurfaceVariant)
+        YzMarqueeText(label, style = MaterialTheme.typography.bodyMedium,
+            color = if (enabled) c.onSurface else c.onSurfaceVariant,
+            modifier = Modifier.weight(1f))
         YzSwitch(value, onCheckedChange = null, enabled = enabled)
     }
 }
@@ -657,11 +637,13 @@ private fun FunctionAction(icon: String, label: String, value: String,
         dev.yingzhou.app.ui.YzGlassIconTile(
             glyph = icon, seed = label,
             size = dev.yingzhou.app.ui.YzIconTileSize.standard)
-        Text(label, style = MaterialTheme.typography.bodyLarge, maxLines = 1)
-        Text(value, Modifier.weight(1f), textAlign = TextAlign.End,
-            style = MaterialTheme.typography.labelLarge, maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            color = c.primary, fontWeight = FontWeight.SemiBold)
+        Text(label, style = MaterialTheme.typography.bodyMedium,
+            maxLines = 1, softWrap = false)
+        // 长轨道/内核名跑马灯看完整，右对齐层级不变。
+        YzMarqueeText(value, textAlign = TextAlign.End,
+            style = MaterialTheme.typography.labelLarge,
+            color = c.primary, fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.weight(1f))
         Icon(appGlyph("chevron"), null, Modifier.size(18.dp), tint = c.outline)
     }
 }

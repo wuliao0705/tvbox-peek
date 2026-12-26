@@ -85,6 +85,59 @@ object HomeScrollMotionRules {
     /** 是否启用纵向联动：关档或系统减少动画恒停。 */
     fun enabled(tier: CategoryMotionTier, reducedMotion: Boolean): Boolean =
         !reducedMotion && tier != CategoryMotionTier.OFF
+
+    /**
+     * 背景氛围图渐显进度（2026-12-26 哥哥真机定：下滑慢慢显示，
+     * 不要一次性全显）：滚过整个主视觉高度才满格，比大图自身
+     * 联动（85%）更慢一档；无大图时按 1000px 兜底行程。
+     */
+    fun backdropRevealProgress(scrollPx: Int, heroPx: Int): Float {
+        if (scrollPx <= 0) return 0f
+        val travel = if (heroPx > 0) heroPx.toFloat() else 1000f
+        return (scrollPx.toFloat() / travel).coerceIn(0f, 1f)
+    }
+
+    /**
+     * 背景透明度倍率：顶部只留一层淡淡氛围不抢主视觉与功能行，
+     * 随下滑平滑升到原强度（不超原强度，深滑可读性不回退）；
+     * 关档恒 1（静态原样，尊重关动效）。
+     */
+    fun backdropAlpha(progress: Float, tier: CategoryMotionTier): Float {
+        val p = eased(progress)
+        return when (tier) {
+            CategoryMotionTier.OFF -> 1f
+            CategoryMotionTier.SUBTLE -> .35f + .65f * p
+            CategoryMotionTier.EXPRESSIVE -> .10f + .90f * p
+        }
+    }
+
+    /** 背景缩放：顶部微放大虚化感，下滑慢慢落回 1，不跳变。 */
+    fun backdropScale(progress: Float, tier: CategoryMotionTier): Float {
+        val p = eased(progress)
+        return when (tier) {
+            CategoryMotionTier.OFF -> 1f
+            CategoryMotionTier.SUBTLE -> 1.05f - .05f * p
+            CategoryMotionTier.EXPRESSIVE -> 1.10f - .10f * p
+        }
+    }
+}
+
+/**
+ * 整页背景随滚动渐显修饰：[revealProgress] 只在图层阶段读
+ * （调用方从 LazyGridState 快照算），透明度/缩放/微位移全是
+ * 图层属性，不逐帧重组；关动效时调用方恒传满格、静态原样。
+ */
+fun Modifier.homeBackdropReveal(
+    revealProgress: () -> Float,
+    tier: CategoryMotionTier,
+): Modifier = graphicsLayer {
+    val p = revealProgress()
+    alpha = HomeScrollMotionRules.backdropAlpha(p, tier)
+    val scale = HomeScrollMotionRules.backdropScale(p, tier)
+    scaleX = scale
+    scaleY = scale
+    // 顶部背景略上提，下滑时慢慢落位，配合渐显有「露出」感。
+    translationY = -(1f - HomeScrollMotionRules.eased(p)) * 36f
 }
 
 /**

@@ -47,6 +47,10 @@ fun PlayerInfoPane(
     onOpenSearchResult: (SourceSearchResult) -> Unit = {},
     onRefreshSearchSources: () -> Unit = {},
     onOpenDetail: (() -> Unit)? = null,
+    // 与播放页选集弹层共用同一份 TMDB 单集资料（播放页层拉取），
+    // 下半区选集卡/全部选集/弹层三处同图同简介，不各拉一份。
+    episodeInfos: dev.yingzhou.app.ui.detail.TmdbEpisodeInfos =
+        dev.yingzhou.app.ui.detail.TmdbEpisodeInfos(),
 ) {
     // 选择只钳越界，绝不重置线路/集。
     val selection = PlayerInterfaceStyleRules.preservedSelection(
@@ -85,7 +89,9 @@ fun PlayerInfoPane(
                 onBack = { pane = "info" }, modifier = Modifier.fillMaxSize(),
                 title = item.vod.vodName,
                 remarks = item.vod.vodRemarks,
-                posterUrl = item.vod.vodBackdrop.ifBlank { item.vod.vodPic })
+                posterUrl = item.vod.vodBackdrop.ifBlank { item.vod.vodPic },
+                infos = episodeInfos.infos,
+                infoNote = episodeInfos.note)
         } else when (pane) {
             "search" -> Column(Modifier.fillMaxSize()) {
                 Row(Modifier.fillMaxWidth()
@@ -119,6 +125,7 @@ fun PlayerInfoPane(
                 onToggleFavorite = onToggleFavorite,
                 onSearchClick = { pane = "search" },
                 onOpenDetail = onOpenDetail,
+                episodeInfos = episodeInfos,
                 modifier = Modifier.fillMaxSize())
         }
     }

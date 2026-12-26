@@ -3,7 +3,7 @@ package dev.yingzhou.app.ui.medialist
 /**
  * 全页设计升级统一规格（2026-12-25 哥哥定稿一路）：首页/分类/搜索/
  * 收藏历史/推荐/文件夹共用一套紧凑尺寸，与父级令牌同值——
- * 页边 16、区块 22、卡距 9、圆角主视觉 14 / 卡片与控件 12、
+ * 页边 14、区块 16、卡距 7、圆角主视觉 14 / 卡片与控件 12、
  * 图标行内 18 / 标准 22、触控下限 48。主题先一种（深黑深蓝 +
  * 暖金橙），页面不再各写大字号/大内边距/怪圆角。
  *
@@ -12,10 +12,10 @@ package dev.yingzhou.app.ui.medialist
  * 经这里钳制到令牌上限，布局不为多主题妥协。
  */
 internal object PageDesignRules {
-    const val PAGE_DP = 16
-    const val SECTION_DP = 22
-    const val CARD_GAP_DP = 9
-    const val ROW_GAP_DP = 8
+    const val PAGE_DP = 12
+    const val SECTION_DP = 16
+    const val CARD_GAP_DP = 7
+    const val ROW_GAP_DP = 7
     const val CHIP_GAP_DP = 6
 
     const val RADIUS_HERO_DP = 14
@@ -28,7 +28,7 @@ internal object PageDesignRules {
     const val TOUCH_DP = 48
 
     /** 主视觉标题上限：只有主视觉可过 20，非主视觉标题封顶 17。 */
-    const val HERO_TITLE_MAX_SP = 22f
+    const val HERO_TITLE_MAX_SP = 38f
     const val NON_HERO_TITLE_MAX_SP = 17f
     const val SECTION_TITLE_SP = 16f
     const val SECTION_INDEX_SP = 18f
@@ -47,18 +47,18 @@ internal object PageDesignRules {
     fun radiusDp(requested: Float, maxDp: Int = RADIUS_CARD_DP): Float =
         if (requested.isFinite()) requested.coerceIn(0f, maxDp.toFloat()) else maxDp.toFloat()
 
-    /** 网格卡距钳制：主题可更密，不可宽过卡距令牌 9。 */
+    /** 网格卡距钳制：主题可更密，不可宽过卡距令牌 7（哥哥定卡片收小、间距收窄，旧主题大间距渲染时一并压下）。 */
     fun cardGapDp(requested: Float): Float =
-        if (requested.isFinite()) requested.coerceIn(6f, CARD_GAP_DP.toFloat())
+        if (requested.isFinite()) requested.coerceIn(4f, CARD_GAP_DP.toFloat())
         else CARD_GAP_DP.toFloat()
 
-    /** 页边距钳制：窄屏恒 16 一档，主题只许 ±4 内微调不破左缘对齐。 */
+    /** 页边距钳制：窄屏恒 12 一档，主题只许 10–14 内微调不破左缘对齐。 */
     fun pageInsetDp(requested: Float): Int =
-        if (requested.isFinite()) requested.toInt().coerceIn(PAGE_DP - 4, PAGE_DP + 4)
+        if (requested.isFinite()) requested.toInt().coerceIn(PAGE_DP - 2, PAGE_DP + 2)
         else PAGE_DP
 
     fun heroTitleSp(requested: Float): Float =
-        if (requested.isFinite()) requested.coerceIn(18f, HERO_TITLE_MAX_SP) else 20f
+        if (requested.isFinite()) requested.coerceIn(20f, HERO_TITLE_MAX_SP) else 34f
 
     fun cardTitleSp(requested: Float, featured: Boolean = false): Float {
         val cap = if (featured) NON_HERO_TITLE_MAX_SP else CARD_TITLE_MAX_SP

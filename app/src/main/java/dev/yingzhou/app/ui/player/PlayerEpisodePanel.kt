@@ -2,6 +2,7 @@ package dev.yingzhou.app.ui.player
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import dev.yingzhou.app.ui.YzMarqueeText
 import dev.yingzhou.app.ui.rememberYzTapHaptic
 import dev.yingzhou.app.ui.yzPressScale
 import androidx.compose.ui.draw.clip
@@ -191,10 +192,16 @@ fun PlayerEpisodePanel(
         dev.yingzhou.app.ui.upgrade20261224.PlaybackForm.LONG_VIDEO_NATIVE,
 ) {
     val colors = MaterialTheme.colorScheme
-    var browseGroup by rememberSaveable(selectedGroup) { mutableIntStateOf(selectedGroup) }
+    var browseGroup by rememberSaveable(title, selectedGroup) { mutableIntStateOf(selectedGroup) }
     val safeGroup = browseGroup.coerceIn(0, groups.lastIndex.coerceAtLeast(0))
     val episodes = groups.getOrNull(safeGroup)?.episodes.orEmpty()
-    var segment by rememberSaveable(safeGroup, episodes.size) {
+    // TMDB 单集资料/续播进度只对当前播放线路成立：浏览其他线路时
+    // 按同索引套用会串集图/简介/进度，整组停用只显站源集名。
+    val browsingSelected = safeGroup == selectedGroup
+    val visibleInfos = if (browsingSelected) episodeInfos else emptyMap()
+    val visibleStills = if (browsingSelected) stills else emptyMap()
+    val visibleResumeEpisode = if (browsingSelected) resumeEpisode else null
+    var segment by rememberSaveable(title, safeGroup, episodes.size) {
         mutableIntStateOf(
             if (safeGroup == selectedGroup) EpisodeLayoutRules.segmentOf(selectedEpisode) else 0,
         )
@@ -210,9 +217,9 @@ fun PlayerEpisodePanel(
     val segmentEpisodes = if (range.isEmpty()) emptyList() else episodes.subList(range.first, range.last + 1)
     val rows = EpisodeLayoutRules.useRows(segmentEpisodes.map { it.name })
     // 密度：默认剧照卡，可切紧凑（数字格/行）；切换不丢线路/分段位置。
-    var cardMode by rememberSaveable { mutableIntStateOf(1) }
+    var cardMode by rememberSaveable(title) { mutableIntStateOf(1) }
     // 正倒序只改展示顺序，原始索引仍是唯一播放依据（详情旧面板同口径）。
-    var descending by rememberSaveable { mutableIntStateOf(0) }
+    var descending by rememberSaveable(title) { mutableIntStateOf(0) }
     val orderedIndices = if (range.isEmpty()) {
         emptyList()
     } else if (descending == 1) {
@@ -227,7 +234,9 @@ fun PlayerEpisodePanel(
     }
     // 全部选集新界面（施工59 路B）：弹层内页切换，详情/播放
     // 两处入口共用；返回回本面板，点集仍走同一 onSelect 起播。
-    var showAllEpisodes by rememberSaveable { mutableIntStateOf(0) }
+    // 不用 rememberSaveable：关弹层再开必须回选集面板，
+    // 不能直接停在上一回的全部选集内页。
+    var showAllEpisodes by remember(title) { mutableIntStateOf(0) }
     if (showAllEpisodes == 1) {
         dev.yingzhou.app.ui.selection.AllEpisodesScreen(
             groups = groups,
@@ -263,7 +272,8 @@ fun PlayerEpisodePanel(
                     "选集", fontSize = 17.sp, lineHeight = 22.sp,
                     fontWeight = FontWeight.Bold,
                 )
-                Text(
+                // 当前集长名+状态单向跑马灯看完整，不截断。
+                YzMarqueeText(
                     "共 ${episodes.size} 集" +
                         episodes.getOrNull(selectedEpisode)
                             ?.takeIf { safeGroup == selectedGroup && statusLabel != null }
@@ -271,7 +281,7 @@ fun PlayerEpisodePanel(
                                 if (statusDetail.isNotBlank()) " · $statusDetail" else "" }.orEmpty(),
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
             if (episodes.size > 1) {
@@ -290,7 +300,7 @@ fun PlayerEpisodePanel(
                         },
                 ) {
                     Box(
-                        Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                        Modifier.padding(horizontal = 9.dp, vertical = 7.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
@@ -320,7 +330,7 @@ fun PlayerEpisodePanel(
                         },
                 ) {
                     Box(
-                        Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                        Modifier.padding(horizontal = 9.dp, vertical = 7.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
@@ -349,7 +359,7 @@ fun PlayerEpisodePanel(
                         },
                 ) {
                     Box(
-                        Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                        Modifier.padding(horizontal = 9.dp, vertical = 7.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
@@ -377,6 +387,14 @@ fun PlayerEpisodePanel(
             }
         }
         EpisodeSegmentRow(episodes.size, segment) { segment = it }
+        // 单集资料还没到/拉不到时明说原因，不让 E01 占位无声无息
+        // 冒充没图没简介（2026-12-26 真机：选集卡有图、弹层占位）。
+        if (browsingSelected && episodeInfos.isEmpty() && episodeInfoNote.isNotBlank()) Text(
+            episodeInfoNote,
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.onSurfaceVariant,
+            modifier = Modifier.padding(
+                horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 2.dp))
         Spacer(Modifier.height(2.dp))
         if (episodes.isEmpty()) {
             Column(
@@ -426,9 +444,10 @@ fun PlayerEpisodePanel(
             ) {
                 EpisodeStillCard(
                     episodeNumber = 1,
-                    name = episode.name,
+                    name = visibleInfos[0]?.title?.ifBlank { episode.name } ?: episode.name,
                     titleForAmbient = title,
-                    stillUrl = stills[0].orEmpty(),
+                    stillUrl = visibleInfos[0]?.stillUrl?.ifBlank { visibleStills[0].orEmpty() } ?: visibleStills[0].orEmpty(),
+                    overview = visibleInfos[0]?.overview.orEmpty(),
                     posterUrl = posterUrl,
                     posterShared = false,
                     highlighted = safeGroup == selectedGroup && selectedEpisode == 0,
@@ -437,7 +456,7 @@ fun PlayerEpisodePanel(
                         safeGroup == selectedGroup && selectedEpisode == 0 -> statusLabel
                         else -> null
                     },
-                    progressFraction = if (resumeEpisode == 0) resumeFraction else null,
+                    progressFraction = if (visibleResumeEpisode == 0) resumeFraction else null,
                     enabled = episode.url.isNotBlank(),
                     onClick = { onSelect(safeGroup, 0) },
                     modifier = Modifier.width(168.dp),
@@ -471,9 +490,11 @@ fun PlayerEpisodePanel(
                                     index == selectedEpisode
                                 EpisodeStillCard(
                                     episodeNumber = index + 1,
-                                    name = episode.name,
+                                    name = visibleInfos[index]?.title?.ifBlank { episode.name } ?: episode.name,
                                     titleForAmbient = title,
-                                    stillUrl = stills[index].orEmpty(),
+                                    stillUrl = visibleInfos[index]?.stillUrl?.ifBlank { visibleStills[index].orEmpty() } ?: visibleStills[index].orEmpty(),
+                                    overview = visibleInfos[index]?.overview.orEmpty(),
+                                    metaLine = listOf(visibleInfos[index]?.airDateLabel.orEmpty(), visibleInfos[index]?.runtimeLabel.orEmpty()).filter { it.isNotBlank() }.joinToString(" · "),
                                     posterUrl = posterUrl,
                                     posterShared = true,
                                     highlighted = isCurrent,
@@ -482,7 +503,7 @@ fun PlayerEpisodePanel(
                                         isCurrent -> statusLabel
                                         else -> null
                                     },
-                                    progressFraction = if (index == resumeEpisode) {
+                                    progressFraction = if (index == visibleResumeEpisode) {
                                         resumeFraction
                                     } else {
                                         null
@@ -681,11 +702,14 @@ internal fun PlayerSourceRow(groups: List<PlayGroup>, selected: Int, onSelect: (
                         dev.yingzhou.app.ui.appGlyph("check"), null,
                         Modifier.size(16.dp),
                         tint = MaterialTheme.colorScheme.primary)
-                    Text(
+                    // 长线路名限宽跑马灯，集数徽标不被挤走。
+                    YzMarqueeText(
                         group.name.ifBlank { "线路${index + 1}" },
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        color = if (isSelected)
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        else MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.widthIn(max = 160.dp),
                     )
                     if (group.episodes.isNotEmpty()) Text(
@@ -810,12 +834,12 @@ internal fun EpisodeRow(
                 color = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
                 modifier = Modifier.width(34.dp),
             )
-            Text(
+            YzMarqueeText(
                 name.ifBlank { "第 ${index + 1} 集" },
-                Modifier.weight(1f),
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                maxLines = 2, overflow = TextOverflow.Ellipsis,
+                color = when { selected -> colors.onPrimaryContainer; !enabled -> colors.outline; else -> colors.onSurface },
+                modifier = Modifier.weight(1f),
             )
             if (selected && selectedTag != null) {
                 Spacer(Modifier.width(8.dp))

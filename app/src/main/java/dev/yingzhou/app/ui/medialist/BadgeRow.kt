@@ -65,7 +65,10 @@ internal fun BadgeRow(
             verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
             settings.rows(badges).forEachIndexed { rowIndex, row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                // 双排按枚数分行不按宽度：窄卡里一行徽章会溢出裁切，
+                // 每行横滑兜底，徽章一枚不丢。
+                Row(Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                     row.forEachIndexed { index, badge ->
                         BadgeChip(badge,
                             accent = accentFirst && rowIndex == 0 && index == 0)

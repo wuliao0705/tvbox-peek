@@ -38,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
@@ -90,12 +91,12 @@ fun HomeMiniCategories(
     val c = MaterialTheme.colorScheme
     val style = d.s("tagMiniStyle")
     if (style == "none") return
-    val height = d.n("tagMiniHeightDp").coerceIn(48f, 64f).dp
+    val height = d.n("tagMiniHeightDp").coerceIn(44f, 54f).dp
     val fontSp = d.n("tagMiniSp").coerceIn(11f, 13f)
     val shape = RoundedCornerShape(dev.yingzhou.app.ui.medialist.PageDesignRules.radiusDp(d.n("tagRadiusDp")).dp)
     Column {
         Row(
-            Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp),
+            Modifier.fillMaxWidth().padding(top = 5.dp, bottom = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text("分类", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = c.onSurface)
@@ -113,8 +114,11 @@ fun HomeMiniCategories(
                 val art = artByTypeId[category.typeId].orEmpty()
                 val name = category.typeName.ifBlank { "分类" }
                 if (style == "chips") {
-                    val fill = if (selected) d.tint("activeFill", c.primary)
-                        else d.tint("tagFill", c.surfaceVariant.copy(alpha = .55f))
+                    // 半透主题底先合成到页面底再上屏：legibleOn 按
+                    // 合成后颜色算，压氛围图/壁纸也不透字。
+                    val fill = (if (selected) d.tint("activeFill", c.primary)
+                        else d.tint("tagFill", c.surfaceVariant.copy(alpha = .55f)))
+                        .compositeOver(c.surface)
                     val ink = (if (selected) d.tint("activeInk", c.onPrimary)
                         else d.tint("tagInk", c.onSurfaceVariant))
                         .legibleOn(fill)
@@ -135,13 +139,13 @@ fun HomeMiniCategories(
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 } else {
-                    val tileWidth = (height * 1.9f).coerceIn(96.dp, 144.dp)
+                    val tileWidth = (height * 1.72f).coerceIn(84.dp, 112.dp)
                     // 图块重做：上方图区全图 Fit 完整显示，下方独立
                     // 文字条放分类名+部数，不压图、不铺底部渐变。
                     Column(
                         Modifier.width(tileWidth)
                             .clip(shape)
-                            .background(c.surfaceContainerHigh.copy(alpha = .72f))
+                            .background(c.surfaceContainerHigh.copy(alpha = .88f))
                             .border(
                                 if (selected) 2.dp else 1.dp,
                                 if (selected) c.primary
@@ -155,7 +159,7 @@ fun HomeMiniCategories(
                     ) {
                         Box(
                             Modifier.fillMaxWidth()
-                                .height((height - 24.dp).coerceAtLeast(32.dp))
+                                .height((height - 22.dp).coerceAtLeast(28.dp))
                                 .background(Brush.linearGradient(
                                     listOf(c.primaryContainer, c.surfaceVariant))),
                         ) {
@@ -182,7 +186,7 @@ fun HomeMiniCategories(
                         }
                         Row(
                             Modifier.fillMaxWidth()
-                                .padding(horizontal = 9.dp, vertical = 5.dp),
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
@@ -219,6 +223,10 @@ fun HomeAmbientBackdrop(
     opacity: Float,
     motionEnabled: Boolean,
     modifier: Modifier = Modifier,
+    // 随首页下滑渐显进度（图层阶段读）；默认满格=旧静态全显，
+    // 关动效时调用方恒传满格。顶部淡、下滑逐步露出原强度。
+    revealProgress: () -> Float = { 1f },
+    revealTier: CategoryMotionTier = CategoryMotionTier.OFF,
 ) {
     if (style == "none") return
     val c = MaterialTheme.colorScheme
@@ -228,7 +236,7 @@ fun HomeAmbientBackdrop(
     // 氛围底随换片染色溶接；取不到退主题主色，不编色。
     val artAmbient = rememberHomeArtAmbient(artUrl, c.primary, motionEnabled)
     val dark = c.background.luminance() < .5f
-    Box(modifier.fillMaxSize()) {
+    Box(modifier.fillMaxSize().homeBackdropReveal(revealProgress, revealTier)) {
         if (style == "glow") {
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
                 0f to artAmbient.copy(alpha = strength * .55f),
@@ -256,11 +264,13 @@ fun HomeAmbientBackdrop(
                 )
             }
             // 渐隐入页面底色：上托站源/分类轨，下托货架与网格文字可读。
+            // 渐隐加深一档：货架/卡片标题元信息直接压在这层上，
+            // 旧 .18/.42 上半太透，亮海报氛围下次级字发灰。
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
-                0f to c.background.copy(alpha = .18f),
-                .30f to c.background.copy(alpha = .42f),
-                .62f to c.background.copy(alpha = .78f),
-                1f to c.background.copy(alpha = .94f),
+                0f to c.background.copy(alpha = .30f),
+                .30f to c.background.copy(alpha = .58f),
+                .62f to c.background.copy(alpha = .86f),
+                1f to c.background.copy(alpha = .96f),
             )))
             // 轮播取色染色：上部最浓向下溶进页面底色，左右边缘同色
             // 光晕；换片时取色 700ms 交叉淡化与氛围图同步。日间

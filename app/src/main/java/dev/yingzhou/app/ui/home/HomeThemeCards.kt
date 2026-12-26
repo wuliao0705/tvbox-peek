@@ -100,7 +100,7 @@ fun HomeThemeVodCard(vod: Vod, onClick: () -> Unit, modifier: Modifier = Modifie
             modifier.semantics { contentDescription = if (vod.isFolder) "打开文件夹：$displayName" else "打开影片：$displayName" }
                 .yzPressable(onClick = onClick, pressedScale = .965f),
         ) {
-            Box(Modifier.fillMaxWidth().aspectRatio(when (spec.cardStyle) { "landscape" -> 16f / 9f; "square" -> 1f; else -> 2f / 3f })
+            Box(Modifier.fillMaxWidth().aspectRatio(when (spec.cardStyle) { "landscape" -> 16f / 9f; "square" -> 1f; else -> 0.735f })
                 .shadow(6.dp, shape).clip(shape).then(outline)) {
                 HomeCardImage(vod, Modifier.fillMaxSize())
                 if (vod.isFolder) FolderBadge(Modifier.align(Alignment.TopEnd).padding(6.dp))
@@ -110,9 +110,9 @@ fun HomeThemeVodCard(vod: Vod, onClick: () -> Unit, modifier: Modifier = Modifie
             val badges = (HomeRules.posterBadges(vod) +
                 listOf(remark).filter { it.isNotBlank() }).distinct()
             if (badges.isNotEmpty()) BadgeRow(badges,
-                Modifier.fillMaxWidth().padding(top = 5.dp),
+                Modifier.fillMaxWidth().padding(top = 3.dp),
                 showEmptyPlaceholder = true)
-            Text(displayName, Modifier.fillMaxWidth().padding(top = 6.dp), style = title,
+            Text(displayName, Modifier.fillMaxWidth().padding(top = 4.dp), style = title,
                 color = colors.onSurface, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
             // 优化46：标题下方元信息一行+简介两行（真实数据，无简介隐藏不编造）。
             val meta = listOf(vod.vodScore.takeIf { it.isNotBlank() && it != "0" && it != "0.0" }?.let { "★ $it" }.orEmpty(), vod.typeName, vod.vodYear, vod.vodArea)

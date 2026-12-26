@@ -46,6 +46,7 @@ import dev.yingzhou.app.ui.LocalBottomBarClearance
 import dev.yingzhou.app.ui.YzRadius
 import dev.yingzhou.app.ui.YzSpace
 import dev.yingzhou.app.ui.YzWakeMark
+import dev.yingzhou.app.ui.yzLiquidGlassBackdrop
 import dev.yingzhou.app.ui.appearance.ZoneEmptyState
 import dev.yingzhou.app.ui.appearance.ZoneSubHeader
 import dev.yingzhou.app.ui.medialist.*
@@ -201,7 +202,8 @@ fun LibraryScreen(
             onBack = dispatcher?.let { ({ it.onBackPressed() }) },
         )
     }) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding)) {
+        Column(Modifier.fillMaxSize().padding(padding)
+            .yzLiquidGlassBackdrop(MaterialTheme.colorScheme)) {
             // 片库三页签：历史/收藏/追剧更新中心（自主想法28）同处切换。
             Row(Modifier.fillMaxWidth()
                 .horizontalScroll(rememberScrollState())

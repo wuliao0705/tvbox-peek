@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -37,6 +38,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -44,7 +47,6 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.yingzhou.app.music.MusicCoverColor
@@ -52,6 +54,8 @@ import dev.yingzhou.app.ui.CinemaFeelRules
 import dev.yingzhou.app.ui.appGlyph
 import dev.yingzhou.app.ui.cinemaBackdropMotion
 import dev.yingzhou.app.ui.cinemaVignetteBrush
+import dev.yingzhou.app.ui.YzMarqueeRules
+import dev.yingzhou.app.ui.YzMarqueeText
 import dev.yingzhou.app.ui.rememberYzReducedMotion
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -77,6 +81,8 @@ import kotlinx.coroutines.withContext
  */
 internal enum class HeaderBadgeKind {
     NEUTRAL, SILVER, GOLD, BRAND, GOLD_FILLED, GLASS, STATUS_BLUE,
+    // 九门式平台徽章：平台名色块+分数（TMDB 青/豆瓣绿/IMDb 黄/烂番茄红）。
+    PLATFORM_TMDB, PLATFORM_DOUBAN, PLATFORM_IMDB, PLATFORM_RT, PLATFORM_META,
 }
 
 internal data class HeaderBadge(
@@ -212,6 +218,11 @@ internal object ImmersiveHeaderRules {
         return hashFamilies[(hash and Int.MAX_VALUE) % hashFamilies.size]
     }
 
+    /** 折叠态是单行跑马灯预览：超过约一行（42 字）就给展开钮，
+     *  展开后全文多行静态读；更短的简介一屏看全不摆钮。
+     *  （此前只引用未定义：整包编译断链。） */
+    const val OVERVIEW_COLLAPSE_MIN_CHARS = 42
+
     fun overviewCollapseVisible(overview: String): Boolean =
         overview.trim().length > OVERVIEW_COLLAPSE_MIN_CHARS
 }
@@ -286,25 +297,31 @@ internal fun ImmersivePosterBackground(
         CinemaFeelRules.BACKDROP_PARALLAX_MAX_DP.dp.toPx() }
     val brand = MaterialTheme.colorScheme.primary
     val typography = MaterialTheme.typography
-    Box(modifier.background(ambient)) {
+    Box(modifier.clipToBounds().background(ambient)) { // 裁剪：视差上移不许画出信息区压到上方视频成白带
         if (candidates.any { it.isNotBlank() }) {
+            // 头图只占顶部约六成：前景 Fit 完整显示不裁主体/片名，
+            // 空边同图 Crop 模糊压暗作氛围底填满（双层同候选链），
+            // 下沿溶进氛围底；视差/渐隐两层同步。
+            val heroMotion = if (scrollState != null)
+                Modifier.cinemaBackdropMotion(
+                    scrollState, headerItemIndex,
+                    fadePx = { fadePx },
+                    parallaxMaxPx = { parallaxMaxPx },
+                    reducedMotion = reducedMotion,
+                ) else Modifier
+            // DetailFallbackImage 的 Fit 双层自带模糊氛围底，此处单调用。
             DetailFallbackImage(
                 candidates, null,
-                Modifier.fillMaxSize().then(
-                    if (scrollState != null) Modifier.cinemaBackdropMotion(
-                        scrollState, headerItemIndex,
-                        fadePx = { fadePx },
-                        parallaxMaxPx = { parallaxMaxPx },
-                        reducedMotion = reducedMotion,
-                    ) else Modifier))
+                Modifier.fillMaxWidth().fillMaxHeight(.62f).then(heroMotion),
+                contentScale = androidx.compose.ui.layout.ContentScale.Fit)
             // 压暗 + 取色染色：顶部轻压（保返回钮可读）、中部透出海报、
             // 下部溶进氛围色，信息区文字始终压在暗底上。
             Box(
                 Modifier.fillMaxSize().background(
                     // 中下部加深压暗：选集/演职文字不压人脸（真机反馈）。
                     Brush.verticalGradient(
-                        0f to Color.Black.copy(alpha = .42f),
-                        .30f to Color.Black.copy(alpha = .54f),
+                        0f to Color.Black.copy(alpha = .18f),
+                        .30f to Color.Black.copy(alpha = .34f),
                         .62f to ambient.copy(alpha = .90f),
                         .85f to ambient.copy(alpha = .97f),
                         1f to ambient,
@@ -376,6 +393,16 @@ private fun ImmersiveBadge(badge: HeaderBadge) {
             Color.White.copy(alpha = .25f))
         HeaderBadgeKind.STATUS_BLUE -> Triple(
             Color.White, Color(0xFF2E7CF6), Color(0xFF2E7CF6))
+        HeaderBadgeKind.PLATFORM_TMDB -> Triple(
+            Color.White, Color(0xFF01B4E4), Color(0xFF01B4E4))
+        HeaderBadgeKind.PLATFORM_DOUBAN -> Triple(
+            Color.White, Color(0xFF00B51D), Color(0xFF00B51D))
+        HeaderBadgeKind.PLATFORM_IMDB -> Triple(
+            Color(0xFF1A1A1A), Color(0xFFF5C518), Color(0xFFF5C518))
+        HeaderBadgeKind.PLATFORM_RT -> Triple(
+            Color.White, Color(0xFFFA320A), Color(0xFFFA320A))
+        HeaderBadgeKind.PLATFORM_META -> Triple(
+            Color.White, Color(0xFF66CC33), Color(0xFF66CC33))
     }
     Box(
         Modifier.height(24.dp).clip(immersiveBadgeShape)
@@ -384,13 +411,16 @@ private fun ImmersiveBadge(badge: HeaderBadge) {
             .padding(horizontal = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            badge.label, fontSize = 11.5.sp, lineHeight = 14.sp,
+        // 超长规格徽章限宽单向跑马灯，不撑出屏/不截断信息。
+        YzMarqueeText(
+            badge.label,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 11.5.sp, lineHeight = 14.sp),
             fontWeight = if (badge.kind == HeaderBadgeKind.GOLD_FILLED ||
                 badge.kind == HeaderBadgeKind.STATUS_BLUE
             ) FontWeight.Bold else FontWeight.Medium,
             color = fg,
-            maxLines = 1, softWrap = false,
+            modifier = Modifier.widthIn(max = 200.dp),
         )
     }
 }
@@ -458,6 +488,15 @@ internal fun ImmersiveTitleHeader(
                 .padding(top = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            // 日期·类型等副信息过长左右滚动看完整，不省略号截断。
+            if (subLine.isNotBlank()) YzMarqueeText(
+                subLine,
+                modifier = Modifier.fillMaxWidth(),
+                style = MaterialTheme.typography.bodyMedium,
+                color = Color(0xFFE8ECF1),
+                textAlign = if (centered)
+                    androidx.compose.ui.text.style.TextAlign.Center else null,
+            )
             if (badges.isNotEmpty()) FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp,
@@ -475,15 +514,6 @@ internal fun ImmersiveTitleHeader(
                     }
                 }
             }
-            if (subLine.isNotBlank()) Text(
-                subLine,
-                modifier = Modifier.fillMaxWidth(),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2, overflow = TextOverflow.Ellipsis,
-                textAlign = if (centered)
-                    androidx.compose.ui.text.style.TextAlign.Center else null,
-            )
             if (nowPlaying.isNotBlank()) Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(7.dp),
@@ -491,36 +521,44 @@ internal fun ImmersiveTitleHeader(
                 Box(
                     Modifier.size(7.dp).clip(CircleShape)
                         .background(MaterialTheme.colorScheme.primary))
-                Text(
+                YzMarqueeText(
                     nowPlaying,
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.primary,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
                 )
             }
-            if (tagline.isNotBlank()) Text(
+            if (tagline.isNotBlank()) YzMarqueeText(
                 tagline.trim(),
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.fillMaxWidth(),
             )
             actions?.invoke()
             val cleanOverview = remember(overview) { plainOverview(overview) }
             if (cleanOverview.isNotBlank()) {
                 // 完整简介默认全展开（哥哥定版），长简介可主动收起，
                 // 不再默认 3 行截断；无简介整段消失不占位。
-                var expanded by remember(cleanOverview) { mutableStateOf(true) }
+                var expanded by remember(cleanOverview) { mutableStateOf(false) }
                 val veil: @Composable () -> Unit = {
                     Column {
-                        Text(
+                        // 简介折叠态左右滚动看完整（哥哥定版）；
+                        // 点展开后全文多行静态阅读，不边滚边读长文。
+                        if (expanded) Text(
                             cleanOverview.trim(),
                             style = MaterialTheme.typography.bodyMedium.copy(
                                 lineHeight = 21.sp),
                             color = MaterialTheme.colorScheme.onSurface
                                 .copy(alpha = .88f),
-                            maxLines = if (expanded) Int.MAX_VALUE else 3,
-                            overflow = TextOverflow.Ellipsis,
+                        ) else YzMarqueeText(
+                            cleanOverview.trim(),
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                lineHeight = 21.sp),
+                            color = MaterialTheme.colorScheme.onSurface
+                                .copy(alpha = .88f),
+                            modifier = Modifier.fillMaxWidth(),
                         )
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             if (ImmersiveHeaderRules
@@ -530,7 +568,7 @@ internal fun ImmersiveTitleHeader(
                                 modifier = Modifier.heightIn(min = 48.dp),
                                 contentPadding = PaddingValues(horizontal = 4.dp),
                             ) {
-                                Text(if (expanded) "收起简介" else "展开简介")
+                                Text(if (expanded) "收起简介" else "展开完整简介")
                                 Spacer(Modifier.width(4.dp))
                                 Icon(
                                     appGlyph("expand"), contentDescription = null,
@@ -570,22 +608,38 @@ internal fun ImmersiveTitleHeader(
 
 @Composable
 private fun ImmersiveTitleText(title: String, originalTitle: String, hero: Boolean, centered: Boolean = false) {
-    // 标题完整显示不截断：长标题自然换行，不再 2 行省略号吃掉片名。
-    Text(
+    // 短剧名大字完整显示（居中口径不变）；长剧名单行左右滚动
+    // 看完整，不多行撑高头图、不省略号吃掉片名。
+    val titleSp = if (hero) when { title.length <= 4 -> 52; title.length <= 8 -> 44; title.length <= 14 -> 36; title.length <= 22 -> 30; else -> 26 } else 28
+    val titleLineSp = if (hero) when { title.length <= 4 -> 58; title.length <= 8 -> 50; title.length <= 14 -> 42; title.length <= 22 -> 36; else -> 32 } else 34
+    if (YzMarqueeRules.titleShouldMarquee(title)) {
+        YzMarqueeText(
+            title,
+            style = MaterialTheme.typography.headlineLarge.copy(
+                fontSize = titleSp.sp, lineHeight = titleLineSp.sp,
+                letterSpacing = (-.4).sp),
+            fontWeight = FontWeight.Bold,
+            color = Color(0xFFF3F5F7),
+            textAlign = if (centered)
+                androidx.compose.ui.text.style.TextAlign.Center else null,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    } else Text(
         title,
-        fontSize = if (hero) 30.sp else 24.sp,
-        lineHeight = if (hero) 36.sp else 30.sp,
+        fontSize = titleSp.sp,
+        lineHeight = titleLineSp.sp,
         letterSpacing = (-.4).sp,
         fontWeight = FontWeight.Bold,
         color = Color(0xFFF3F5F7),
         textAlign = if (centered)
             androidx.compose.ui.text.style.TextAlign.Center else null,
     )
-    if (originalTitle.isNotBlank() && originalTitle != title) Text(
+    if (originalTitle.isNotBlank() && originalTitle != title) YzMarqueeText(
         originalTitle,
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         textAlign = if (centered)
             androidx.compose.ui.text.style.TextAlign.Center else null,
+        modifier = Modifier.fillMaxWidth(),
     )
 }

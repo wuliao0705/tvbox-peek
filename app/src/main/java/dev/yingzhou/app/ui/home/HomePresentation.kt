@@ -66,6 +66,7 @@ internal fun HomePresentation(entry: LibraryTheme?, previewDark: Boolean? = null
         if (previewDark != null || wallpaperExcluded) {
             // 预览保真/壁纸禁区：根表面不铺个人壁纸（PageAppearanceSurface
             // 以 LocalWallpaperActive 为门），面板恢复不透明。
+            SyncBlockAlpha(1f)
             CompositionLocalProvider(LocalWallpaperActive provides false, LocalPanelAlpha provides 1f) {
                 MaterialTheme(colorScheme = palette, typography = type, shapes = shapes, content = content)
             }

@@ -26,6 +26,7 @@ fun SearchResultsScreen(
 ) {
     val state by vm.state.collectAsState()
     val rewriteNotice by vm.rewriteNotice.collectAsState()
+    val form by vm.form.collectAsState()
     // back 同时承担「改关键词」：表单状态留在 VM 里，回去即回填。
     val back = { vm.leaveResults(); onBack() }
     BackHandler(onBack = back)
@@ -44,6 +45,7 @@ fun SearchResultsScreen(
                 wallpaperThrough = true,
                 rewriteNotice = rewriteNotice,
                 alwaysShowSourceRail = true,
+                currentKeyword = form.keyword,
                 onResubmit = { word -> vm.submitSearch(word) })
         }
     }

@@ -288,26 +288,28 @@ object PlayerControlsRules {
 
     /** 显面键序令牌：中央与行动行位置恒定，横竖只变尺寸不变序。 */
     val centerKeyOrder = listOf("prev-episode", "play-pause", "next-episode")
-    // 选集恒播放区右上角、「更多」在底边玻璃条（哥哥 2026-12-26）；
+    // 更多恒右上角、选集恒左下角（哥哥 2026-12-26 定）；
     // 切换播放源/播放信息不显示在播放区，收进更多面板。
-    val actionKeyOrder = listOf("speed", "more", "fullscreen")
+    val actionKeyOrder = listOf(
+        "episodes", "seek-back-10", "seek-forward-10",
+        "danmaku", "speed", "fullscreen")
 
-    /** 横屏四边锚定键位（哥哥 2026-12-26：横屏功能没在边界上、
-     *  有的不需要显示、有的没显示，布局大升级）：
-     *  顶边左返回+剧名徽章、右上角恒选集（切换播放源/更多/
-     *  播放信息不显示在这，哥哥 2026-12-26）；
-     *  左边中画面比例、右边中锁屏；中央只留三小键同等；
-     *  底边只留必要：左-10s/+10s，右倍速/弹幕/更多/退出，
-     *  两组分贴左右边界、中间留空。内核切换/播放信息/定时/
-     *  字幕/音轨与低频功能全收进「更多」面板（页签内真生效）。 */
-    val topRightKeyOrder = listOf("episodes")
+    /** 横竖屏键位分工（哥哥 2026-12-26：横竖要有区别）：
+     *  竖屏下半区是信息区、视频窗窄，底边只留高频
+     *  选集(左下)/-10s/+10s/弹幕/倍速/全屏，更多恒右上角，
+     *  无侧键、无时钟电量，字幕/定时/比例/锁屏收进更多面板。
+     *  横屏全屏宽度够、四边锚定：顶左返回+剧名徽章、顶右更多
+     *  +时钟电量，左边中比例、右边中锁屏，底边左组同竖屏，
+     *  右组补字幕/定时（真回调）再倍速/退出，两组贴左右边界
+     *  中间留空。内核/播放信息/音轨等低频仍收更多面板。 */
+    val topRightKeyOrder = listOf("more")
     val sideKeyOrder = listOf("ratio", "lock-controls")
     val fullscreenBottomKeyOrder = listOf(
-        "seek-back-10", "seek-forward-10",
-        "speed", "danmaku", "more", "exit-fullscreen",
+        "episodes", "seek-back-10", "seek-forward-10", "danmaku",
+        "subtitle", "timer", "speed", "exit-fullscreen",
     )
-    /** 底边左组键数：左组贴左边界，其余贴右边界。 */
-    const val FULLSCREEN_BOTTOM_LEFT_KEYS = 2
+    /** 底边左组键数：选集/-10/+10/弹幕贴左边界，其余贴右。 */
+    const val FULLSCREEN_BOTTOM_LEFT_KEYS = 4
 
     /** 一级平面键（横屏按哥哥 2026-12-26 点名补齐弹幕等必要键，
      *  不再套旧「最多 7 个」上限把必要功能藏进面板；低频收更多）。 */
@@ -316,6 +318,12 @@ object PlayerControlsRules {
     } else {
         listOf("back") + topRightKeyOrder + actionKeyOrder
     }
+
+    /** 竖屏底边六键（选集/-10/+10/弹幕/倍速/全屏）总宽约 380dp+：
+     *  窄竖屏选集键只显「选集」不带集名，否则末位全屏键被挤出屏；
+     *  当前集名在顶栏副行与选集面板里都有，不丢信息。横屏宽够显全。 */
+    fun compactEpisodeDockLabel(widthDp: Float, fullscreen: Boolean): Boolean =
+        !fullscreen && widthDp < 430f
 
     /**
      * 内核键图标显隐：横屏全屏/宽竖屏图标+内核名；窄竖屏（<400dp）

@@ -46,7 +46,7 @@ data class HomeLayoutSpec(
     }
 
     /**
-     * 普通海报保持精确 2:3。
+     * 普通海报对齐预览 2:2.72。
      * 只有明确设置 coverRatio 时才覆盖各卡片样式的自然比例。
      */
     internal val coverAspectRatio: Float
@@ -54,7 +54,7 @@ data class HomeLayoutSpec(
             val naturalRatio = when (cardStyle) {
                 "square" -> 1f
                 "landscape" -> 16f / 9f
-                else -> 2f / 3f
+                else -> 0.735f
             }
             return detail.n("coverRatio", naturalRatio)
                 .coerceIn(.55f, 2f)

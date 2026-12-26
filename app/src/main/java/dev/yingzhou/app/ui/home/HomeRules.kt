@@ -74,6 +74,26 @@ object HomeRules {
             .joinToString("  ·  ")
     }
 
+    /**
+     * 主视觉文字层级（对齐参考视频感觉，左下排布）：片名大字
+     * 38sp 起、长片名逐档收小防溢出，状态 13sp、简介 14sp/21sp。
+     * 三种主视觉共用，主题 fontScale 只做 ±10% 微调。
+     */
+    fun heroTitleSp(name: String, fontScale: Float = 1f, compact: Boolean = false): Float {
+        val len = name.trim().length
+        val base = when {
+            len <= 8 -> 38f
+            len <= 12 -> 30f
+            len <= 18 -> 26f
+            else -> 23f
+        } - if (compact) 6f else 0f
+        val scale = if (fontScale.isFinite()) fontScale.coerceIn(.9f, 1.1f) else 1f
+        return (base * scale).coerceIn(20f, 38f)
+    }
+    const val HERO_STATUS_SP = 13f
+    const val HERO_SYNOPSIS_SP = 14f
+    const val HERO_SYNOPSIS_LINE_SP = 21f
+
     /** 主视觉简介：只用清洗后的真实 vod_content，占位词/灌水标题隐藏。 */
     fun heroSynopsis(vod: Vod): String =
         CardSynopsisRules.overviewSynopsis(vod.vodContent, vod.vodName)

@@ -30,6 +30,7 @@ import dev.yingzhou.app.ui.YzIconButton
 import dev.yingzhou.app.ui.YzShape
 import dev.yingzhou.app.ui.YzSpace
 import dev.yingzhou.app.ui.YzSubPageHeader
+import dev.yingzhou.app.ui.yzLiquidGlassBackdrop
 import dev.yingzhou.app.ui.home.VodCard
 import dev.yingzhou.app.ui.player.RecommendationResolver
 import dev.yingzhou.app.ui.player.SourceSearchResult
@@ -211,7 +212,8 @@ fun FolderScreen(
         }
     }
 
-    Column(Modifier.fillMaxSize().navigationBarsPadding()) {
+    Column(Modifier.fillMaxSize().navigationBarsPadding()
+        .yzLiquidGlassBackdrop(MaterialTheme.colorScheme)) {
         // 页头与全 App 子页同一件：船头玻璃返回座 + 眉题 + 大标题 + 水痕线，
         // 收藏键入座贴右缘（拇指热区），选中态座面转主色容器。
         val meta = listOf(

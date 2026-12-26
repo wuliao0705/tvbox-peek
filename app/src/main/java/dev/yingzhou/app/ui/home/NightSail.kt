@@ -46,7 +46,7 @@ import dev.yingzhou.app.ui.SvgIcon
 internal val NightSailHeroShape = RoundedCornerShape(14.dp)
 
 /** 卡片/海报船头形：同对角逻辑收一档。 */
-internal val NightSailCardShape = RoundedCornerShape(12.dp)
+internal val NightSailCardShape = RoundedCornerShape(11.dp)
 
 /** 面板船头形：搜索面板/状态卡用。 */
 internal val NightSailPanelShape = RoundedCornerShape(12.dp)
@@ -56,7 +56,7 @@ internal val NightSailKeyShape = RoundedCornerShape(12.dp)
 
 /** 主题圆角派生的船头形：尊重用户主题 radius，只改对角比例。 */
 internal fun nightSailShape(radius: Dp): RoundedCornerShape =
-    RoundedCornerShape(radius.coerceIn(8.dp, 12.dp))
+    RoundedCornerShape(radius.coerceIn(8.dp, 14.dp))
 
 /** 编号文案：01 / 02 … 99 以上原样。 */
 internal fun nightIndexText(index: Int): String =
@@ -133,18 +133,18 @@ internal fun NightShelfHeader(
         ) {
             Text(
                 title.ifBlank { "精选" },
-                fontSize = 16.sp, lineHeight = 20.sp,
+                fontSize = 17.sp, lineHeight = 21.sp,
                 fontWeight = FontWeight.Bold, color = c.onBackground,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             if (meta.isNotBlank()) Text(
                 meta, style = MaterialTheme.typography.labelSmall,
                 color = c.onSurfaceVariant, maxLines = 1,
-                modifier = Modifier.padding(start = 7.dp),
+                modifier = Modifier.padding(start = 6.dp),
             )
             Spacer(Modifier.weight(1f))
             if (onAction != null) Row(
-                Modifier.heightIn(min = 48.dp)
+                Modifier.heightIn(min = 36.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .clickable(role = Role.Button, onClick = onAction)
                     .semantics { contentDescription = "$title，全部" }
@@ -152,7 +152,7 @@ internal fun NightShelfHeader(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (actionLabel.isNotBlank()) Text(
-                    actionLabel, fontSize = 12.sp, color = c.onSurfaceVariant,
+                    actionLabel, fontSize = 13.sp, color = c.onSurfaceVariant,
                     maxLines = 1,
                 )
                 SvgIcon("chevron", null, Modifier.size(16.dp),

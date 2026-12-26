@@ -37,6 +37,7 @@ import dev.yingzhou.app.AppGraph
 import dev.yingzhou.app.data.Vod
 import dev.yingzhou.app.ui.home.VideoFilterPanel
 import dev.yingzhou.app.ui.medialist.MediaQuery
+import dev.yingzhou.app.ui.yzLiquidGlass
 import kotlinx.coroutines.*
 
 /**
@@ -168,10 +169,11 @@ internal fun DramaBrowse(catalog: DramaCatalog, site: DramaSite, shelf: Boolean,
             if (!shelf && data.filters.isNotEmpty()) IconButton({
                 browsing.filters = !browsing.filters
                 if (browsing.filters) { position.index = 0; position.offset = 0 }
-            }, modifier = Modifier.clip(dramaBrowseChip)
-                .background(if (browsing.filters || data.picks.isNotEmpty())
-                    Spark else Color.White.copy(alpha = .06f))
-                .dramaGradientBorder(dramaBrowseChip)
+            }, modifier = Modifier
+                // 筛选键与分类 chip 同液态玻璃：选中玻璃金，未选静默玻璃透壁纸。
+                .yzLiquidGlass(MaterialTheme.colorScheme,
+                    dramaBrowseChip,
+                    selected = browsing.filters || data.picks.isNotEmpty())
                 .semantics { selected = browsing.filters }) {
                 ImportIconTile("filter", "展开或收起筛选", sizeDp = 36)
             }
@@ -285,13 +287,16 @@ private fun DramaPoster(card: Vod, ratio: Float = .71f, rank: Int? = null, open:
         .clickable(onClick = open)) {
         Box(Modifier.fillMaxWidth().aspectRatio(ratio)
             .shadow(dev.yingzhou.app.ui.YzElevation.raised, dramaBrowseBow,
-                clip = false, ambientColor = Spark.copy(alpha = .22f),
+                clip = false,
+                ambientColor = MaterialTheme.colorScheme.primary.copy(alpha = .22f),
                 spotColor = Color.Black.copy(alpha = .45f))
             .clip(dramaBrowseBow)
-            .background(Brush.linearGradient(listOf(
-                Slate, Color(0xff121110))))
-            .dramaGradientBorder(dramaBrowseBow)) {
-            Icon(dev.yingzhou.app.ui.appGlyph("film"), null, Modifier.size(32.dp).align(Alignment.Center), tint = Pearl)
+            // 无封面占位走液态玻璃面（随主题/区块清晰度透壁纸），
+            // 不再写死深蓝灰 Slate 在日间主题里一块黑。
+            .yzLiquidGlass(
+                MaterialTheme.colorScheme, dramaBrowseBow)) {
+            Icon(dev.yingzhou.app.ui.appGlyph("film"), null, Modifier.size(32.dp).align(Alignment.Center),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant)
             if (card.vodPic.isNotBlank()) {
                 val context = LocalContext.current
                 var attempt by remember(card.vodPic) { mutableIntStateOf(0) }
@@ -314,9 +319,11 @@ private fun DramaPoster(card: Vod, ratio: Float = .71f, rank: Int? = null, open:
                 String.format(java.util.Locale.ROOT, "%02d", rank),
                 Modifier.align(Alignment.TopStart).padding(6.dp)
                 .clip(dramaBrowseChip)
-                .background(if (rank <= 3) Spark else Color.Black.copy(.62f))
+                .background(if (rank <= 3) MaterialTheme.colorScheme.primary
+                    else Color.Black.copy(.62f))
                 .padding(horizontal = 8.dp, vertical = 4.dp),
-                color = if (rank <= 3) Color(0xff2a1c05) else Color.White,
+                color = if (rank <= 3) MaterialTheme.colorScheme.onPrimary
+                    else Color.White,
                 fontFamily = FontFamily.Monospace,
                 style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
             // 集数只做左下紧凑药丸（高约20dp、宽≤72%）：横卡双列封面高仅约92dp，
@@ -341,10 +348,13 @@ private fun DramaPoster(card: Vod, ratio: Float = .71f, rank: Int? = null, open:
                     .padding(horizontal = 8.dp, vertical = 3.dp), maxLines = 1,
                 overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall, color = Color.White)
         }
+        // 剧名在封面外、压壁纸/主题底上：跟随 onSurface，
+        // 写死白字在日间浅壁纸上直接看不见。
         Text(card.vodName, Modifier.padding(start = 2.dp, end = 2.dp, top = 9.dp),
             style = MaterialTheme.typography.labelLarge.copy(
                 letterSpacing = (-.2).sp),
             fontWeight = FontWeight.SemiBold,
-            color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }

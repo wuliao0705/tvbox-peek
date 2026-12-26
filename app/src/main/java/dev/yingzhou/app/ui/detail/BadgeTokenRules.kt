@@ -104,6 +104,10 @@ internal object BadgeTokenRules {
         channels.find(text)?.groupValues?.getOrNull(1)?.let { labels += it }
         subtitleLabel(text)?.let { labels += it }
         ageRatingLabel(text)?.let { labels += it }
+        // 多平台徽章（与 MediaBadges.forVod 同口径、受平台开关约束）：
+        // 详情/播放规格行此前不出平台，写了几个平台显几个。
+        labels += dev.yingzhou.app.data.MediaBadges
+            .platformBadges(text).map { it.label }
         return labels.distinct()
     }
 

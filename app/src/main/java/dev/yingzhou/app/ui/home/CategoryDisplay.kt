@@ -7,7 +7,7 @@ import org.json.JSONObject
  * 分类显示规则（主界面分类小显示 + 点分类动态进入 + 二级筛选）：
  * - 设置入口已于 2026-12-26 按哥哥要求删除，[CategoryDisplayPrefs]
  *   恒用默认值固定（跟随主题列数/灵动/小显示开/沉浸背景开/
- *   筛选默认不展开），存量旧偏好不再读取、不再落盘。
+ *   有二级分类时筛选默认展开），存量旧偏好不再读取、不再落盘。
  * - 主题（HomeDetail detail 字段）管长相：二级分类位置
  *   （filterPlacement）、布局（filterLayout/filterColumns）、
  *   颜色（filterFill 等）、字号（filterSp/filterLabelSp）、
@@ -37,7 +37,7 @@ data class CategoryDisplayPrefs(
     /** 整页沉浸背景开关（主题 backdropStyle 决定样式，此处总闸）。 */
     val immersiveBackdrop: Boolean = true,
     /** 二级筛选为按键式（filterPlacement=button）时进分类默认展开。 */
-    val filterDefaultExpanded: Boolean = false,
+    val filterDefaultExpanded: Boolean = true,
 ) {
     fun normalized(): CategoryDisplayPrefs = copy(
         columnsPerRow = if (columnsPerRow in 2..4) columnsPerRow else 0,
@@ -67,7 +67,7 @@ data class CategoryDisplayPrefs(
                     motionTier = CategoryMotionTier.of(j.optString("motionTier", "")),
                     showMiniCategories = j.optBoolean("showMiniCategories", true),
                     immersiveBackdrop = j.optBoolean("immersiveBackdrop", true),
-                    filterDefaultExpanded = j.optBoolean("filterDefaultExpanded", false),
+                    filterDefaultExpanded = j.optBoolean("filterDefaultExpanded", true),
                 ).normalized()
             }.getOrDefault(CategoryDisplayPrefs())
         }
@@ -195,9 +195,10 @@ object CategoryDisplayRules {
         selected.values.count { it.isNotBlank() }
 
     /**
-     * 进分类时二级筛选是否展开（2026-12-25 按键审计接线）：只认用户
-     * 「二级筛选默认展开」开关——此前开关只落盘、进分类恒展开，
-     * 关了等于没关。手动点功能行筛选键仍可随时展开/收起。
+     * 进分类时二级筛选是否展开（2026-12-26 哥哥定）：有二级分类
+     * 默认直接展开显示，不用再点一次筛选；无二级分类时筛选键与
+     * 面板都不摆（渲染层 hasFilters 门控）。手动点筛选键仍可收起，
+     * 切分类/换源后恢复默认展开。
      */
     fun filtersVisibleOnEnterCategory(prefs: CategoryDisplayPrefs): Boolean =
         prefs.filterDefaultExpanded

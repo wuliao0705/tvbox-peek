@@ -9,7 +9,7 @@ internal data class WallpaperTreatment(
     val opacity: Float,
     val scrim: Float,
     val blur: Float,
-    /** 壁纸之上页面面板的不透明度：夜间更实，保证文字可读。 */
+    /** 壁纸之上页面面板的不透明度：用户区块清晰度滑杆真值。 */
     val panelAlpha: Float,
 )
 
@@ -18,7 +18,10 @@ internal fun wallpaperTreatment(
     opacity: Float,
     scrim: Float,
     blur: Float,
+    // 区块清晰度由用户自由调节（哥哥 2026-12-26），不再日夜写死。
+    blockOpacity: Float = DEFAULT_BLOCK_OPACITY,
 ): WallpaperTreatment {
+    val panel = blockOpacity.coerceIn(MIN_BLOCK_OPACITY, 1f)
     val safeOpacity = opacity.coerceIn(0f, 1f)
     val safeScrim = scrim.coerceIn(0f, .85f)
     val safeBlur = blur.coerceIn(0f, 32f)
@@ -26,12 +29,12 @@ internal fun wallpaperTreatment(
         opacity = (safeOpacity * .72f).coerceIn(0f, .72f),
         scrim = maxOf(safeScrim, .42f),
         blur = maxOf(safeBlur, 6f),
-        panelAlpha = .80f,
+        panelAlpha = panel,
     ) else WallpaperTreatment(
         opacity = safeOpacity,
         scrim = safeScrim,
         blur = safeBlur,
-        panelAlpha = .86f,
+        panelAlpha = panel,
     )
 }
 

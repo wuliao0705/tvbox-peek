@@ -41,6 +41,7 @@ import dev.yingzhou.app.ui.player.SourceSearchResult
 import dev.yingzhou.app.ui.player.PlayerSearchScope
 import dev.yingzhou.app.ui.search.searchPageColor
 import dev.yingzhou.app.ui.search.searchPanelColor
+import dev.yingzhou.app.ui.yzLiquidGlassBackdrop
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -91,15 +92,19 @@ fun SearchScreen(
     val undoScope = rememberCoroutineScope()
     val ready = !catalogLoading && catalogError == null
     val needsSelection = form.scope == PlayerSearchScope.SELECTED && form.selected.isEmpty()
-    val historyEnabled = ready && !needsSelection
+    val historyEnabled = catalogError == null && !needsSelection
     val currentKeyword = remember(form.keyword) { form.keyword.trim() }
 
     val submit: (String) -> Unit = { word ->
         // 直接交给 ViewModel，以提交时的实际范围、已选来源和快速选项为准。
+        // 目录未就绪时 VM 排队，showResults 变 true 后下方 effect 再导航。
         if (vm.submitSearch(word)) {
             dismissInput()
             onStartResults?.invoke()
         }
+    }
+    LaunchedEffect(showResults) {
+        if (showResults) { dismissInput(); onStartResults?.invoke() }
     }
 
     val back = {
@@ -156,6 +161,7 @@ fun SearchScreen(
             .padding(padding)
             .consumeWindowInsets(padding)
             .background(searchPageColor(wallpaperThrough = true))
+            .yzLiquidGlassBackdrop(MaterialTheme.colorScheme)
             .navigationBarsPadding()
             .imePadding(),
             contentPadding = PaddingValues(start = sidePadding, end = sidePadding, top = 8.dp, bottom = 22.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current),
@@ -227,7 +233,8 @@ fun SearchScreen(
 
             // 29：搜索历史放在推荐货架上方（搜索控制区之后、第一个货架之前）；
             // 无历史时整块不渲染不占位，点击/单删/清空逻辑不变。
-            if (recent.isNotEmpty()) {
+            // 打字命中历史建议时只显建议面板，不再全历史+建议两块重复同屏。
+            if (recent.isNotEmpty() && suggestions.isEmpty()) {
                 item(
                     key = "search-history",
                     contentType = "search-history-panel",
@@ -308,7 +315,8 @@ fun SearchScreen(
                                     color = MaterialTheme.colorScheme.primary.copy(alpha = .5f),
                                     maxLines = 1,
                                 )
-                                Text(word, Modifier.weight(1f), maxLines = 1,
+                                // 历史词完整：长词两行换行，不一行省略号截断。
+                                Text(word, Modifier.weight(1f), maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = if (historyEnabled) {
@@ -544,7 +552,7 @@ private fun SearchHistoryChip(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
-            modifier = Modifier.widthIn(min = 40.dp, max = 180.dp)
+            modifier = Modifier.widthIn(min = 40.dp, max = 220.dp)
                 .heightIn(min = 40.dp)
                 .semantics { selected = isSelected }
                 .clickable(
@@ -567,9 +575,10 @@ private fun SearchHistoryChip(
                         else colors.primary.copy(alpha = .5f),
                     maxLines = 1,
                 )
+                // 历史词完整：长词在胶囊内两行换行看全，不截断。
                 Text(
                 dev.yingzhou.app.ui.medialist.InnerPageRules.selectedLabel(word, isSelected),
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = if (isSelected) {

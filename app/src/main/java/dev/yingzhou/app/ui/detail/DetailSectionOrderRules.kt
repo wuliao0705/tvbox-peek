@@ -1,6 +1,8 @@
 package dev.yingzhou.app.ui.detail
 
+import dev.yingzhou.app.recommendation.CommentInfo
 import dev.yingzhou.app.recommendation.RatingInfo
+import dev.yingzhou.app.recommendation.ReviewInfo
 
 // 作者：无聊
 /**
@@ -117,22 +119,38 @@ internal object DetailBadgeRules {
         remarks: String,
         externalAllowed: Boolean,
         area: String = "",
+        certification: String = "",
     ): List<HeaderBadge> {
         val badges = mutableListOf<HeaderBadge>()
         if (externalAllowed) {
             val valid = detailRatingBadges(ratings)
+            // 九门式：平台徽章多点，平台名色块+分数，各标来源。
             fun rank(source: String): Int = when {
-                source == "豆瓣" -> 0
-                source.equals("TMDB", ignoreCase = true) -> 1
-                source == "站点" -> 2
-                else -> 3
+                source.equals("TMDB", ignoreCase = true) -> 0
+                source == "豆瓣" -> 1
+                source.equals("IMDb", ignoreCase = true) -> 2
+                source == "烂番茄" -> 3
+                source.equals("Metacritic", ignoreCase = true) -> 4
+                source == "站点" -> 6
+                else -> 5
+            }
+            fun kind(source: String): HeaderBadgeKind = when {
+                source.equals("TMDB", ignoreCase = true) -> HeaderBadgeKind.PLATFORM_TMDB
+                source == "豆瓣" -> HeaderBadgeKind.PLATFORM_DOUBAN
+                source.equals("IMDb", ignoreCase = true) -> HeaderBadgeKind.PLATFORM_IMDB
+                source == "烂番茄" -> HeaderBadgeKind.PLATFORM_RT
+                source.equals("Metacritic", ignoreCase = true) -> HeaderBadgeKind.PLATFORM_META
+                else -> HeaderBadgeKind.GLASS
             }
             valid.sortedBy { rank(it.source) }.forEach { rating ->
                 badges += HeaderBadge(
-                    "${rating.source} ★ ${detailRatingText(rating.score)}",
-                    if (rating.source == "豆瓣") HeaderBadgeKind.GOLD_FILLED
-                    else HeaderBadgeKind.GLASS,
+                    "${rating.source} ${detailRatingText(rating.score)}",
+                    kind(rating.source),
                     isRating = true)
+            }
+            // 分级徽章（如 12+ / 輔12級）：TMDB 真分级才显。
+            cleanDetailMeta(certification).takeIf { it.isNotBlank() }?.let {
+                badges += HeaderBadge(it, HeaderBadgeKind.GOLD)
             }
         }
         BadgeTokenRules.areaLabel(area)?.let {
@@ -155,5 +173,66 @@ internal object DoubanCommentRules {
         doubanId.isNotBlank() ->
             "已匹配豆瓣条目，但暂无短评/长评。"
         else -> "未匹配到豆瓣条目，暂无豆瓣短评/长评与评分。"
+    }
+
+    /** 短评排序：0 热门（接口原序）/ 1 最新 / 2 高赞（有用数）。 */
+    fun sortComments(comments: List<CommentInfo>, mode: Int): List<CommentInfo> = when (mode) {
+        1 -> comments.sortedByDescending { it.time }
+        2 -> comments.sortedWith(
+            compareByDescending<CommentInfo> { it.votes }.thenByDescending { it.time })
+        else -> comments
+    }
+
+    /** 长评排序：0 热门（有用数）/ 1 最新。 */
+    fun sortReviews(reviews: List<ReviewInfo>, mode: Int): List<ReviewInfo> = when (mode) {
+        1 -> reviews.sortedByDescending { it.time }
+        else -> reviews.sortedWith(
+            compareByDescending<ReviewInfo> { it.votes }.thenByDescending { it.time })
+    }
+
+    /**
+     * 星级分布百分比（5→1）：接口真分布优先；没有就用已抓短评样本
+     * 统计（调用方须标注「样本」），样本无星级返回空不摆假条。
+     */
+    fun distributionPercents(
+        rating: RatingInfo?, comments: List<CommentInfo>,
+    ): Pair<List<Double>, Boolean> {
+        val real = rating?.starDistribution.orEmpty()
+        if (real.size == 5 && real.sum() > 0) return real to true
+        val counts = (5 downTo 1).map { star -> comments.count { it.stars == star } }
+        val total = counts.sum()
+        if (total == 0) return emptyList<Double>() to false
+        return counts.map { it * 100.0 / total } to false
+    }
+
+    /**
+     * 相对时间：yyyy-MM-dd[ HH:mm] → 今天/昨天/N天前/N个月前/N年前；
+     * 解析不了原样返回日期部分，空串返回空。today 同格式注入可单测。
+     */
+    fun relativeTime(raw: String, today: String): String {
+        val date = raw.trim().take(10)
+        if (date.length < 10) return date
+        fun days(d: String): Long? {
+            val parts = d.split("-").map { it.toIntOrNull() ?: return null }
+            if (parts.size != 3) return null
+            // 民用日期转天数（Howard Hinnant 算法），不依赖时区。
+            var y = parts[0]; val m = parts[1]; val day = parts[2]
+            if (m <= 2) y -= 1
+            val era = Math.floorDiv(y, 400)
+            val yoe = y - era * 400
+            val mp = (m + 9) % 12
+            val doy = (153 * mp + 2) / 5 + day - 1
+            val doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
+            return era.toLong() * 146097 + doe
+        }
+        val a = days(date) ?: return date
+        val b = days(today.trim().take(10)) ?: return date
+        return when (val diff = b - a) {
+            in Long.MIN_VALUE..0 -> "今天"
+            1L -> "昨天"
+            in 2..30 -> "${diff}天前"
+            in 31..364 -> "${diff / 30}个月前"
+            else -> "${diff / 365}年前"
+        }
     }
 }

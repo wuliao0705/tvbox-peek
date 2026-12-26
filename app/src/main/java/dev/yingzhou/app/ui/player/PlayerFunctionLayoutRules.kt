@@ -53,14 +53,14 @@ object PlayerFunctionLayoutRules {
         Entry("play-pause", Tier.HIGH, Zone.CENTER, Zone.CENTER, 64),
         Entry("prev-next-episode", Tier.HIGH, Zone.CENTER, Zone.CENTER, 56),
         Entry("progress-seek", Tier.HIGH, Zone.PROGRESS, Zone.PROGRESS, 44),
-        // 选集恒播放区右上角（哥哥 2026-12-26 纠正）。
-        Entry("episodes", Tier.HIGH, Zone.TOP_RIGHT, Zone.TOP_RIGHT, 48),
+        // 选集恒左下角底边首位（哥哥 2026-12-26 定）。
+        Entry("episodes", Tier.HIGH, Zone.BOTTOM_ACTION, Zone.BOTTOM_ACTION, 48),
         Entry("speed", Tier.HIGH, Zone.BOTTOM_ACTION, Zone.BOTTOM_ACTION, 48),
-        // 字幕沉入功能面板「声音字幕」组；「更多」在底边玻璃条
-        // （哥哥 2026-12-26：顶右不显示切换播放源/更多/播放信息）。
+        // 字幕沉入功能面板「声音字幕」组；「更多」恒右上角
+        // （哥哥 2026-12-26 定）。
         Entry("subtitle-toggle", Tier.MID, Zone.PANEL_GROUP, Zone.PANEL_GROUP, 48),
         Entry("fullscreen", Tier.HIGH, Zone.BOTTOM_ACTION, Zone.BOTTOM_ACTION, 48),
-        Entry("function-panel-entry", Tier.HIGH, Zone.BOTTOM_ACTION, Zone.BOTTOM_ACTION, 48),
+        Entry("function-panel-entry", Tier.HIGH, Zone.TOP_RIGHT, Zone.TOP_RIGHT, 48),
         // 内核切换/播放信息不显示在播放区，收进更多面板真入口：
         // 内核在「画面」页签小下拉、播放信息在「播放」页签快捷卡。
         Entry("kernel-switch", Tier.MID, Zone.PANEL_GROUP, Zone.PANEL_GROUP, 48),
@@ -69,7 +69,7 @@ object PlayerFunctionLayoutRules {
         Entry("lock-controls", Tier.MID, Zone.SETTINGS_PAGE, Zone.TOP_RIGHT, 48),
         // 中频面板首屏
         Entry("ratio", Tier.MID, Zone.PANEL_QUICK, Zone.PANEL_QUICK, 48),
-        Entry("danmaku-toggle", Tier.MID, Zone.PANEL_QUICK, Zone.PANEL_QUICK, 48),
+        Entry("danmaku-toggle", Tier.HIGH, Zone.BOTTOM_ACTION, Zone.BOTTOM_ACTION, 48),
         Entry("timer", Tier.MID, Zone.PANEL_QUICK, Zone.PANEL_QUICK, 48),
         Entry("reload", Tier.MID, Zone.PANEL_QUICK, Zone.PANEL_QUICK, 48),
         Entry("picture-in-picture", Tier.MID, Zone.PANEL_QUICK, Zone.PANEL_QUICK, 48),
@@ -116,13 +116,13 @@ object PlayerFunctionLayoutRules {
     fun panelMetrics(landscape: Boolean): PanelMetrics =
         if (landscape) PanelMetrics(
             // 横屏高度稀缺：行高收一档，首屏尽量多露一组。
-            tileMinHeight = 52, shortcutMinHeight = 58, rowMinHeight = 48,
-            segmentedMinHeight = 44, sectionGap = 8,
+            tileMinHeight = 48, shortcutMinHeight = 48, rowMinHeight = 46,
+            segmentedMinHeight = 38, sectionGap = 6,
             horizontalPadding = 10, tileGap = 6,
         ) else PanelMetrics(
-            tileMinHeight = 54, shortcutMinHeight = 60, rowMinHeight = 50,
-            segmentedMinHeight = 44, sectionGap = 9,
-            horizontalPadding = 12, tileGap = 7,
+            tileMinHeight = 48, shortcutMinHeight = 48, rowMinHeight = 46,
+            segmentedMinHeight = 38, sectionGap = 6,
+            horizontalPadding = 10, tileGap = 6,
         )
 
     /** 横屏面板宽：min(400, 屏宽 46%)，小横屏不遮满画面。 */
@@ -193,15 +193,14 @@ object PlayerFunctionLayoutRules {
         landscapePanelWidthDp(screenWidthDp)
 
     // ---- 优化55 路C 顶栏序/四宫格序/面板动效令牌 ----
-    // 顶栏右恒选集（哥哥 2026-12-26）；切换播放源/更多/播放信息
-    // 不显示在播放区顶右，弹幕开关不回顶栏。
+    // 顶栏右恒更多、选集恒左下角（哥哥 2026-12-26 定）。
     // 熟悉位置不乱动（Keenable：YouTube 改版被批不可预测）。
 
     /**
-     * 顶栏右键序：恒选集（哥哥 2026-12-26 纠正，竖横屏一样）；
-     * 锁定在右边中侧键，不占顶右。
+     * 顶栏右键序：恒更多（哥哥 2026-12-26 定，竖横屏一样）；
+     * 选集在左下角，锁定在右边中侧键。
      */
-    fun topRightKeys(landscape: Boolean): List<String> = listOf("episodes")
+    fun topRightKeys(landscape: Boolean): List<String> = listOf("function-panel-entry")
 
     /** 四宫格行优先序：倍速/比例上行，弹幕/定时下行，横竖同序。 */
     val quickTileOrder = listOf("speed", "ratio", "danmaku-toggle", "timer")

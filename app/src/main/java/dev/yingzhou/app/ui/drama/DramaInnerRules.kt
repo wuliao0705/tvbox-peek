@@ -43,17 +43,16 @@ internal fun dramaBottomBarVisible(hasDetail: Boolean, clean: Boolean): Boolean 
 
 /**
  * 导入源底栏点按去向（精选0/浏览1/收藏2/返回主页3）：
- * 无源时浏览/收藏没有内容可进，不假跳选中态，改打开源列表
- * 弹层（导入/切换都在里面）；有源才真切页签。
+ * 页签状态与选源弹层状态隔离——点浏览/收藏恒切到对应页签，
+ * 无源时该页签内显示自己的空态（导入/切换入口在空态里），
+ * 不再改道打开选源弹层盖住页签（真机反馈：点了浏览/收藏
+ * 还是选择站源）。选源只由换源键/空态次级键打开。
  */
-internal enum class DramaTabDestination { EXIT_HOME, OPEN_SOURCES, SWITCH_TAB }
+internal enum class DramaTabDestination { EXIT_HOME, SWITCH_TAB }
 
 internal fun dramaTabDestination(index: Int, hasSite: Boolean): DramaTabDestination =
-    when {
-        index == 3 -> DramaTabDestination.EXIT_HOME
-        !hasSite && index in 1..2 -> DramaTabDestination.OPEN_SOURCES
-        else -> DramaTabDestination.SWITCH_TAB
-    }
+    if (index == 3) DramaTabDestination.EXIT_HOME
+    else DramaTabDestination.SWITCH_TAB
 
 /** 紧凑令牌（与宿主一种主题同值）：底121110/面1D1B18/暖金F2C572，
  *  页边距16/卡内距12/卡距8，圆角阶梯 8/12/14/18 对称，页题≤17、舞台题≤20。 */

@@ -43,6 +43,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -51,7 +53,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -247,25 +248,31 @@ fun ImmersiveHomeHero(
                 // cinema 形态与详情背景同一强度）。
                 Box(Modifier.fillMaxSize().background(
                     dev.yingzhou.app.ui.cinemaVignetteBrush()))
+                // 信息层文字影（同 Cinema）：溶底上半稀，标题压海报时
+                // 影色取页面底色托字，浅色深字白影、深色白字黑影。
+                val heroTextShadow = Shadow(c.background, Offset(0f, 1f), 6f)
                 Column(
-                    Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 18.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    Modifier.align(Alignment.BottomStart).fillMaxWidth()
+                        .padding(start = 20.dp, end = 20.dp, bottom = 18.dp),
+                    verticalArrangement = Arrangement.spacedBy(7.dp),
                 ) {
                     Text(
                         displayName,
-                        fontSize = dev.yingzhou.app.ui.medialist.PageDesignRules.heroTitleSp(22f * spec.fontScale).sp,
-                        lineHeight = (26f * spec.fontScale).sp,
+                        fontSize = HomeRules.heroTitleSp(displayName, spec.fontScale).sp,
+                        lineHeight = (HomeRules.heroTitleSp(displayName, spec.fontScale) * 1.18f).sp,
                         fontWeight = FontWeight.ExtraBold, letterSpacing = 0.4.sp,
-                        color = c.onBackground, textAlign = TextAlign.Center,
+                        color = c.onBackground,
+                        style = MaterialTheme.typography.titleLarge
+                            .copy(shadow = heroTextShadow),
                         maxLines = 2, overflow = TextOverflow.Ellipsis,
                     )
                     val status = HomeRules.heroStatusLine(vod)
                     if (status.isNotBlank()) Text(
                         status,
-                        fontSize = 11.sp, letterSpacing = 1.5.sp,
-                        color = c.onSurfaceVariant, textAlign = TextAlign.Center,
+                        fontSize = (HomeRules.HERO_STATUS_SP * spec.fontScale).sp, fontWeight = FontWeight.Medium,
+                        style = MaterialTheme.typography.bodySmall
+                            .copy(shadow = heroTextShadow),
+                        color = c.onSurfaceVariant,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                     // 徽章全显：分级/评分/规格/产地/集数真实全显，
@@ -274,10 +281,12 @@ fun ImmersiveHomeHero(
                     if (badges.isNotEmpty()) BadgeRow(badges)
                     val overview = HomeRules.heroSynopsis(vod)
                     if (overview.isNotBlank()) Text(
-                        overview, fontSize = 13.sp, lineHeight = 19.sp,
-                        color = c.onSurfaceVariant, textAlign = TextAlign.Center,
+                        overview, fontSize = (HomeRules.HERO_SYNOPSIS_SP * spec.fontScale).sp, lineHeight = (HomeRules.HERO_SYNOPSIS_LINE_SP * spec.fontScale).sp,
+                        style = MaterialTheme.typography.bodySmall
+                            .copy(shadow = heroTextShadow),
+                        color = c.onSurfaceVariant,
                         maxLines = 2, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.widthIn(max = 330.dp),
+                        modifier = Modifier.fillMaxWidth(),
                     )
                     // 指示点占位恒定高：单张时不显点也不跳版。
                     Box(Modifier.height(32.dp), contentAlignment = Alignment.Center) {
@@ -332,7 +341,7 @@ fun ImmersiveSectionHeader(
 ) {
     val c = MaterialTheme.colorScheme
     Row(
-        Modifier.fillMaxWidth().padding(top = 22.dp, bottom = 8.dp),
+        Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(title, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = c.onSurface)
@@ -365,8 +374,8 @@ fun HomeHistoryRail(
     Column {
         ImmersiveSectionHeader("历史观看", "接着看", "全部 ›", onOpenAll)
         BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val cardWidth = (maxWidth * .62f).coerceAtMost(280.dp)
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+            val cardWidth = (maxWidth * .54f).coerceAtMost(240.dp)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                 items(entries.take(12), key = { it.sourceId + "|" + it.vodId + "|" + it.updatedAt }) { entry ->
                     val displayName = entry.vodName.ifBlank { "未知片名" }
                     Column(
@@ -451,9 +460,9 @@ fun HomeCategoryTiles(
     val c = MaterialTheme.colorScheme
     Column {
         ImmersiveSectionHeader("全部分类", "点分类筛下方")
-        Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
             classes.chunked(3).forEach { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                     row.forEach { category ->
                         val arts = artsByTypeId[category.typeId].orEmpty()
                         // 分类拼贴卡重做：上方拼贴图区（每张海报 Fit 完整
@@ -471,7 +480,7 @@ fun HomeCategoryTiles(
                                 .clickable(role = Role.Button) { onPick(category) },
                         ) {
                             Box(
-                                Modifier.fillMaxWidth().height(56.dp)
+                                Modifier.fillMaxWidth().height(44.dp)
                                     .background(Brush.linearGradient(
                                         listOf(c.primaryContainer, c.surfaceVariant))),
                             ) {
@@ -495,7 +504,7 @@ fun HomeCategoryTiles(
                             }
                             Row(
                                 Modifier.fillMaxWidth()
-                                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                                    .padding(horizontal = 8.dp, vertical = 5.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {

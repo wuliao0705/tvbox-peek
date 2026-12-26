@@ -11,7 +11,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -33,10 +35,47 @@ import kotlinx.coroutines.withContext
 
 internal val LocalPanelAlpha = compositionLocalOf { pageAppearanceAlpha(true, true) }
 
-/** 面板透明度跟随壁纸真状态：无壁纸不透明，有壁纸 dense 面板 .42、普通面 .06。 */
+/**
+ * 区块清晰度全局快照：yzQuietBrush/yzCardBrush 等非组合刷子在各界面
+ * 直接调用，读此状态即订阅——滑杆一动全 App 区块一起变透/变实，
+ * 不必逐处传参。值由根主题/根表面/禁区按真壁纸状态同步（见
+ * SyncBlockAlpha），无壁纸/禁区恒 1。
+ */
+internal val BlockAlphaState = mutableFloatStateOf(1f)
+
+// 栈式登记：根表面与预览/禁区子树会嵌套同步，旧写法各存一份 previous，
+// 外层 alpha 变化（拖滑杆）时内层登记被覆盖、离树又恢复错值。
+// 现按登记顺序栈顶生效，任一层更新/离树都重算栈顶。
+private val blockAlphaStack = mutableListOf<Pair<Any, Float>>()
+
+private fun publishBlockAlpha() {
+    BlockAlphaState.floatValue =
+        (blockAlphaStack.lastOrNull()?.second ?: 1f).coerceIn(MIN_BLOCK_OPACITY, 1f)
+}
+
+/** 把当前子树的区块不透明度同步进全局快照，离树恢复上层值。 */
+@Composable
+internal fun SyncBlockAlpha(alpha: Float) {
+    val token = remember { Any() }
+    androidx.compose.runtime.SideEffect {
+        val index = blockAlphaStack.indexOfFirst { it.first === token }
+        if (index >= 0) blockAlphaStack[index] = token to alpha
+        else blockAlphaStack += token to alpha
+        publishBlockAlpha()
+    }
+    DisposableEffect(token) {
+        onDispose {
+            blockAlphaStack.removeAll { it.first === token }
+            publishBlockAlpha()
+        }
+    }
+}
+
+/** 面板透明度跟随壁纸真状态与区块清晰度滑杆（LocalPanelAlpha 由根表面
+ * 按 treatment.panelAlpha 提供）；无壁纸恒不透明。 */
 @Composable
 private fun resolvedAlpha(dense: Boolean): Float =
-    pageAppearanceAlpha(LocalWallpaperActive.current, dense)
+    blockPanelAlpha(LocalWallpaperActive.current, dense, LocalPanelAlpha.current)
 
 /** A local panel color; translucent over the wallpaper when one is active. */
 @Composable
@@ -50,11 +89,12 @@ private data class WallpaperInputs(
     val opacity: Float,
     val blur: Float,
     val scrim: Float,
+    val blockOpacity: Float,
 )
 
 private fun AppearanceState.toWallpaperInputs() = WallpaperInputs(
     path = activeWallpaperPath, opacity = wallpaperOpacity,
-    blur = wallpaperBlur, scrim = wallpaperScrim)
+    blur = wallpaperBlur, scrim = wallpaperScrim, blockOpacity = blockOpacity)
 
 /**
  * 单槽解码缓存：根表面常驻，换图/开关壁纸不重复解码同一文件；
@@ -132,7 +172,7 @@ fun PageAppearanceSurface(modifier: Modifier = Modifier, dense: Boolean = false,
             // 夜间亮图自动压暗+黑遮罩+加模糊防刺眼；日间遮罩改白色提亮，
             // 黑遮罩压在浅色壁纸上只会把页眉文字区弄脏、对比更差。
             val treatment = wallpaperTreatment(dark, wallpaper.opacity,
-                wallpaper.scrim, wallpaper.blur)
+                wallpaper.scrim, wallpaper.blur, wallpaper.blockOpacity)
             val showing = wallpaperPath != null && bitmap != null
             if (showing) {
                 Image(
@@ -149,8 +189,8 @@ fun PageAppearanceSurface(modifier: Modifier = Modifier, dense: Boolean = false,
                             .copy(alpha = treatment.scrim)))
                 }
             }
-            // 玻璃面板透明度跟随真壁纸状态：透出壁纸但保文字对比
-            // （日 .80/夜 .86）；无壁纸/禁区/dense 恒不透明。
+            // 玻璃面板透明度 = 用户区块清晰度滑杆；无壁纸/禁区/dense 恒不透明。
+            SyncBlockAlpha(if (showing) treatment.panelAlpha else 1f)
             CompositionLocalProvider(
                 // 禁区/无图时下游（底栏等）也按无壁纸档，不透、不压暗。
                 LocalWallpaperActive provides showing,

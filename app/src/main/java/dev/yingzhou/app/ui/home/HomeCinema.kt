@@ -21,6 +21,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
@@ -175,39 +177,49 @@ fun HomeCinemaHero(
                 // 矮轮播(主题可调至140dp)收信息层：<260dp 藏简介、<190dp 标题单行，
                 // 否则标题+简介+按钮约190dp 溢出裁切并盖满封面。
                 val heroH = heightDp
+                // 信息层文字影：溶底只在底部最浓，标题上半压在海报上；
+                // 影色取页面底色，浅色主题深字白影、深色主题白字黑影，
+                // 深浅海报上都托得住，不靠把渐变糊满整图。
+                val heroTextShadow = Shadow(c.background, Offset(0f, 1f), 6f)
                 // 编号索引：当前张次幽灵大字压右上，水痕斜线托底。
                 Column(Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 16.dp),
                     horizontalAlignment = Alignment.End) {
+                    // 编号色随主题：浅色主题下白字压浅海报+浅色溶底
+                    // 直接消失，深色主题 onBackground 近白与旧版一致。
                     Text(nightIndexText(CarouselWindow.index(page, count)),
                         fontSize = 20.sp, lineHeight = 22.sp, fontWeight = FontWeight.ExtraBold,
-                        color = Color.White.copy(alpha = .55f), maxLines = 1)
-                    NightWake(Modifier.width(36.dp).height(7.dp), color = Color.White)
+                        color = c.onBackground.copy(alpha = .55f), maxLines = 1)
+                    NightWake(Modifier.width(36.dp).height(7.dp), color = c.onBackground)
                 }
                 Column(
                     Modifier.align(Alignment.BottomStart).fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = if (heroH < 190) 10.dp else 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                        .padding(start = 20.dp, end = 20.dp, bottom = if (heroH < 190) 12.dp else 22.dp),
+                    verticalArrangement = Arrangement.spacedBy(7.dp),
                 ) {
                     // 问候眉题（旧头卡问候并入此处）；矮轮播藏眉题保标题。
                     if (eyebrow.isNotBlank() && heroH >= 260)
                         Text(eyebrow, color = c.onSurfaceVariant, fontSize = 12.sp,
+                        style = MaterialTheme.typography.bodySmall.copy(shadow = heroTextShadow),
                         fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(displayName, fontSize = dev.yingzhou.app.ui.medialist.PageDesignRules.heroTitleSp(22f * spec.fontScale).sp,
-                        lineHeight = (26f * spec.fontScale).sp, fontWeight = FontWeight.ExtraBold, letterSpacing = .4.sp,
-                        color = c.onBackground, maxLines = if (heroH < 190) 1 else 2, overflow = TextOverflow.Ellipsis)
+                    Text(displayName, fontSize = HomeRules.heroTitleSp(displayName, spec.fontScale).sp,
+                        lineHeight = (HomeRules.heroTitleSp(displayName, spec.fontScale) * 1.18f).sp, fontWeight = FontWeight.ExtraBold, letterSpacing = .4.sp,
+                        color = c.onBackground, maxLines = if (heroH < 190) 1 else 2, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.titleLarge.copy(shadow = heroTextShadow))
                     // 文字/徽章显示升级：状态集数行 → 徽章全显行 →
                     // 简介两行，真实有才显，不再只摆一个评分+豆瓣小标。
                     val status = HomeRules.heroStatusLine(vod)
                     if (status.isNotBlank()) Text(status,
-                        color = c.onSurfaceVariant, fontSize = 12.sp,
+                        color = c.onSurfaceVariant, fontSize = (HomeRules.HERO_STATUS_SP * spec.fontScale).sp,
+                        style = MaterialTheme.typography.bodySmall.copy(shadow = heroTextShadow),
                         fontWeight = FontWeight.Medium,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                     val badges = remember(vod) { HomeRules.heroBadges(vod) }
                     if (badges.isNotEmpty()) BadgeRow(badges)
                     val overview = if (heroH >= 230) HomeRules.heroSynopsis(vod) else ""
                     if (overview.isNotBlank()) Text(overview, color = c.onSurfaceVariant,
-                        fontSize = 13.sp, lineHeight = 19.sp, maxLines = 2,
+                        style = MaterialTheme.typography.bodySmall.copy(shadow = heroTextShadow),
+                        fontSize = (HomeRules.HERO_SYNOPSIS_SP * spec.fontScale).sp, lineHeight = (HomeRules.HERO_SYNOPSIS_LINE_SP * spec.fontScale).sp, maxLines = 2,
                         overflow = TextOverflow.Ellipsis)
                     // 按键重排：豆瓣/集数等信息靠左，「立即观看」主行动落右下拇指热区。
                     Row(
@@ -358,7 +370,7 @@ fun HomeSectionRail(section: HomeSection, onOpen: (Vod) -> Unit, onOpenAll: (() 
         LazyRow(
             state = shelfState,
             flingBehavior = dev.yingzhou.app.ui.rememberYzSnapFling(shelfState),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             itemsIndexed(
                 section.items,
                 key = { i, _ -> keys[i] },
@@ -428,9 +440,9 @@ private fun HomeRailCard(vod: Vod, index: Int = -1, lead: Boolean = false, modif
             .semantics { contentDescription = "打开影片：$displayName" }
             .clickable(interactionSource = interaction, indication = null,
                 role = Role.Button, onClick = onClick),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).shadow(6.dp, shape).clip(shape)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(0.735f).shadow(3.dp, shape).clip(shape)) {
             HomeRailImage(vod, vod.vodPic, 270, 405, Modifier.fillMaxSize())
             if (index >= 0) NightIndexBadge(index, Modifier.align(Alignment.TopStart).padding(6.dp))
         }
@@ -460,7 +472,7 @@ private fun HomeRailLandscapeCard(vod: Vod, modifier: Modifier = Modifier, onCli
             .semantics { contentDescription = "打开影片：$displayName" }
             .clickable(interactionSource = interaction, indication = null,
                 role = Role.Button, onClick = onClick),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).shadow(6.dp, shape).clip(shape)) {
             HomeRailImage(vod, vod.vodBackdrop.ifBlank { vod.vodPic }, 540, 304, Modifier.fillMaxSize())

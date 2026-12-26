@@ -44,10 +44,10 @@ object HomeFunctionSheetRules {
 
     /**
      * 功能行左侧当前源槽宽（2026-12-25 哥哥定：左侧留空放现在
-     * 使用的源显示，点击选择不同站源）：紧凑胶囊 88dp，
+     * 使用的源显示，点击选择不同站源）：紧凑胶囊 104dp，
      * 源名/接口名长了省略，功能键槽宽不被挤小。
      */
-    const val SOURCE_SLOT_DP = 88
+    const val SOURCE_SLOT_DP = 104
 
     /** 当前源胶囊与功能条间距。 */
     const val SOURCE_GAP_DP = 8
@@ -58,13 +58,12 @@ object HomeFunctionSheetRules {
      */
     fun stripWidthDp(contentWidthDp: Int): Int {
         if (contentWidthDp <= 0) return 0
-        val byFraction = (contentWidthDp * STRIP_WIDTH_FRACTION).toInt()
         val bySource = contentWidthDp - SOURCE_SLOT_DP - SOURCE_GAP_DP
-        return minOf(byFraction, bySource).coerceAtLeast(0)
+        return bySource.coerceAtLeast(0)
     }
 
-    /** 单键槽宽 48dp：点按热区下限，八键总宽超条宽，低频键必须左滑才露。 */
-    const val KEY_SLOT_DP = 48
+    /** 单键槽宽 52dp：点按热区下限，八键总宽超条宽，低频键必须左滑才露。 */
+    const val KEY_SLOT_DP = 52
 
     /** 边缘渐隐宽：提示还能左右滑，滑到头对应侧渐隐消失。 */
     const val EDGE_FADE_DP = 20
@@ -76,8 +75,8 @@ object HomeFunctionSheetRules {
     fun showEndFade(canScrollForward: Boolean): Boolean = canScrollForward
 
     /** 图标适配规格：全行同一图标尺寸/键框，图标不拉伸不变形。 */
-    const val ICON_SIZE_DP = 17
-    const val KEY_TILE_DP = 32
+    const val ICON_SIZE_DP = 19
+    const val KEY_TILE_DP = 38
 
     /**
      * 本次功能行要摆的键（2026-12-26 哥哥定）：筛选有二级

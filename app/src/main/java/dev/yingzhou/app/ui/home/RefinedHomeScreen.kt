@@ -87,7 +87,7 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
     val stored by themeStore.state.collectAsStateWithLifecycle()
     val layout = previewLayout ?: stored
     // 分类显示设置已删：默认值固定（跟随主题列数/灵动/小显示开/
-    // 沉浸背景开/筛选默认不展开），存量旧偏好不再读取。
+    // 沉浸背景开/有二级分类筛选默认展开），存量旧偏好不再读取。
     val categoryPrefs = remember { CategoryDisplayPrefs() }
     val reducedMotion = dev.yingzhou.app.ui.rememberYzReducedMotion()
     val motionPlan = remember(categoryPrefs.motionTier, reducedMotion) {
@@ -265,6 +265,13 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
         chosen.entries.sortedBy { it.key }.joinToString(",") { it.key + "=" + it.value } +
         "|" + folderStack.size
     val homeOffline = dev.yingzhou.app.ui.rememberNetworkNotice() != null
+    // 功能行叠层上盖高度（大图项与功能行项共用同一裁决）：
+    // 大图底部预留等高安全区，叠层只盖安全区，不盖轮播指示行/
+    // 页码/「立即观看」按钮底边（此前 Cinema 指示行 32dp、Studio
+    // 指示行 22dp、露边轮播页码条 22dp 全落在 24dp 上盖区内，
+    // 动效开时被不透叠层整行遮住且点不到）。
+    val sheetOverlap = sheetOverlapDp(
+        heroShown, categoryPrefs.motionTier, reducedMotion)
     // 整页沉浸：氛围背景铺满整个主界面（不只轮播大图），网格在其上
     // 透明滚动；切分类氛围图交叉淡入。底栏不在本层、不受影响。
     Box(Modifier.fillMaxSize()) {
@@ -274,14 +281,37 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
         style = backdropStyle, artUrl = backdropArt,
         opacity = d.n("backdropOpacity"),
         motionEnabled = motionPlan.enabled,
+        // 背景下滑慢慢显示（哥哥定）：顶部淡淡一层不抢主视觉，
+        // 随滚动进度渐显到原强度；关动效/减少动画恒满格静态。
+        // 进度只在图层阶段从 grid 快照读，不逐帧重组整页。
+        revealTier = categoryPrefs.motionTier,
+        revealProgress = {
+            if (!HomeScrollMotionRules.enabled(
+                    categoryPrefs.motionTier, reducedMotion)) 1f
+            else {
+                val heroIndex = if (!preview && homeOffline) 1 else 0
+                val scrollPx = when {
+                    grid.firstVisibleItemIndex < heroIndex -> 0
+                    grid.firstVisibleItemIndex == heroIndex ->
+                        grid.firstVisibleItemScrollOffset
+                    else -> heroHeightPx.coerceAtLeast(1000)
+                }
+                HomeScrollMotionRules.backdropRevealProgress(
+                    scrollPx, heroHeightPx)
+            }
+        },
     )
+    // 卡距令牌 7（主题只许更密、封顶 7）：列距/行距同源，
+    // 货架横滑卡 92dp+间距 7 与网格同一节奏。
+    val gridRowGap = dev.yingzhou.app.ui.medialist.PageDesignRules
+        .cardGapDp(d.n("rowGapDp")).dp
     LazyVerticalGrid(columns = GridCells.Fixed(columns), state = grid,
         // safeDrawing 顶/底 inset 避让状态栏、挖孔与系统手势区。
         modifier = Modifier.fillMaxSize().then(if (preview) Modifier else Modifier
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))),
         contentPadding = PaddingValues(start = pageInset, end = pageInset, bottom = 22.dp + LocalBottomBarClearance.current),
-        horizontalArrangement = Arrangement.spacedBy(dev.yingzhou.app.ui.medialist.PageDesignRules.cardGapDp(d.n("columnGapDp")).dp), verticalArrangement = Arrangement.spacedBy(dev.yingzhou.app.ui.medialist.PageDesignRules.cardGapDp(d.n("rowGapDp")).dp)) {
+        horizontalArrangement = Arrangement.spacedBy(dev.yingzhou.app.ui.medialist.PageDesignRules.cardGapDp(d.n("columnGapDp")).dp), verticalArrangement = Arrangement.spacedBy(gridRowGap)) {
         if (!preview && homeOffline)
             item(key = "offline-banner", span = { GridItemSpan(maxLineSpan) }) {
                 dev.yingzhou.app.ui.YzOfflineBanner()
@@ -292,7 +322,10 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
         item(key = "hero-stage", span = { GridItemSpan(maxLineSpan) }) {
             if (heroShown) {
                 // 上下滑动联动：大图随滚动缩放/视差/渐隐（图层读偏移）。
-                Box(Modifier.bleedHorizontal(pageInset)
+                // 层级定版（哥哥 2026-12-26 功能行被轮播遮挡）：轮播恒
+                // z0，功能行叠层恒 z2；轮播视差下移/图层提升都压不过
+                // 功能行，叠层只许功能行盖轮播底部、不许反盖。
+                Box(Modifier.bleedHorizontal(pageInset).zIndex(0f)
                     .onSizeChanged { heroHeightPx = it.height }
                     .homeHeroScrollMotion(
                         grid,
@@ -300,7 +333,10 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
                         heroHeightPx = { heroHeightPx },
                         tier = categoryPrefs.motionTier,
                         reducedMotion = reducedMotion,
-                    )) {
+                    )
+                    // 底部安全区：功能行叠层上盖只吃这段留白，
+                    // 轮播指示/按钮完整露出（无功能行时不留）。
+                    .padding(bottom = if (cabinShown) sheetOverlap else 0.dp)) {
                     if (banners.isNotEmpty()) {
                         if (immersiveHome) ImmersiveHomeHero(
                             banners, layout, openItem,
@@ -363,19 +399,20 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
         // 筛选（有二级分类才显）/搜索/接口/书阁先露，左滑历史/收藏/刷新/推送；
         // 筛选展开/收起下方二级分类。站源在功能行左侧当前源切换。
         if (cabinShown) item(key = "function-row", span = { GridItemSpan(maxLineSpan) }) {
-            // 分区叠层：圆角顶边上盖主视觉底部（录屏的叠上来效果），
-            // 关动效/无大图时 overlap=0 静态排布不变。
-            val sheetOverlap = sheetOverlapDp(
-                heroShown, categoryPrefs.motionTier, reducedMotion)
+            // 分区叠层：圆角顶边上盖主视觉底部安全区（录屏的叠上来
+            // 效果），关动效/无大图时 overlap=0 静态排布不变。
             Box(
                 Modifier.bleedHorizontal(pageInset)
                     .overlapTopSheet(sheetOverlap)
-                    .zIndex(1f)
+                    .zIndex(2f)
                     .clip(RoundedCornerShape(
                         topStart = HomeScrollMotionRules.SHEET_CORNER_DP,
                         topEnd = HomeScrollMotionRules.SHEET_CORNER_DP))
-                    .background(MaterialTheme.colorScheme.surface.copy(
-                        alpha = if (sheetOverlap > 0.dp) .97f else 0f))
+                    // 叠层底改不透液态玻璃面板面：旧 .97 半透实色让轮播
+                    // 底部标题/页码透上来压功能键，看着像被轮播遮挡。
+                    .then(if (sheetOverlap > 0.dp) Modifier.background(
+                        yzLiquidPanelBrush(MaterialTheme.colorScheme))
+                        else Modifier)
                     .padding(
                         start = pageInset, end = pageInset,
                         top = if (sheetOverlap > 0.dp) 12.dp else 0.dp,
@@ -481,7 +518,7 @@ fun HomeScreen(onOpenDetail: (Vod) -> Unit, onOpenSettings: () -> Unit,
                 Modifier.bleedHorizontal(pageInset)
                     .background(MaterialTheme.colorScheme.surface.copy(
                         alpha = if (backdropStyle == "none") 1f else .88f))
-                    .padding(start = pageInset, end = pageInset, top = 6.dp, bottom = 6.dp),
+                    .padding(start = pageInset, end = pageInset, top = 10.dp, bottom = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {

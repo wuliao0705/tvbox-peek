@@ -238,6 +238,7 @@ class DetailViewModel : ViewModel() {
         vodId: String,
         force: Boolean = false,
         searchTarget: SourceSearchResult? = null,
+        listing: Vod? = null,
     ) {
         val sourceId = searchTarget?.origin?.sourceId
             ?: library.currentSourceId()
@@ -283,7 +284,7 @@ class DetailViewModel : ViewModel() {
         val perfFirst = PerfTrace.begin("detail-first-screen")
         loadJob = viewModelScope.launch {
             try {
-                val vod = if (searchTarget != null) {
+                val rawVod = if (searchTarget != null) {
                     val resolver = SourceSearchResolver()
                     try {
                         resolver.detail(searchTarget)
@@ -304,6 +305,21 @@ class DetailViewModel : ViewModel() {
 
                 if (gen != generation) return@launch
 
+                // 详情接口常不回封面/类型：用列表卡快照补齐展示字段，
+                // 漫画封面不再进详情就丢（线路/集地址仍以详情为准）。
+                val vod = rawVod?.let { detail ->
+                    listing?.takeIf { it.vodId == detail.vodId || it.vodId == vodId }
+                        ?.let { detail.copy(
+                            vodPic = detail.vodPic.ifBlank { it.vodPic },
+                            vodPicHeaders = if (detail.vodPic.isBlank()) it.vodPicHeaders
+                                else detail.vodPicHeaders.ifBlank { it.vodPicHeaders },
+                            vodBackdrop = detail.vodBackdrop.ifBlank { it.vodBackdrop },
+                            contentType = detail.contentType.ifBlank { it.contentType },
+                            typeName = detail.typeName.ifBlank { it.typeName },
+                            vodRemarks = detail.vodRemarks.ifBlank { it.vodRemarks },
+                            vodClass = detail.vodClass.ifBlank { it.vodClass },
+                        ) } ?: detail
+                }
                 if (vod == null) {
                     _state.value = LoadState.Failure(
                         "没有取到详情",
@@ -351,10 +367,17 @@ class DetailViewModel : ViewModel() {
 
                 // 文件夹条目正常不进详情（导航层已分发）；万一源在详情里回
                 // folder 标记，也不写历史、不做 TMDB/豆瓣补齐、不预载假选集。
+                // py 小说/漫画不做 TMDB/豆瓣补齐、不预载播放集（书籍详情分流）。
+                val bookForm = dev.yingzhou.app.reader.PyBookDetailRules
+                    .form(vod, parsed.first)
                 if (!vod.isFolder) {
                     recordHistory(vod, sourceId)
-                    startEnrichment(vod, gen)
-                    if (searchTarget == null) prefetchSelectedEpisode(vod)
+                    if (dev.yingzhou.app.reader.PyBookDetailRules.isBook(bookForm)) {
+                        _enriching.value = false
+                    } else {
+                        startEnrichment(vod, gen)
+                        if (searchTarget == null) prefetchSelectedEpisode(vod)
+                    }
                 } else {
                     _enriching.value = false
                 }

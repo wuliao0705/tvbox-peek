@@ -109,10 +109,27 @@ internal fun pageAppearanceAlpha(wallpaperActive: Boolean, dense: Boolean): Floa
     else -> .06f
 }
 
+/**
+ * 区块清晰度滑杆 → 面板不透明度（纯逻辑）：无壁纸恒实色；密集面
+ * （弹窗/底表/阅读卡）直接用滑杆值但保底 .35 防文字落在壁纸上
+ * 看不见（与底栏同保底）；普通面按比例更透。旧 pageAppearanceColor
+ * 写死 .42/.06，滑杆拖到哪这些面板都不动——现统一走此函数。
+ */
+internal fun blockPanelAlpha(wallpaperActive: Boolean, dense: Boolean,
+    blockOpacity: Float): Float {
+    if (!wallpaperActive) return 1f
+    val block = blockOpacity.coerceIn(MIN_BLOCK_OPACITY, 1f)
+    return if (dense) block.coerceAtLeast(.35f) else (block * .2f).coerceIn(.02f, .2f)
+}
+
 /** Missing preference keys only. Existing user-selected values must never be migrated. */
 internal const val DEFAULT_WALLPAPER_OPACITY = .78f
 internal const val DEFAULT_WALLPAPER_BLUR = 4f
 internal const val DEFAULT_WALLPAPER_SCRIM = .12f
+
+/** 区块清晰度（不透明度）默认与下限：越低区块越透、壁纸越清楚。 */
+internal const val DEFAULT_BLOCK_OPACITY = .85f
+internal const val MIN_BLOCK_OPACITY = .05f
 
 /** Compact geometry; each full-height selectable cell still exceeds 48dp. */
 internal data class BottomBarSpec(val style: String, val heightDp: Int, val radiusDp: Int,

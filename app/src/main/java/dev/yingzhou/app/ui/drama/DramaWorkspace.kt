@@ -25,6 +25,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.yingzhou.app.AppGraph
 import dev.yingzhou.app.data.Vod
+import dev.yingzhou.app.ui.yzLiquidGlassBackdrop
 
 internal val Stage = Color(DRAMA_STAGE_ARGB)
 internal val Spark = Color(DRAMA_SPARK_ARGB)
@@ -81,17 +82,17 @@ internal fun DramaWorkspace(onExit: () -> Unit) {
     fun navigate(index: Int) {
         when (dramaTabDestination(index, site != null)) {
             DramaTabDestination.EXIT_HOME -> onExit()
-            // 无源点浏览/收藏：打开源列表（导入/切换），选中态不假跳。
-            DramaTabDestination.OPEN_SOURCES -> sources = true
             DramaTabDestination.SWITCH_TAB -> {
-                // 切页签清搜索展开态：否则回精选后系统返回先关一个
-                // 看不见的搜索层，按一次像没反应。
+                // 状态隔离：切页签先关选源弹层，再清搜索/详情展开态；
+                // 弹层开着时点底栏也不会被选源盖住新页签。
+                sources = false
                 clean = false; detail = null; search = false; tab = index
             }
         }
     }
     BackHandler {
         when {
+            sources -> sources = false
             clean -> clean = false
             entry != null -> exitDetail()
             search -> search = false
@@ -116,17 +117,26 @@ internal fun DramaWorkspace(onExit: () -> Unit) {
         onSurface = Color(0xfff0f3f8), onBackground = Color(0xfff0f3f8), onSurfaceVariant = Pearl, outlineVariant = Color(0xff2e3d52)),
         appearanceState.accent, dark = true) }
     val scheme = if (playing) stageScheme else outerScheme
+    // 壁纸透出（哥哥 2026-12-26 四专区统一）：浏览/收藏/源列表跟随
+    // 全 App 壁纸与区块清晰度，不再整区关壁纸+实色底把壁纸挡死；
+    // 只有真播放舞台关壁纸、暗底托视频。入参原值透传，不假报有壁纸。
+    val wallpaperActive =
+        dev.yingzhou.app.ui.appearance.LocalWallpaperActive.current
     MaterialTheme(colorScheme = scheme) {
-        CompositionLocalProvider(dev.yingzhou.app.ui.appearance.LocalWallpaperActive provides false) {
-            Surface(Modifier.fillMaxSize(), color = scheme.background, contentColor = scheme.onBackground) {
-                // 全屏氛围底：与全 App 同一沉浸层（主题渐变+双光晕+底部暗角），
-                // 只是底色/光色换短剧舞台的 Stage/Spark，播放/剧场/追剧共用。
+        CompositionLocalProvider(
+            dev.yingzhou.app.ui.appearance.LocalWallpaperActive provides
+                if (playing) false else wallpaperActive) {
+            Surface(Modifier.fillMaxSize(),
+                color = if (playing) scheme.background else Color.Transparent,
+                contentColor = scheme.onBackground) {
                 Box(Modifier.fillMaxSize()) {
-                    dev.yingzhou.app.ui.YzImmersiveBackdrop(
+                    if (playing) dev.yingzhou.app.ui.YzImmersiveBackdrop(
                         base = scheme.background, glow = scheme.primary,
                         secondaryGlow = scheme.tertiary,
                         dark = scheme.background.luminance() < .5f,
                         modifier = Modifier.fillMaxSize())
+                    else Box(Modifier.fillMaxSize()
+                        .yzLiquidGlassBackdrop(scheme))
                     val contentInset = if (playing) 0.dp else dev.yingzhou.app.ui.bottomBarClearance()
                     Box(Modifier.fillMaxSize().padding(bottom = contentInset)
                         .dramaZoneEnter(
@@ -142,8 +152,15 @@ internal fun DramaWorkspace(onExit: () -> Unit) {
                             durationMs = if (entry != null)
                                 DRAMA_PUSH_ENTER_MS else DRAMA_TAB_ENTER_MS)) {
                         when {
+                            // 无源也按页签隔离：浏览/收藏显示各自空态，
+                            // 不再三页签共用一张「选择站源」盖住去向。
                             site == null -> DramaBlank(catalog.scanning,
-                                if (catalog.scanning) "正在准备导入源" else "还没有导入源",
+                                when {
+                                    catalog.scanning -> "正在准备导入源"
+                                    tab == 1 -> "浏览 · 还没有导入源"
+                                    tab == 2 -> "收藏 · 还没有导入源"
+                                    else -> "还没有导入源"
+                                },
                                 local.error.ifBlank { "专区不内置源。一键导入你的 .py 文件（短剧/影视/动漫等都行），导入一次常驻，覆盖升级不丢；专区按内容自适应命名，路线选择与起播优化照常。" },
                                 if (catalog.importing) "导入中…" else "一键导入 PY",
                                 { if (!catalog.importing) picker.launch(arrayOf("*/*")) },
@@ -204,10 +221,9 @@ internal fun DramaWorkspace(onExit: () -> Unit) {
                                 else Color.White.copy(alpha = .08f), RoundedCornerShape(DRAMA_CARD_RADIUS_DP.dp))
                             .clickable {
                             sources = false
-                            if (candidate != site) {
-                                tab = 0
-                                catalog.select(candidate)
-                            }
+                            // 换源不抢页签：在浏览/收藏里换源就留在原页签
+                            // 看新源内容，不被打回精选。
+                            if (candidate != site) catalog.select(candidate)
                         }.padding(horizontal = DRAMA_CARD_PADDING_DP.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Box(Modifier.size(36.dp).clip(RoundedCornerShape(DRAMA_CARD_RADIUS_DP.dp))

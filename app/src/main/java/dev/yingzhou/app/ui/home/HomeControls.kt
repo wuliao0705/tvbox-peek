@@ -32,6 +32,7 @@ import dev.yingzhou.app.data.VodClass
 import dev.yingzhou.app.ui.SvgIcon
 import dev.yingzhou.app.ui.YzBottomSheet
 import dev.yingzhou.app.ui.yzEnterStagger
+import dev.yingzhou.app.ui.yzLiquidGlass
 
 /** Compact category pill with a quiet selected fill; visual size stays independent of M3 defaults. */
 @Composable
@@ -78,10 +79,10 @@ fun HomeCategoryPill(label: String, selected: Boolean, onClick: () -> Unit) {
         }, shape=shape,
         color=animatedFill,contentColor=ink,shadowElevation=d.n("tagShadowDp").dp,
         border=if(width>0.dp && style!="underline") androidx.compose.foundation.BorderStroke(width,edge) else null) {
-        Box(Modifier.heightIn(min=40.dp).padding(horizontal=d.n("tagPaddingDp").coerceIn(8f,14f).dp),contentAlignment=Alignment.Center) {
+        Box(Modifier.heightIn(min=38.dp).padding(horizontal=d.n("tagPaddingDp").coerceIn(8f,16f).dp),contentAlignment=Alignment.Center) {
             // 选中实心/描边之外带 ✓（主题 underline 档也一眼可辨）。
             Text(dev.yingzhou.app.ui.medialist.InnerPageRules.selectedLabel(displayLabel, selected),
-                Modifier.padding(vertical=5.dp),fontSize=d.n("tagSp").coerceIn(12f,13.5f).sp,lineHeight=(d.n("tagSp").coerceIn(12f,13.5f)*1.35f).sp,
+                Modifier.padding(vertical=5.dp),fontSize=d.n("tagSp").coerceIn(12f,14f).sp,lineHeight=(d.n("tagSp").coerceIn(12f,14f)*1.3f).sp,
                 fontWeight=if(selected) FontWeight.SemiBold else FontWeight.Medium,maxLines=1,overflow=TextOverflow.Ellipsis)
             if (style=="underline" && selected) {
                 Spacer(
@@ -168,17 +169,17 @@ fun HomeFunctionRow(
                     HomeFunctionSheetRules.SOURCE_SLOT_DP.dp),
             )
         Box(
+            // 功能条走液态玻璃面（随主题/壁纸区块清晰度），不再 .72
+            // 半透实色——浅色主题下图标标签压轮播底发灰看不清。
             Modifier.width(stripWidth)
-                .clip(RoundedCornerShape(12.dp))
-                .background(c.surfaceContainerHigh.copy(alpha = .72f))
-                .border(1.dp, c.outlineVariant.copy(alpha = .4f),
-                    RoundedCornerShape(12.dp)),
+                .yzLiquidGlass(c, RoundedCornerShape(16.dp), elevation = 2.dp),
         ) {
             LazyRow(
                 state = listState,
                 flingBehavior = dev.yingzhou.app.ui.rememberYzSnapFling(listState),
-                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 5.dp),
-                horizontalArrangement = Arrangement.spacedBy(1.dp),
+                // 纵内边 6：键高 58+12=70，与左侧源胶囊/边缘渐隐同高齐平。
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.Top,
             ) {
                 itemsIndexed(HomeFunctionSheetRules.rowActions(hasFilters),
@@ -203,18 +204,18 @@ fun HomeFunctionRow(
             }
             // 边缘渐隐提示还能滑：右渐隐=里面还有低频键，
             // 左渐隐=已滑过高频区能往回滑；滑到头对应侧消失。
-            val fadeColor = c.surfaceContainerHigh.copy(alpha = .92f)
+            val fadeColor = c.surfaceContainerHigh.copy(alpha = .96f)
             if (HomeFunctionSheetRules.showStartFade(canScrollBackward)) {
                 Box(Modifier.align(Alignment.CenterStart)
                     .width(HomeFunctionSheetRules.EDGE_FADE_DP.dp)
-                    .height(62.dp)
+                    .height(70.dp)
                     .background(Brush.horizontalGradient(
                         listOf(fadeColor, Color.Transparent))))
             }
             if (HomeFunctionSheetRules.showEndFade(canScrollForward)) {
                 Box(Modifier.align(Alignment.CenterEnd)
                     .width(HomeFunctionSheetRules.EDGE_FADE_DP.dp)
-                    .height(62.dp)
+                    .height(70.dp)
                     .background(Brush.horizontalGradient(
                         listOf(Color.Transparent, fadeColor))))
             }
@@ -241,19 +242,18 @@ private fun FunctionRowSourceCapsule(
     val displaySite = sourceName.trim().ifBlank { "选择站源" }
     val meta = HomeRules.siteCapsuleMeta(displaySite, sourceGroup)
         .ifBlank { "当前源" }
-    val shape = RoundedCornerShape(12.dp)
-    // 88dp 窄槽竖排：首字座+下拉箭头一行，源名/接口名两行省略，
+    val shape = RoundedCornerShape(16.dp)
+    // 104dp 窄槽竖排：首字座+下拉箭头一行，源名/接口名两行省略，
     // 横排会把源名挤到只剩两字。
     Column(
-        modifier.height(62.dp).clip(shape)
-            .background(c.surfaceContainerHigh.copy(alpha = .72f))
-            .border(1.dp, c.outlineVariant.copy(alpha = .4f), shape)
+        modifier.height(70.dp)
+            .yzLiquidGlass(c, shape, elevation = 2.dp)
             .clickable(role = Role.Button, enabled = enabled, onClick = onClick)
             .semantics {
                 contentDescription =
                     "当前站源：$displaySite，$meta，点击选择不同站源"
             }
-            .padding(start = 7.dp, end = 5.dp, top = 5.dp, bottom = 5.dp),
+            .padding(start = 10.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         Row(
@@ -275,10 +275,10 @@ private fun FunctionRowSourceCapsule(
             SvgIcon("down", null, Modifier.size(16.dp),
                 tint = c.onSurfaceVariant)
         }
-        Text(displaySite, fontSize = 11.5.sp, lineHeight = 14.sp,
+        Text(displaySite, fontSize = 13.sp, lineHeight = 14.sp,
             fontWeight = FontWeight.SemiBold, color = c.onSurface,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(meta, fontSize = 10.sp, lineHeight = 12.sp,
+        Text(meta, fontSize = 11.sp, lineHeight = 12.sp,
             color = c.onSurfaceVariant,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
@@ -295,17 +295,22 @@ object HomeAllCategoriesRules {
 /** 分类轨右端三点键：点开全部大分类，不用左右一直滑动。 */
 @Composable
 fun HomeAllCategoriesButton(onClick: () -> Unit, enabled: Boolean = true) {
-    val c = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(12.dp)
+    // 彩色块（与功能行八键同语言）：分类青绿渐变+白色图形，
+    // 不再灰底灰图标压在分类轨/轮播图上发淡；禁用降饱和。
+    val kind = dev.yingzhou.app.ui.YzIconKind.CATEGORY
+    val saturation = if (enabled) .78f else .30f
     Box(
         Modifier.size(48.dp).clip(shape)
-            .background(c.surfaceContainerHigh.copy(alpha = .72f))
-            .border(1.dp, c.outlineVariant.copy(alpha = .45f), shape)
+            .background(Brush.linearGradient(listOf(
+                Color.hsl(kind.startHue, saturation, .52f),
+                Color.hsl(kind.endHue, saturation, .43f))))
+            .border(1.dp, Color.White.copy(alpha = .35f), shape)
             .clickable(role = Role.Button, enabled = enabled, onClick = onClick)
             .semantics { contentDescription = "全部大分类" },
         contentAlignment = Alignment.Center,
     ) {
-        SvgIcon("more", null, Modifier.size(22.dp), tint = c.onSurface)
+        SvgIcon("more", null, Modifier.size(22.dp), tint = Color.White)
     }
 }
 

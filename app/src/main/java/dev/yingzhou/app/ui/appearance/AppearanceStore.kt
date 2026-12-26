@@ -84,15 +84,17 @@ class AppearanceStore private constructor(context: Context) {
         }
         return mode
     }
-    // 发现区块已删除：存量 hidden_nav 里的 recommend 归一化剔除。见 NavTabs.migratedHidden。
+    // 底栏功能启用开关（2026-12-26）：hidden_nav 存停用集。开关上线前
+    // 的存量是旧隐藏口径残留，schema 非 nav_enable_v2 一律全启用起步
+    // 不复活；v2 后哥哥亲手停用的原样读回。见 NavTabs.migratedHidden。
     private fun readHiddenNav(): Set<String> {
-        val versioned = prefs.getStringSafe("hidden_nav_schema", null) == "recommend_hidden_v1"
+        val versioned = prefs.getStringSafe("hidden_nav_schema", null) == "nav_enable_v2"
         val hidden = dev.yingzhou.app.ui.NavTabs.migratedHidden(
             versioned, prefs.getStringSafe("hidden_nav", ""))
         if (!versioned) runCatching {
             prefs.edit()
                 .putString("hidden_nav", dev.yingzhou.app.ui.NavTabs.encodeHidden(hidden))
-                .putString("hidden_nav_schema", "recommend_hidden_v1").apply()
+                .putString("hidden_nav_schema", "nav_enable_v2").apply()
         }
         return hidden
     }
@@ -110,18 +112,25 @@ class AppearanceStore private constructor(context: Context) {
             bottomBarIconSize = field("normal") { prefs.getStringSafe("bar_icon", "normal").orEmpty() },
             bottomBarSelectedTile = field(true) { prefs.getBooleanSafe("bar_tile", true) },
             wallpaperPath = wallpaperFile?.path,
+            wallpaperHistory = field(emptyList()) {
+                prefs.getStringSafe("wallpaper_history", "").orEmpty().split("\n")
+                    .mapNotNull { owned(it)?.takeIf { f -> f.isFile }?.path } },
             wallpaperEnabled = migratedWallpaperEnabled(
                 field(false) { prefs.contains("wallpaper_enabled") },
                 field(false) { prefs.getBooleanSafe("wallpaper_enabled", false) },
                 wallpaperFile != null),
+            homeBackgroundMode = field("carousel") { prefs.getStringSafe("home_bg_mode", "carousel").orEmpty() },
             wallpaperOpacity = field(DEFAULT_WALLPAPER_OPACITY) { prefs.getFloatSafe("opacity", DEFAULT_WALLPAPER_OPACITY) },
             wallpaperBlur = field(DEFAULT_WALLPAPER_BLUR) { prefs.getFloatSafe("blur", DEFAULT_WALLPAPER_BLUR) },
             wallpaperScrim = field(DEFAULT_WALLPAPER_SCRIM) { prefs.getFloatSafe("scrim", DEFAULT_WALLPAPER_SCRIM) },
+            blockOpacity = field(DEFAULT_BLOCK_OPACITY) { prefs.getFloatSafe("block_opacity", DEFAULT_BLOCK_OPACITY) },
             customLight = field("") { prefs.getStringSafe("theme_light", "").orEmpty() },
             customDark = field("") { prefs.getStringSafe("theme_dark", "").orEmpty() },
             accent = field("") { prefs.getStringSafe("accent", "").orEmpty() },
             glassEnabled = field(true) { prefs.getBooleanSafe("glass", true) },
             hiddenNav = field(emptySet()) { readHiddenNav() },
+            navOrder = field(dev.yingzhou.app.ui.NavTabs.HIDEABLE) {
+                dev.yingzhou.app.ui.NavTabs.parseOrder(prefs.getStringSafe("nav_order", "")) },
             blindRatingEnabled = field(false) { prefs.getBooleanSafe("blind_rating", false) }).normalized()
     }
     private val current = MutableStateFlow(read())
@@ -157,7 +166,9 @@ class AppearanceStore private constructor(context: Context) {
     @Synchronized
     fun update(transform: (AppearanceState) -> AppearanceState): Boolean {
         val next = transform(current.value).normalized().let { state ->
-            state.copy(wallpaperPath = owned(state.wallpaperPath)?.takeIf { it.isFile }?.path)
+            state.copy(wallpaperPath = owned(state.wallpaperPath)?.takeIf { it.isFile }?.path,
+                wallpaperHistory = state.wallpaperHistory.mapNotNull {
+                    owned(it)?.takeIf { f -> f.isFile }?.path })
         }
         // Publish before disk I/O, so every collector sees the same selection immediately.
         // A failed durable write rolls the theme and the controls back together.
@@ -169,13 +180,17 @@ class AppearanceStore private constructor(context: Context) {
                 .putFloat("font", next.fontScale).putString("bar", next.bottomBarStyle)
                 .putString("bar_label", next.bottomBarLabelMode).putString("bar_icon", next.bottomBarIconSize)
                 .putBoolean("bar_tile", next.bottomBarSelectedTile)
-                .putString("wallpaper", next.wallpaperPath).putBoolean("wallpaper_enabled", next.wallpaperEnabled && next.wallpaperPath != null)
+                .putString("wallpaper", next.wallpaperPath)
+                .putString("wallpaper_history", next.wallpaperHistory.joinToString("\n")).putBoolean("wallpaper_enabled", next.wallpaperEnabled && next.wallpaperPath != null)
+                .putString("home_bg_mode", next.homeBackgroundMode)
                 .putFloat("opacity", next.wallpaperOpacity)
                 .putFloat("blur", next.wallpaperBlur).putFloat("scrim", next.wallpaperScrim)
+                .putFloat("block_opacity", next.blockOpacity)
                 .putString("theme_light", next.customLight).putString("theme_dark", next.customDark)
                 .putString("accent", next.accent).putBoolean("glass", next.glassEnabled)
                 .putString("hidden_nav", dev.yingzhou.app.ui.NavTabs.encodeHidden(next.hiddenNav))
-                .putString("hidden_nav_schema", "recommend_hidden_v1")
+                .putString("hidden_nav_schema", "nav_enable_v2")
+                .putString("nav_order", dev.yingzhou.app.ui.NavTabs.encodeOrder(next.navOrder))
                 .putBoolean("blind_rating", next.blindRatingEnabled).commit()
         }.getOrDefault(false)
         if (saved) persisted = next else current.value = persisted
@@ -185,9 +200,34 @@ class AppearanceStore private constructor(context: Context) {
     @Synchronized
     fun removeWallpaper(): Boolean {
         val previous = owned(current.value.wallpaperPath)
-        if (!update { it.copy(wallpaperPath = null) }) return false
+        if (!update { it.copy(wallpaperPath = null,
+            wallpaperHistory = it.wallpaperHistory - listOfNotNull(it.wallpaperPath)) }) return false
         previous?.delete()
         return true
+    }
+
+    /** 切换回用过的壁纸。文件已不在时顺手清掉这条失效记录，
+     * 不留一张点一次报一次错、永远删不掉的死图（× 仍可删其余）。 */
+    @Synchronized
+    fun switchWallpaper(path: String): Boolean {
+        val file = owned(path)?.takeIf { it.isFile } ?: run {
+            owned(path)?.let { stale ->
+                update { it.copy(wallpaperHistory = it.wallpaperHistory - stale.path) } }
+            return false
+        }
+        return update { it.copy(wallpaperPath = file.path, wallpaperEnabled = true,
+            wallpaperHistory = listOf(file.path) + it.wallpaperHistory) }
+    }
+
+    /** 删除一条壁纸记录；删当前则停用。 */
+    @Synchronized
+    fun deleteWallpaperHistory(path: String): Boolean {
+        val file = owned(path) ?: return false
+        val isCurrent = current.value.wallpaperPath == file.path
+        if (!update { it.copy(
+            wallpaperPath = if (isCurrent) null else it.wallpaperPath,
+            wallpaperHistory = it.wallpaperHistory - file.path) }) return false
+        file.delete(); return true
     }
 
     suspend fun importWallpaper(uri: Uri): Result<Unit> =
@@ -221,12 +261,14 @@ class AppearanceStore private constructor(context: Context) {
                 target.outputStream().use { output -> check(scaled.compress(Bitmap.CompressFormat.JPEG, 90, output)) { "图片保存失败" } }
                 val savedPath = target.path
                 synchronized(this@AppearanceStore) {
-                    val previous = owned(current.value.wallpaperPath)
-                    check(update { it.copy(wallpaperPath = savedPath, wallpaperEnabled = true) }) { "外观保存失败，请重试" }
-                    // 新文件已提交：先转移所有权再删旧图，删旧图抛异常也不能让
-                    // finally 把已提交的新图删掉留下无效路径。
+                    val before = current.value
+                    check(update { it.copy(wallpaperPath = savedPath, wallpaperEnabled = true,
+                        wallpaperHistory = listOf(savedPath) + it.wallpaperHistory) }) { "外观保存失败，请重试" }
                     target = null
-                    runCatching { previous?.delete() }
+                    // 记录最多12张，超出的旧图删文件。
+                    val keep = current.value.wallpaperHistory.toSet()
+                    before.wallpaperHistory.filter { it !in keep }
+                        .forEach { runCatching { owned(it)?.delete() } }
                 }
                 Result.success(Unit)
             } catch (e: Exception) {

@@ -69,7 +69,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
+import dev.yingzhou.app.ui.YzMarqueeText
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.yingzhou.app.AppGraph
@@ -116,7 +118,7 @@ private fun LiveCategoryRail(
     allCount: Int, onFavorites: () -> Unit, onSelect: (String?) -> Unit,
 ) {
     val c = MaterialTheme.colorScheme
-    LazyColumn(Modifier.width(86.dp).fillMaxSize()
+    LazyColumn(Modifier.width(92.dp).fillMaxSize()
         .padding(start = 12.dp, top = 8.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item(key = "rail-favorites", contentType = "rail") {
@@ -153,17 +155,19 @@ private fun LiveRailItem(label: String, selected: Boolean,
             horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             if (icon != null) Icon(appGlyph(icon), null, Modifier.size(15.dp),
                 tint = if (selected) c.onPrimary else c.onSurfaceVariant)
-            Text(if (selected) "✓ $label" else label, fontSize = 13.sp,
-                lineHeight = 17.sp,
+            // 长分组名单向跑马灯看完整，不再两行省略号截断。
+            YzMarqueeText(if (selected) "✓ $label" else label,
+                style = TextStyle(fontSize = 13.sp, lineHeight = 17.sp),
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                color = if (selected) c.onPrimary else c.onSurfaceVariant,
-                maxLines = 2, overflow = TextOverflow.Ellipsis)
+                // 未选字压透壁纸玻璃上用 onSurface，variant 小字易糊。
+                color = if (selected) c.onPrimary else c.onSurface,
+                modifier = Modifier.weight(1f))
         }
         if (count > 0) Text(count.toString(),
             fontFamily = FontFamily.Monospace, fontSize = 10.5.sp,
             lineHeight = 13.sp,
-            color = if (selected) c.onPrimary.copy(alpha = .8f)
-                else c.onSurfaceVariant.copy(alpha = .75f))
+            color = if (selected) c.onPrimary.copy(alpha = .85f)
+                else c.onSurface.copy(alpha = .72f))
     }
 }
 
@@ -197,13 +201,13 @@ private fun LiveFilterChip(
             color = when {
                 !enabled -> c.onSurfaceVariant.copy(alpha = .45f)
                 selected -> c.onPrimary
-                else -> c.onSurfaceVariant
+                else -> c.onSurface
             },
             maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (count != null && count > 0) Text(count.toString(),
             fontFamily = FontFamily.Monospace, fontSize = 11.sp,
             color = if (selected) c.onPrimary.copy(alpha = .85f)
-                else c.onSurfaceVariant.copy(alpha = .75f))
+                else c.onSurface.copy(alpha = .72f))
     }
 }
 
@@ -1519,7 +1523,7 @@ private fun ProgrammeDialog(
                         initialFirstVisibleItemIndex =
                             (focusIndex + if (markerIndex <= focusIndex) 1
                                 else 0).coerceAtLeast(0)),
-                    modifier = Modifier.heightIn(max = 480.dp),
+                    modifier = Modifier.heightIn(max = 600.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     itemsIndexed(visible,
                         key = { index, item ->
@@ -1663,7 +1667,10 @@ private fun ProgrammeDialog(
                                                 color = c.primary)
                                         }
                                         LiveRules.ProgrammeState.LIVE ->
-                                            Text("正在播",
+                                            Text("正在播 · 还剩 " +
+                                                ((item.stopMillis - nowMillis)
+                                                    .coerceAtLeast(0L) / 60000L)
+                                                    .coerceAtLeast(1L) + " 分钟",
                                                 style = MaterialTheme
                                                     .typography.labelSmall,
                                                 color = c.primary)
@@ -1943,7 +1950,8 @@ private fun ChannelLogo(vod: Vod, size: androidx.compose.ui.unit.Dp) {
             lerp(c.surfaceContainer, c.tertiary, .22f))))
         .liveGradientBorder(shape),
         contentAlignment = Alignment.Center) {
-        if (vod.vodPic.isNotBlank()) {
+        var logoFailed by remember(vod.vodPic) { mutableStateOf(false) }
+        if (vod.vodPic.isNotBlank() && !logoFailed) {
             val context = androidx.compose.ui.platform.LocalContext.current
             // 定尺寸解码：台标按显示尺寸 3 倍封顶解码，不再全图进内存；
             // targetPx 同时关图片 crossfade，列表滚动不逐卡淡入（审计 P0-3）。
@@ -1958,7 +1966,9 @@ private fun ChannelLogo(vod: Vod, size: androidx.compose.ui.unit.Dp) {
                 contentDescription = vod.vodName,
                 modifier = Modifier.fillMaxSize().padding(3.dp)
                     .clip(liveBowChip),
-                contentScale = androidx.compose.ui.layout.ContentScale.Fit)
+                contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                // 台标加载失败退首字座，不留空白渐变块冒充台标。
+                onError = { logoFailed = true })
         } else Text(vod.vodName.take(1).ifBlank { "视" }, color = c.onSurface,
             fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
     }
@@ -2139,7 +2149,9 @@ private fun LiveNowBanner(
                     fontWeight = FontWeight.Bold, color = Color.White.copy(alpha = .85f))
             }
             Text(sourceLine.substringBefore(" ·"),
-                Modifier.align(Alignment.TopEnd).padding(end = 12.dp, top = 10.dp),
+                Modifier.align(Alignment.TopEnd)
+                    .padding(end = 12.dp, top = 10.dp)
+                    .widthIn(max = 140.dp),
                 style = MaterialTheme.typography.labelSmall,
                 color = Color.White.copy(alpha = .85f),
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -2320,9 +2332,9 @@ private fun NowNextText(
                 Text(fmt.format(java.util.Date(current.startMillis)),
                     fontFamily = FontFamily.Monospace, fontSize = 11.sp,
                     fontWeight = FontWeight.Bold, color = c.primary)
-                Text(current.title, fontSize = LIVE_META_SP.sp, lineHeight = 16.sp,
+                YzMarqueeText(current.title,
+                    style = TextStyle(fontSize = LIVE_META_SP.sp, lineHeight = 16.sp),
                     fontWeight = FontWeight.SemiBold, color = c.onSurface,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f))
             }
             Box(Modifier.fillMaxWidth().height(3.dp)
@@ -2493,9 +2505,10 @@ private fun ChannelRowItem(
             ChannelLogo(vod, 46.dp)
             Column(Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(vod.vodName, fontSize = LIVE_CHANNEL_TITLE_SP.sp, lineHeight = 19.sp,
-                    fontWeight = FontWeight.Bold, maxLines = 1,
-                    overflow = TextOverflow.Ellipsis)
+                YzMarqueeText(vod.vodName,
+                    style = TextStyle(fontSize = LIVE_CHANNEL_TITLE_SP.sp,
+                        lineHeight = 19.sp),
+                    fontWeight = FontWeight.Bold)
                 Row(verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Box(Modifier.weight(1f, fill = false)) {
@@ -2603,8 +2616,18 @@ private fun AddLiveSourceDialog(prefs: LivePrefs, onDismiss: () -> Unit, onDone:
     val cleanedUrl = dev.yingzhou.app.subscription.SubscriptionUrls.cleanInput(url)
     val urlValid = cleanedUrl.startsWith("http://", true) ||
         cleanedUrl.startsWith("https://", true)
-    val busyEscape = dev.yingzhou.app.ui.rememberBusyEscape(busy)
-    AlertDialog(onDismissRequest = { if (!busy || busyEscape) onDismiss() }, title = { Text("添加直播源") },
+    // 导入中返回键/取消真退出（与接口导入同口径）：旧版 busy 时
+    // onDismissRequest 与取消键全锁死，只能等 30 秒逃生口，
+    // 镜像/TLS 阶梯转多久就锁多久。
+    var importJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    fun cancelImport() {
+        importJob?.cancel(); importJob = null
+        AppGraph.content.subscriptions.cancelActiveDownloads()
+        busy = false
+        onDismiss()
+    }
+    AlertDialog(onDismissRequest = { if (busy) cancelImport() else onDismiss() },
+        title = { Text("添加直播源") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("填 M3U/TXT 直播地址、含直播站的接口地址，或 EPG 节目单地址（XMLTV/.xml.gz，存为备用节目单）。名称可不填，按地址自动命名。",
@@ -2631,7 +2654,8 @@ private fun AddLiveSourceDialog(prefs: LivePrefs, onDismiss: () -> Unit, onDone:
                     Text("粘贴剪贴板地址")
                 }
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                if (busyEscape) dev.yingzhou.app.ui.BusyEscapeHint()
+                if (busy) Text("导入中…点「取消导入」或按返回键可退出",
+                    style = MaterialTheme.typography.bodySmall)
                 if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error,
                     style = MaterialTheme.typography.bodySmall)
             }
@@ -2639,14 +2663,15 @@ private fun AddLiveSourceDialog(prefs: LivePrefs, onDismiss: () -> Unit, onDone:
         confirmButton = {
             Button(enabled = !busy && urlValid, shape = liveBowChip, onClick = {
                 busy = true; error = ""
-                scope.launch {
+                importJob = scope.launch {
                     try {
                         val label = name.trim().ifBlank { LiveRules.hostLabel(cleanedUrl) }
                         val imported = AppGraph.content.subscriptions.edit("", label, cleanedUrl)
                         if (imported.liveCount > 0) onDone()
                         else error = "这是点播接口，已导入接口管理，可在首页选择站点；" +
                             "直播区块没有新增频道，直播请填 M3U/TXT 地址"
-                    } catch (e: dev.yingzhou.app.subscription.SubscriptionFailure) {
+                    } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                    catch (e: dev.yingzhou.app.subscription.SubscriptionFailure) {
                         if (e.code == "EPG_XMLTV") {
                             // 节目单不是频道源：存为备用 EPG 并立即给当前源加载，不再误判加密配置。
                             prefs.customEpgUrl = cleanedUrl; onDone()
@@ -2657,7 +2682,8 @@ private fun AddLiveSourceDialog(prefs: LivePrefs, onDismiss: () -> Unit, onDone:
                 }
             }) { Text(if (busy) "导入中…" else "导入") }
         },
-        dismissButton = { TextButton(onClick = onDismiss, enabled = !busy || busyEscape) { Text("取消") } })
+        dismissButton = { TextButton(onClick = { if (busy) cancelImport() else onDismiss() }) {
+            Text(if (busy) "取消导入" else "取消") } })
 }
 
 @Composable

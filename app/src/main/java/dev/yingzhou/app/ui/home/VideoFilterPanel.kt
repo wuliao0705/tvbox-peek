@@ -23,6 +23,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
@@ -84,12 +85,14 @@ internal fun VideoFilterPanel(filters: List<VodFilter>, selected: Map<String, St
         }
     }
     val density = LocalDensity.current
+    // 预览对齐：胶囊高约30、行距7、维度名34；不再48高行+56维度名。
     val rowHeight = with(density) {
-        maxOf(d.n("filterHeightDp"), 48f,
+        maxOf(d.n("filterHeightDp"), 37f,
             (d.n("filterSp").coerceIn(12f, 13.5f) * 1.35f).sp.toDp().value + 10f,
             (d.n("filterLabelSp").coerceIn(11f, 12.5f) * 1.3f).sp.toDp().value + 8f)
     }
-    val visibleHeight = filterViewportHeight(dimensions.size, rowHeight).dp
+    val visibleHeight = (filterViewportHeight(dimensions.size, rowHeight) +
+        (minOf(dimensions.size, 3) - 1).coerceAtLeast(0) * 7f).dp
     val active = dimensions.firstOrNull { it.key == opened }
     if (dimensions.isEmpty()) return
     Surface(Modifier.fillMaxWidth(), color = Color.Transparent, contentColor = c.onSurface) {
@@ -105,12 +108,12 @@ internal fun VideoFilterPanel(filters: List<VodFilter>, selected: Map<String, St
                 }
             }
             if (activeSelections.isNotEmpty()) Row(
-                Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                Modifier.fillMaxWidth().heightIn(min = 36.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Text("已选 ${activeSelections.size} 项 · " + activeSelections.joinToString(" · "),
                     Modifier.weight(1f), style = MaterialTheme.typography.labelMedium,
                     color = c.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                TextButton(onClick = reset, modifier = Modifier.heightIn(min = 48.dp)) {
+                TextButton(onClick = reset, modifier = Modifier.heightIn(min = 36.dp)) {
                     Text("重置全部")
                 }
             }
@@ -137,11 +140,12 @@ internal fun VideoFilterPanel(filters: List<VodFilter>, selected: Map<String, St
                         }
                     }
                 }
-            } else Column(Modifier.fillMaxWidth().heightIn(max = visibleHeight)
+            } else Column(Modifier.fillMaxWidth().padding(top = 7.dp, bottom = 4.dp).heightIn(max = visibleHeight + 11.dp)
                 // 最多同时露三个维度行，更多维度在本区内下滑；底部
                 // 渐隐提示下面还有，不额外占高把展开区撑大。
                 .filterViewportEdgeFade(rowScroll)
-                .nestedScroll(scrollBoundary).verticalScroll(rowScroll)) {
+                .nestedScroll(scrollBoundary).verticalScroll(rowScroll),
+                verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 dimensions.forEach { dimension ->
                     key(dimension.key) {
                         val current = selected[dimension.key].orEmpty()
@@ -334,8 +338,8 @@ private fun CompactFilterRow(dimension: VodFilter, current: String, rowHeight: D
     val options = remember(dimension) { filterEntries(dimension) }
     val d = LocalHomeLayout.current.detail
     val dimensionName = dimension.name.trim().ifBlank { dimension.key }
-    val style = MaterialTheme.typography.labelLarge.copy(fontSize=d.n("filterSp").coerceIn(12f, 13.5f).sp,lineHeight=(d.n("filterSp")*1.35f).sp,fontWeight = androidx.compose.ui.text.font.FontWeight.Medium)
-    val selectedStyle = remember(style) { style.copy(fontWeight = FontWeight.SemiBold) }
+    val style = MaterialTheme.typography.labelLarge.copy(fontSize=d.n("filterSp").coerceIn(12f, 13.5f).sp,lineHeight=(d.n("filterSp")*1.35f).sp,fontWeight = androidx.compose.ui.text.font.FontWeight.Normal)
+    val selectedStyle = remember(style) { style.copy(fontWeight = FontWeight.Bold) }
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
     val currentIndex = remember(options, current) {
@@ -346,13 +350,12 @@ private fun CompactFilterRow(dimension: VodFilter, current: String, rowHeight: D
     // Measured once per option set so LazyRow items keep stable widths while
     // scrolling (no reflow/jump when chips enter or leave the viewport).
     val widths = remember(options, selectedStyle, density, measurer) {
-        val horizontalPadding = with(density) { 20.dp.roundToPx() }
-        val minimumWidth = with(density) { 48.dp.roundToPx() }
+        val horizontalPadding = with(density) { 24.dp.roundToPx() }
+        val minimumWidth = with(density) { 44.dp.roundToPx() }
         val maximumWidth = with(density) { 220.dp.roundToPx() }
         options.map { option ->
             val textWidth = measurer.measure(
-                // 预留「✓ 」宽度：选中带对勾、切换选中不跳宽。
-                AnnotatedString(("✓ " + option.homeDisplayName).take(82)),
+                AnnotatedString(option.homeDisplayName.take(80)),
                 selectedStyle,
                 softWrap = false,
                 maxLines = 1,
@@ -391,23 +394,23 @@ private fun CompactFilterRow(dimension: VodFilter, current: String, rowHeight: D
             ),
         )
     }
-    // Caller already floors rowHeight at 48dp; keep the guarantee local too.
-    val touchHeight = maxOf(rowHeight, 48.dp)
-    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 48.dp) {
+    val touchHeight = maxOf(rowHeight, 37.dp)
+    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 37.dp) {
     Row(Modifier.fillMaxWidth().height(touchHeight), verticalAlignment = Alignment.CenterVertically) {
         // 去重复按键：展开入口只留行尾 v 键，维度名只作标签（无障碍读当前选择）。
-        Text(dimensionName, Modifier.width(56.dp).heightIn(min = 48.dp)
+        Text(dimensionName, Modifier.width(34.dp).heightIn(min = 37.dp)
             .semantics {
                 contentDescription = "$dimensionName，当前选择$currentName"
             }
             .wrapContentHeight(Alignment.CenterVertically),
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall.copy(fontSize=d.n("filterLabelSp").coerceIn(11f, 12.5f).sp,lineHeight=(d.n("filterLabelSp")*1.3f).sp), color = c.onSurfaceVariant)
+            overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall.copy(fontSize=d.n("filterLabelSp").coerceIn(11f, 12.5f).sp,lineHeight=(d.n("filterLabelSp")*1.3f).sp,fontWeight=FontWeight.SemiBold), color = c.onSurface)
         LazyRow(
             state = listState,
             modifier = Modifier.weight(1f).height(touchHeight).filterRowEdgeFade(listState),
-            // 主题间距一半作行内距：默认 6→3dp 与旧版一致，展开布局用全距。
-            horizontalArrangement = Arrangement.spacedBy((d.n("filterGapDp") / 2).dp),
+            // 胶囊间距默认6、封顶7（与卡距令牌同节奏，主题大间距不撑散）。
+            horizontalArrangement = Arrangement.spacedBy(
+                d.n("filterGapDp").coerceIn(4f, 7f).dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             itemsIndexed(
@@ -417,23 +420,29 @@ private fun CompactFilterRow(dimension: VodFilter, current: String, rowHeight: D
             ) { index, option ->
                 val selected = current == option.value
                 val label = option.homeDisplayName
-                val shape = RoundedCornerShape(dev.yingzhou.app.ui.medialist.PageDesignRules.radiusDp(d.n("filterRadiusDp")).dp)
-                // 主题二级配色：显式设置才覆盖，未设置与旧版一致
-                // （选中实心 onSurface、未选透明）。
+                // 二级分类恒胶囊（定稿小胶囊横滑）：主题圆角只调
+                // 配色/字号，不把胶囊改回方块。
+                val shape = RoundedCornerShape(50)
+                // 主题二级配色：显式设置才覆盖，未设置选中金底、
+                // 未选近不透明面板底（压氛围/壁纸保对比）。
+                val previewGold = Color(0xFFF2C572)
                 val pillFill = when {
                     selected && d.has("filterActiveFill") ->
-                        d.tint("filterActiveFill", c.primary)
-                    selected -> c.primary
-                    d.has("filterFill") -> d.tint("filterFill", Color.Transparent)
-                    else -> Color.Transparent
+                        d.tint("filterActiveFill", previewGold)
+                    selected -> previewGold
+                    // 未选底近不透明：旧 onSurface .07 透明胶囊压在
+                    // 轮播氛围/壁纸上，字色对比全靠背景运气。
+                    d.has("filterFill") -> d.tint("filterFill", c.surfaceContainerHigh)
+                        .compositeOver(c.surface)
+                    else -> c.surfaceContainerHigh.copy(alpha = .88f)
                 }
                 val pillInk = when {
                     selected && d.has("filterActiveInk") ->
-                        d.tint("filterActiveInk", c.onPrimary).legibleOn(pillFill)
-                    selected -> c.onPrimary
+                        d.tint("filterActiveInk", Color(0xFF241A0D)).legibleOn(pillFill)
+                    selected -> Color(0xFF241A0D)
                     d.has("filterInk") ->
-                        d.tint("filterInk", c.onSurfaceVariant)
-                    else -> c.onSurfaceVariant
+                        d.tint("filterInk", c.onSurface)
+                    else -> c.onSurface
                 }
                 Surface(Modifier.width(with(density) { widths[index].toDp() }).height(touchHeight)
                     .clip(shape)
@@ -453,31 +462,28 @@ private fun CompactFilterRow(dimension: VodFilter, current: String, rowHeight: D
                     // over the row like the old full-height white block.
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Box(
-                            Modifier.heightIn(min = 36.dp)
+                            Modifier.heightIn(min = 30.dp)
                                 .background(pillFill, shape)
-                                .then(if (d.has("filterStroke"))
-                                    Modifier.border(1.dp,
-                                        d.tint("filterStroke", c.outlineVariant), shape)
-                                    else Modifier)
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                                .border(1.dp,
+                                    if (selected) pillFill else d.tint("filterStroke", c.outlineVariant.copy(alpha = .55f)), shape)
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Text(dev.yingzhou.app.ui.medialist.InnerPageRules
-                                    .selectedLabel(label, selected),
+                            Text(label,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                style = style, fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.SemiBold
-                                    else androidx.compose.ui.text.font.FontWeight.Medium)
+                                style = style, fontWeight = if (selected) FontWeight.Bold
+                                    else FontWeight.Normal)
                         }
                     }
                 }
             }
         }
         // Separate targets for each row; the complete list always stays accessible.
-        IconButton(onClick = onOpen, modifier = Modifier.size(48.dp)) {
+        IconButton(onClick = onOpen, modifier = Modifier.size(36.dp)) {
             Icon(
                 dev.yingzhou.app.ui.appGlyph("expand"),
                 "选择全部${dimensionName}（${options.size}项），当前选择$currentName",
-                Modifier.size(18.dp),
+                Modifier.size(16.dp),
                 tint = c.onSurfaceVariant,
             )
         }
@@ -682,7 +688,7 @@ private fun ExpandedFilterDimension(
     }
 }
 
-/** 平铺选项胶囊：触摸高 48、可见胶囊紧凑，选中带 ✓ 与主题选中色。 */
+/** 平铺选项胶囊：与预览行式同一金色圆胶囊。 */
 @Composable
 private fun FilterOptionChip(
     option: FilterOption,
@@ -693,22 +699,22 @@ private fun FilterOptionChip(
     val c = MaterialTheme.colorScheme
     val d = LocalHomeLayout.current.detail
     val label = option.homeDisplayName
-    val shape = RoundedCornerShape(dev.yingzhou.app.ui.medialist.PageDesignRules.radiusDp(d.n("filterRadiusDp")).dp)
+    val shape = if (d.n("filterRadiusDp") >= 24f) RoundedCornerShape(50) else RoundedCornerShape(dev.yingzhou.app.ui.medialist.PageDesignRules.radiusDp(d.n("filterRadiusDp")).dp)
     val fill = when {
         selected && d.has("filterActiveFill") -> d.tint("filterActiveFill", c.primary)
-        selected -> c.primary
+        selected -> Color(0xFFF2C572)
         d.has("filterFill") -> d.tint("filterFill", c.surfaceVariant.copy(alpha = .45f))
-        else -> c.surfaceVariant.copy(alpha = .45f)
+        else -> c.onSurface.copy(alpha = .07f)
     }
     val ink = when {
         selected && d.has("filterActiveInk") ->
             d.tint("filterActiveInk", c.onPrimary).legibleOn(fill)
-        selected -> c.onPrimary
+        selected -> Color(0xFF241A0D)
         d.has("filterInk") -> d.tint("filterInk", c.onSurface)
         else -> c.onSurface
     }
     Box(
-        Modifier.heightIn(min = 48.dp).clip(shape)
+        Modifier.heightIn(min = 37.dp).clip(shape)
             .semantics {
                 this.selected = selected
                 contentDescription = "$dimensionName，$label"
@@ -717,19 +723,16 @@ private fun FilterOptionChip(
         contentAlignment = Alignment.Center,
     ) {
         Box(
-            Modifier.heightIn(min = 36.dp).background(fill, shape)
-                .then(if (d.has("filterStroke")) Modifier.border(
-                    1.dp, d.tint("filterStroke", c.outlineVariant), shape)
-                    else Modifier)
-                .padding(horizontal = 12.dp, vertical = 7.dp),
+            Modifier.heightIn(min = 30.dp).background(fill, shape)
+                .border(1.dp, if (selected) fill else d.tint("filterStroke", c.outlineVariant.copy(alpha = .55f)), shape)
+                .padding(horizontal = 12.dp, vertical = 6.dp),
             contentAlignment = Alignment.Center,
         ) {
             Text(
-                dev.yingzhou.app.ui.medialist.InnerPageRules
-                    .selectedLabel(label, selected),
+                label,
                 fontSize = d.n("filterSp").coerceIn(12f, 13.5f).sp,
                 lineHeight = (d.n("filterSp").coerceIn(12f, 13.5f) * 1.35f).sp,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
                 color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }

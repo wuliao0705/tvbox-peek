@@ -64,7 +64,6 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -79,6 +78,7 @@ import dev.yingzhou.app.recommendation.TmdbMatchOverride
 import dev.yingzhou.app.recommendation.TmdbMatchStore
 import dev.yingzhou.app.ui.ErrorBlock
 import dev.yingzhou.app.ui.yzLiquidGlass
+import dev.yingzhou.app.ui.YzMarqueeText
 import dev.yingzhou.app.ui.InlineEmptyState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import dev.yingzhou.app.ui.rememberYzTapHaptic
@@ -110,6 +110,7 @@ fun DetailScreen(
     onSearchTitle: (String) -> Unit = {},
     vm: DetailViewModel = viewModel(),
     searchTarget: SourceSearchResult? = null,
+    listing: Vod? = null,
 ) {
     val state by vm.state.collectAsState()
     val groups by vm.groups.collectAsState()
@@ -198,11 +199,11 @@ fun DetailScreen(
 
     // 这里只加载当前条目及已有的详情资料补齐。
     LaunchedEffect(vm, vodId, searchTarget?.key) {
-        vm.load(vodId, searchTarget = searchTarget)
+        vm.load(vodId, searchTarget = searchTarget, listing = listing ?: searchTarget?.vod)
     }
 
     val reload: () -> Unit = {
-        vm.load(vodId, true, searchTarget)
+        vm.load(vodId, true, searchTarget, listing ?: searchTarget?.vod)
     }
 
     // 所有调用点均来自显式点击，包括相关推荐和无可播集确认框。
@@ -216,6 +217,28 @@ fun DetailScreen(
             person = null
             onSearchTitle(query)
         }
+    }
+
+    // py 小说/漫画不套影视详情（哥哥 2026-12-26 定）：书籍走目录阅读，
+    // 无播放视频/封面视频/TMDB/选集；影视条目才走下方沉浸详情。
+    val bookForm = (state as? LoadState.Success<Vod>)?.data?.let { loaded ->
+        dev.yingzhou.app.reader.PyBookDetailRules.form(loaded, groups)
+    }
+    if (bookForm != null && dev.yingzhou.app.reader.PyBookDetailRules.isBook(bookForm)) {
+        val loaded = (state as LoadState.Success<Vod>).data
+        val bookEpisodes = groups.getOrNull(selected)?.episodes.orEmpty()
+        val bookIndex = resume?.episodeIndex?.takeIf { it in bookEpisodes.indices }
+            ?: selectedEpisode.takeIf { it in bookEpisodes.indices }
+        dev.yingzhou.app.ui.reader.PyBookDetailPane(
+            vod = loaded, form = bookForm, groups = groups,
+            selectedGroup = selected, currentIndex = bookIndex,
+            continuing = resume?.continuing == true,
+            isFavorite = isFavorite, onBack = onBack,
+            onRead = { group, index -> onPlay(vodId, group, index) },
+            onToggleFavorite = { vm.toggleFavorite() },
+            onSelectGroup = { vm.selectGroup(it) },
+        )
+        return
     }
 
     Box(Modifier.fillMaxSize()) {
@@ -293,6 +316,11 @@ fun DetailScreen(
                         detail.tmdbOriginalTitle.trim()
                     }
                 }
+                // TMDB 单集资料在详情页层就开始拉并全页共用一份：
+                // 选集卡与全部选集弹层同一份数据。旧版弹层打开才
+                // 新建一份重新拉，打开瞬间全是 E01 占位无图无简介，
+                // 与选集卡对不上（2026-12-26 真机）。
+                val tmdbEpisodeInfos = rememberTmdbEpisodeInfos(detail, searchName)
 
                 // 拍板口径（2026-12-26）：点视频先进入本选择界面，
                 // 进页不自动起播，点继续播放/播放/选集才播；
@@ -492,8 +520,26 @@ fun DetailScreen(
                                 // 封面选择形态不自动播；切「视频」=明确播放
                                 // （续播集起播），切回「封面」停内联回选择
                                 // 界面，进度已保存、续播信息刷新。
+                                // 线路 chip 与封面/视频切换同行：旧版各占
+                                // 一行、左半全空，首屏白丢约 48dp。
                                 Row(
-                                    Modifier.fillMaxWidth()
+                                    Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                if (groups.isNotEmpty()) {
+                                    Box(Modifier.weight(1f)) {
+                                        ImmersiveSourceChip(
+                                            groupName = groups.getOrNull(selected)?.name.orEmpty(),
+                                            episodeCount = episodes.size,
+                                            onClick = { showSourceSheet = true },
+                                        )
+                                    }
+                                } else {
+                                    Spacer(Modifier.weight(1f))
+                                }
+                                Row(
+                                    Modifier.width(160.dp)
                                         .clip(RoundedCornerShape(999.dp))
                                         .background(MaterialTheme.colorScheme
                                             .surfaceContainerHigh.copy(alpha = .45f))
@@ -544,12 +590,6 @@ fun DetailScreen(
                                             }
                                         }
                                 }
-                                if (groups.isNotEmpty()) {
-                                    ImmersiveSourceChip(
-                                        groupName = groups.getOrNull(selected)?.name.orEmpty(),
-                                        episodeCount = episodes.size,
-                                        onClick = { showSourceSheet = true },
-                                    )
                                 }
                                 Row(
                                     Modifier.fillMaxWidth(),
@@ -562,15 +602,25 @@ fun DetailScreen(
                                     // 玻璃舱（日间深舱/夜间亮舱）+ 主色播放
                                     // 圆钮，克制但一眼是主行动。
                                     val playEnabled = playEpisode != null || syncDisplay.statusHere != null
+                                    val playingNow = syncDisplay.statusHere ==
+                                        InlinePlaybackStatus.PLAYING ||
+                                        syncDisplay.statusHere ==
+                                        InlinePlaybackStatus.LOADING
                                     Row(
-                                        Modifier.fillMaxWidth()
-                                            .heightIn(min = 60.dp)
+                                        Modifier.weight(1.15f)
+                                            .heightIn(min = if (playingNow) 48.dp else 56.dp)
                                             .yzPressScale(playInteraction, .975f)
                                             .shadow(10.dp, detailPlayBow, clip = false)
                                             .clip(detailPlayBow)
-                                            .background(Brush.linearGradient(listOf(
-                                                MaterialTheme.colorScheme.inverseSurface,
-                                                MaterialTheme.colorScheme.inverseSurface.copy(alpha = .88f))))
+                                            .background(Brush.linearGradient(
+                                                // 播放中是状态不是主行动：深玻璃紧凑条，
+                                                // 不再整条大白块压页面（真机判难看）。
+                                                if (playingNow) listOf(
+                                                    MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .82f),
+                                                    MaterialTheme.colorScheme.primary.copy(alpha = .22f))
+                                                else listOf(
+                                                    MaterialTheme.colorScheme.inverseSurface,
+                                                    MaterialTheme.colorScheme.inverseSurface.copy(alpha = .88f))))
                                             .border(1.dp, Brush.linearGradient(listOf(
                                                 Color.White.copy(alpha = .28f),
                                                 MaterialTheme.colorScheme.primary.copy(alpha = .45f))),
@@ -638,7 +688,9 @@ fun DetailScreen(
                                         val includeName = playEpisode != null &&
                                             (episodes.size > 1 ||
                                                 continuing || advancing)
-                                        Text(
+                                        // 长集名在播放胶囊内单向跑马灯看完整，
+                                            // 不省略号吃掉续播集名。
+                                        YzMarqueeText(
                                             DetailPlaybackSyncRules.buttonText(
                                                 playingHere = syncDisplay.statusHere != null,
                                                 playingEpisodeName = playingEpisodeName,
@@ -649,14 +701,14 @@ fun DetailScreen(
                                                     ?: InlinePlaybackStatus.PLAYING,
                                             ),
                                             modifier = Modifier.weight(1f),
-                                            fontSize = 16.sp,
+                                            style = MaterialTheme.typography.titleMedium.copy(
+                                                fontSize = if (playingNow) 15.sp else 16.sp),
                                             fontWeight = FontWeight.Bold,
-                                            color = if (playEnabled)
-                                                MaterialTheme.colorScheme.inverseOnSurface
-                                                else MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = .55f),
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            overflow = TextOverflow.Ellipsis,
+                                            color = when {
+                                                playingNow -> MaterialTheme.colorScheme.onSurface
+                                                playEnabled -> MaterialTheme.colorScheme.inverseOnSurface
+                                                else -> MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = .55f)
+                                            },
                                         )
                                         if (syncDisplay.showResumeProgress &&
                                             progressText.isNotBlank()) {
@@ -670,34 +722,32 @@ fun DetailScreen(
                                             )
                                         }
                                     }
-                                }
-                                // 图标行：收藏/找片源/全部资料等宽一排（分享已删），
-                                // 不再与播放键抢同一行宽度。
-                                Row(
-                                    Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
+                                    // 九门式：白色播放胶囊+图标同行（找片源/收藏/全部资料）。
+
                                     DetailSecondaryAction(
                                         glyph = if (isFavorite) "heart-filled" else "heart",
                                         label = if (isFavorite) "已收藏" else "收藏",
                                         active = isFavorite,
-                                        modifier = Modifier.weight(1f),
-                                        minHeight = 48.dp,
+                                        modifier = Modifier.width(50.dp),
+                                        minHeight = 52.dp,
+                                        iconOnly = true,
                                         onClick = vm::toggleFavorite,
                                     )
                                     DetailSecondaryAction(
                                         glyph = "search",
                                         label = "找片源",
                                         enabled = searchName.isNotBlank(),
-                                        modifier = Modifier.weight(1f),
-                                        minHeight = 48.dp,
+                                        modifier = Modifier.width(50.dp),
+                                        minHeight = 52.dp,
+                                        iconOnly = true,
                                         onClick = { manualSearch(searchName) },
                                     )
                                     DetailSecondaryAction(
                                         glyph = "info",
                                         label = "全部资料",
-                                        modifier = Modifier.weight(1f),
-                                        minHeight = 48.dp,
+                                        modifier = Modifier.width(50.dp),
+                                        minHeight = 52.dp,
+                                        iconOnly = true,
                                         onClick = { showDetailInfo = true },
                                     )
                                 }
@@ -740,6 +790,7 @@ fun DetailScreen(
                                     backdrop = detail.backdrop,
                                     title = searchName,
                                     siteEpisodeNames = episodes.map { it.name },
+                                    sitePlayable = episodes.map { it.url.isNotBlank() },
                                     siteSeason = TitleDetailRules.seasonOf(vod.vodName),
                                     highlightEpisode = syncDisplay.highlightEpisode,
                                     highlightTag = syncDisplay.tag,
@@ -877,6 +928,7 @@ fun DetailScreen(
                                                 detail,
                                                 showEmpty = true,
                                                 heading = "豆瓣评论",
+                                                sidePadding = detailSidePadding(),
                                             )
                                     }
                                 }
@@ -915,6 +967,7 @@ fun DetailScreen(
                     DetailInfoSheet(
                         vod = vod,
                         detail = detail,
+                        tmdbEpisodeInfos = tmdbEpisodeInfos,
                         tmdbConfigured = tmdbConfigured,
                         // 施工59：豆瓣已匹配/TMDB 未匹配时弹层外部段也照显。
                         showExternal = !skipCategory,
@@ -956,6 +1009,7 @@ fun DetailScreen(
                             ""
                         },
                         title = searchName,
+                        detail = detail,
                         posterUrl = detail.backdrop.ifBlank {
                             detail.poster.ifBlank { vod.vodPic } },
                         resumeEpisode = if (syncDisplay.showResumeProgress) {
@@ -1095,9 +1149,10 @@ private fun DetailInfoSheet(
                 Column(Modifier.weight(1f)) {
                     Text("详情", style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold, maxLines = 1)
-                    Text(vod.vodName, style = MaterialTheme.typography.bodySmall,
+                    YzMarqueeText(vod.vodName,
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        modifier = Modifier.fillMaxWidth())
                 }
                 val closeInteraction = remember { MutableInteractionSource() }
                 IconButton(onClick = onDismiss, interactionSource = closeInteraction,
@@ -1347,62 +1402,82 @@ private fun DetailSecondaryAction(
     active: Boolean = false,
     enabled: Boolean = true,
     minHeight: androidx.compose.ui.unit.Dp = 48.dp,
+    iconOnly: Boolean = false,
     onClick: () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
-    // 优化53：激活态（已收藏等）实心主色+✓，与全内页选中语言一致；
-    // 未激活不透明容器底（旧半透明玻璃底在滚动时透出下层）。
-    Row(
-        modifier.heightIn(min = minHeight)
-            .yzPressScale(interaction, .97f)
-            .clip(detailSlimBow)
-            .background(if (active)
-                MaterialTheme.colorScheme.primary
-                else MaterialTheme.colorScheme.surfaceContainerHigh)
-            .border(1.dp, if (active) MaterialTheme.colorScheme.primary
-                else MaterialTheme.colorScheme.outlineVariant, detailSlimBow)
-            .semantics { this.selected = active }
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                enabled = enabled,
-                role = Role.Button,
-                onClickLabel = label,
-                onClick = onClick,
+    val colors = MaterialTheme.colorScheme
+    val tint = when {
+        !enabled -> colors.onSurfaceVariant.copy(alpha = .45f)
+        active -> colors.onPrimary
+        else -> colors.onSurfaceVariant
+    }
+    // 九门式次级键：图标+小字标签同键（旧纯图标透明无底，
+    // 收藏/找片源/全部资料靠猜）；液态玻璃底与播放胶囊同行
+    // 层级分明，激活态玻璃金+✓。iconOnly 名保留兼容调用方，
+    // 实际恒带标签。
+    val base = modifier.heightIn(min = minHeight)
+        .yzPressScale(interaction, .97f)
+        .then(
+            if (active) Modifier.yzLiquidGlass(
+                colors, detailSlimBow, selected = true)
+            else Modifier.yzLiquidGlass(colors, detailSlimBow))
+        .semantics { this.selected = active }
+        .clickable(
+            interactionSource = interaction,
+            indication = null,
+            enabled = enabled,
+            role = Role.Button,
+            onClickLabel = label,
+            onClick = onClick,
+        )
+    if (iconOnly) {
+        Column(
+            base.padding(horizontal = 4.dp, vertical = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    appGlyph(glyph), contentDescription = null,
+                    modifier = Modifier.size(22.dp), tint = tint,
+                )
+                if (active) Icon(
+                    appGlyph("check"), contentDescription = null,
+                    modifier = Modifier.size(13.dp), tint = tint,
+                )
+            }
+            Text(
+                label, fontSize = 10.sp, lineHeight = 12.sp,
+                fontWeight = if (active) FontWeight.Bold
+                    else FontWeight.Medium,
+                color = tint, maxLines = 1, softWrap = false,
             )
-            .padding(horizontal = 10.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center,
-    ) {
-        Icon(
-            appGlyph(glyph),
-            contentDescription = null,
-            modifier = Modifier.size(18.dp),
-            tint = when {
-                !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .45f)
-                active -> MaterialTheme.colorScheme.onPrimary
-                else -> MaterialTheme.colorScheme.onSurfaceVariant
-            },
-        )
-        if (active) {
-            Spacer(Modifier.width(4.dp))
-            Icon(appGlyph("check"), contentDescription = null,
-                modifier = Modifier.size(16.dp),
-                tint = MaterialTheme.colorScheme.onPrimary)
         }
-        Spacer(Modifier.width(6.dp))
-        Text(
-            label,
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-            color = when {
-                !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .45f)
-                active -> MaterialTheme.colorScheme.onPrimary
-                else -> MaterialTheme.colorScheme.onSurfaceVariant
-            },
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+    } else {
+        Row(
+            base.padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            Icon(
+                appGlyph(glyph), contentDescription = null,
+                modifier = Modifier.size(18.dp), tint = tint,
+            )
+            if (active) {
+                Spacer(Modifier.width(4.dp))
+                Icon(appGlyph("check"), contentDescription = null,
+                    modifier = Modifier.size(16.dp), tint = tint)
+            }
+            Spacer(Modifier.width(6.dp))
+            Text(
+                label,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = if (active) FontWeight.SemiBold
+                    else FontWeight.Medium,
+                color = tint, maxLines = 1, softWrap = false,
+            )
+        }
     }
 }
 
@@ -1510,13 +1585,14 @@ private fun DetailAllEpisodesSheet(
     title: String, posterUrl: String,
     detail: dev.yingzhou.app.recommendation.EnrichedTitleDetail =
         dev.yingzhou.app.recommendation.EnrichedTitleDetail(),
+    tmdbEpisodeInfos: TmdbEpisodeInfos = TmdbEpisodeInfos(),
     resumeEpisode: Int?, resumeFraction: Float?,
     onPick: (Int, Int) -> Unit,
     onReload: () -> Unit, canSearch: Boolean, onFindSource: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     // 与播放选集同一宿主：竖屏底部弹层可拖拽、横屏右抽屉。
-    val tmdbEpisodeInfos = rememberTmdbEpisodeInfos(detail, title)
+    // 单集资料由详情页层传入（与选集卡同一份），不在弹层里重拉。
     dev.yingzhou.app.ui.player.EpisodeSheetHost(onDismiss = onDismiss) {
             dev.yingzhou.app.ui.player.PlayerEpisodePanel(
                 groups = groups,

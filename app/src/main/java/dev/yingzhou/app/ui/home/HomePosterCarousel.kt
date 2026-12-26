@@ -112,29 +112,38 @@ fun HomePosterCarousel(items: List<Vod>, onOpen: (Vod) -> Unit, spec: HomeLayout
                         if (vod.vodPic.isBlank()) PosterPlaceholder(Modifier.fillMaxSize(), displayName.take(4))
                         else AsyncImage(model = vod.vodPic, contentDescription = displayName,
                             contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                        // 电影式渐变：顶压暗保氛围、底多段加深托标题。
+                        // 电影式渐变：顶压暗托左上编号（浅海报上白字
+                        // 编号靠这层，.20 太薄）、底多段加深托标题。
                         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
-                            0f to heroShade.copy(alpha = .20f), .30f to Color.Transparent,
+                            0f to heroShade.copy(alpha = .38f), .30f to Color.Transparent,
                             .56f to Color.Transparent, .80f to heroShade.copy(alpha = .58f),
                             1f to heroShade.copy(alpha = .90f))))
                         // 编号索引压左上，与 Cinema Hero 同口径。
-                        Column(Modifier.align(Alignment.TopStart).padding(top = 12.dp, start = 16.dp)) {
+                        Column(Modifier.align(Alignment.TopStart).padding(top = 18.dp, start = 20.dp)) {
                             Text(nightIndexText(CarouselWindow.index(index, posters.size)),
-                                fontSize = 20.sp, lineHeight = 22.sp, fontWeight = FontWeight.ExtraBold,
-                                color = Color.White.copy(alpha = .55f), maxLines = 1)
-                            NightWake(Modifier.width(36.dp).height(7.dp), color = Color.White)
+                                fontSize = 28.sp, lineHeight = 30.sp, fontWeight = FontWeight.ExtraBold,
+                                color = Color.White, maxLines = 1)
+                            NightWake(Modifier.width(42.dp).height(7.dp), color = Color(0xFFF2C572))
                         }
-                        Column(Modifier.align(Alignment.BottomStart).padding(horizontal = 16.dp, vertical = 14.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(displayName, style = MaterialTheme.typography.titleSmall.copy(fontSize = dev.yingzhou.app.ui.medialist.PageDesignRules.heroTitleSp(22f * spec.fontScale).sp, lineHeight = (26f * spec.fontScale).sp),
+                        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 26.dp),
+                            verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                            Text(displayName, style = MaterialTheme.typography.titleSmall.copy(fontSize = HomeRules.heroTitleSp(displayName, spec.fontScale, compact = portrait).sp, lineHeight = (HomeRules.heroTitleSp(displayName, spec.fontScale, compact = portrait) * 1.18f).sp),
                                 fontWeight = FontWeight.ExtraBold, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             val status = HomeRules.heroStatusLine(vod)
-                            if (status.isNotBlank()) Text(status, color = Color.White.copy(alpha = .90f),
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = (11f * spec.fontScale).sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            else if (vod.vodRemarks.isNotBlank()) Text(vod.vodRemarks, color = Color.White.copy(alpha = .88f),
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = (11f * spec.fontScale).sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (status.isNotBlank()) Text(status, color = Color(0xFFF2C572), fontWeight = FontWeight.SemiBold,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = (HomeRules.HERO_STATUS_SP * spec.fontScale).sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            else if (vod.vodRemarks.isNotBlank()) Text(vod.vodRemarks, color = Color(0xFFF2C572), fontWeight = FontWeight.SemiBold,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = (HomeRules.HERO_STATUS_SP * spec.fontScale).sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             val badges = remember(vod) { HomeRules.heroBadges(vod) }
                             if (badges.isNotEmpty()) BadgeRow(badges)
+                            // 简介两行（此前轮播形态缺失）：真实有才显，矮卡藏防裁切。
+                            if (height >= 230.dp) {
+                                val overview = remember(vod.vodContent, vod.vodName) { HomeRules.heroSynopsis(vod) }
+                                if (overview.isNotBlank()) Text(overview, color = Color.White.copy(alpha = .92f),
+                                    fontSize = (HomeRules.HERO_SYNOPSIS_SP * spec.fontScale).sp,
+                                    lineHeight = (HomeRules.HERO_SYNOPSIS_LINE_SP * spec.fontScale).sp,
+                                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            }
                         }
                     }
                 }

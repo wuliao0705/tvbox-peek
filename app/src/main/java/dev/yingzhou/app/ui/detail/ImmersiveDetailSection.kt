@@ -64,6 +64,8 @@ import dev.yingzhou.app.recommendation.TmdbEpisodeInfo
 import dev.yingzhou.app.ui.YzChip
 import dev.yingzhou.app.ui.medialist.ShelfLayoutRules
 import dev.yingzhou.app.ui.appGlyph
+import dev.yingzhou.app.ui.YzMarqueeText
+import androidx.compose.foundation.layout.widthIn
 import kotlinx.coroutines.launch
 
 // 作者：无聊
@@ -123,8 +125,10 @@ internal fun ImmersiveDetailHeader(
         .ifBlank { cleanDetailMeta(vod.typeName) }
     val directors = detail.directors.map { cleanDetailMeta(it) }
         .filter { it.isNotBlank() }.distinct()
+    // 九门式副行：完整日期 · 类型 · 集数…（居中），无完整日期退年份。
     val subLine = listOf(
-        detailYearLabel(detail.year.ifBlank { vod.vodYear }),
+        detail.releaseDate.ifBlank {
+            detailYearLabel(detail.year.ifBlank { vod.vodYear }) },
         typeLabel,
         if (episodeCount > 1) "共 $episodeCount 集" else "",
         detailDurationLabel(detail.duration.ifBlank { vod.vodDuration }),
@@ -144,13 +148,15 @@ internal fun ImmersiveDetailHeader(
             remarks = vod.vodRemarks,
             externalAllowed = showExternal,
             area = detail.area.ifBlank { vod.vodArea },
+            certification = detail.certification,
         ),
         subLine = subLine,
         overview = detail.overview,
         ratingBlindIdentity = if (ratingBadges.isEmpty()) "" else
             vod.vodId + "|" + ratingBadges.joinToString(",") { it.source },
         overviewBlindIdentity = detail.overview,
-        onOpenDetail = onOpenDetail,
+        // 全部资料入口只留行动行图标一处，简介下不再重复摆一枚。
+        onOpenDetail = null,
         centered = true,
         heroHeightDp = if (inlinePlaying) 0 else
             ShelfLayoutRules.detailHeaderHeightDp(
@@ -189,14 +195,16 @@ internal fun ImmersiveSourceChip(
                 modifier = Modifier.size(16.dp),
                 tint = MaterialTheme.colorScheme.primary,
             )
-            Text(
+            // 长线路名单向跑马灯看完整，限宽不把展开钮挤出屏。
+            YzMarqueeText(
                 buildString {
                     append(groupName.ifBlank { "当前线路" })
                     if (episodeCount > 0) append(" · $episodeCount 集")
                 },
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.SemiBold,
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.widthIn(max = 240.dp),
             )
             Icon(
                 appGlyph("expand"), contentDescription = null,
@@ -221,6 +229,8 @@ internal fun ImmersiveEpisodeSection(
     backdrop: String,
     title: String = "",
     siteEpisodeNames: List<String>,
+    /** 站源各集是否可播（与 siteEpisodeNames 同序）；空表=未知不禁用。 */
+    sitePlayable: List<Boolean> = emptyList(),
     siteSeason: Int?,
     highlightEpisode: Int?,
     highlightTag: String?,
@@ -230,16 +240,18 @@ internal fun ImmersiveEpisodeSection(
 ) {
     val season = panel.season
     val episodes = panel.episodes
-    var descending by rememberSaveable(panel.season.seasonNumber) {
+    // 状态按片+季隔离：同季号换片不继承倒序、不残留上一部集详情弹窗。
+    var descending by rememberSaveable(title, panel.season.seasonNumber) {
         mutableStateOf(false)
     }
-    var viewing by remember(panel.season.seasonNumber) {
+    var viewing by remember(title, panel.season.seasonNumber) {
         mutableStateOf<TmdbEpisodeInfo?>(null)
     }
     val scope = rememberCoroutineScope()
     val rowState = rememberLazyListState()
 
-    LaunchedEffect(Unit) { panel.onVisible() }
+    // 季/片变化都要重新触发懒拉：Unit 键下切季后新季可能永远不拉。
+    LaunchedEffect(title, panel.season.seasonNumber) { panel.onVisible() }
 
     val total = episodes?.size ?: season.episodeCount
     Row(
@@ -364,6 +376,24 @@ internal fun ImmersiveEpisodeSection(
                     }
                 }
             }
+            // 续播/播放中集自动滚进视口（与站源集卡同口径），
+            // 只在高亮集/排序变化时定位，手动横滑不被拽回。
+            LaunchedEffect(highlightEpisode, descending, episodes) {
+                val position = ordered.indexOfFirst { episode ->
+                    DetailStyleRules.mapTmdbEpisode(
+                        tmdbEpisodeNumber = episode.episodeNumber,
+                        tmdbSeasonEpisodeCount = maxOf(
+                            season.episodeCount, episodes.size),
+                        seasonNumber = season.seasonNumber,
+                        seasonCount = panel.seasons.size,
+                        siteSeason = siteSeason,
+                        siteEpisodeNames = siteEpisodeNames,
+                    ) == highlightEpisode
+                }
+                if (position >= 0) rowState.scrollToItem(
+                    DetailStyleRules.episodeCardScrollTarget(
+                        position, ordered.size))
+            }
             key(season.seasonNumber, descending) {
                 LazyRow(
                     state = rowState,
@@ -383,17 +413,27 @@ internal fun ImmersiveEpisodeSection(
                         )
                         val highlighted = siteIndex != null &&
                             siteIndex == highlightEpisode
+                        // 映射到站源集但该集无地址：标不可播并禁用，
+                        // 不做点了没反应的死键（长按仍可看简介）。
+                        val playable = siteIndex == null ||
+                            sitePlayable.getOrNull(siteIndex) != false
                         ImmersiveEpisodeCard(
                             episode = episode,
                             backdrop = backdrop,
                             title = title,
                             highlighted = highlighted,
-                            tag = if (highlighted) highlightTag else null,
+                            enabled = playable,
+                            tag = when {
+                                !playable -> "不可播"
+                                highlighted -> highlightTag
+                                else -> null
+                            },
                             progressFraction = if (highlighted) resumeFraction else null,
                             onClick = {
                                 if (siteIndex != null) onPickSiteIndex(siteIndex)
                                 else viewing = episode
                             },
+                            onLongClick = { viewing = episode },
                         )
                     }
                 }
@@ -428,6 +468,7 @@ internal fun ImmersiveEpisodeSection(
                         if (episode.still.isNotBlank()) DetailFallbackImage(
                             listOf(episode.still),
                             episode.name, Modifier.fillMaxSize(),
+                            contentScale = androidx.compose.ui.layout.ContentScale.Fit,
                         ) else Text(
                             dev.yingzhou.app.ui.selection.EpisodeCardRules
                                 .episodeCode(episode.episodeNumber),
@@ -456,11 +497,22 @@ internal fun ImmersiveEpisodeSection(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = .85f),
                     )
+                    val mapped = DetailStyleRules.mapTmdbEpisode(
+                        tmdbEpisodeNumber = episode.episodeNumber,
+                        tmdbSeasonEpisodeCount = maxOf(
+                            season.episodeCount, episodes?.size ?: 0),
+                        seasonNumber = season.seasonNumber,
+                        seasonCount = panel.seasons.size,
+                        siteSeason = siteSeason,
+                        siteEpisodeNames = siteEpisodeNames,
+                    ) != null
                     Text(
-                        "本线路集号与 TMDB 对不上，未自动播放，避免播错集；" +
-                            "可在全部选集里手动选这一集。",
+                        if (mapped) "点集卡播放这一集，长按看简介。"
+                        else "这一集与站源集号对不上，可在全部选集里手动选。",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
+                        color = if (mapped)
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        else MaterialTheme.colorScheme.error,
                     )
                   }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -493,7 +545,9 @@ private fun ImmersiveEpisodeCard(
     highlighted: Boolean,
     tag: String?,
     progressFraction: Float?,
+    enabled: Boolean = true,
     onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
 ) {
     dev.yingzhou.app.ui.selection.EpisodeStillCardFixed(
         episodeNumber = episode.episodeNumber,
@@ -509,8 +563,12 @@ private fun ImmersiveEpisodeCard(
         } else {
             ""
         },
+        // 时长已在集卡集号行右侧显示，meta 只留播出日期不重复。
         metaLine = episode.airDate,
+        overview = episode.overview,
+        onLongClick = onLongClick,
         progressFraction = progressFraction,
+        enabled = enabled,
         onClick = onClick,
     )
 }
@@ -533,7 +591,7 @@ internal fun SiteEpisodeCardSection(
     onPick: (Int) -> Unit,
     onOpenAllEpisodes: () -> Unit,
 ) {
-    var descending by rememberSaveable(episodes.size) { mutableStateOf(false) }
+    var descending by rememberSaveable(title, episodes.size) { mutableStateOf(false) }
     val ordered = remember(episodes, descending) {
         val indices = episodes.indices.toList()
         if (descending) indices.reversed() else indices

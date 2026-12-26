@@ -63,6 +63,7 @@ import dev.yingzhou.app.ui.YzElevation
 import dev.yingzhou.app.ui.YzShape
 import dev.yingzhou.app.ui.YzSpace
 import dev.yingzhou.app.ui.YzWakeMark
+import dev.yingzhou.app.ui.yzLiquidGlassBackdrop
 import dev.yingzhou.app.ui.appearance.ZoneLoadingRow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
@@ -99,10 +100,15 @@ internal fun Modifier.musicGlassCard(
     val c = MaterialTheme.colorScheme
     // 不画阴影：区块/列表卡靠面色差与渐变描边分层（审计 P0-2 过绘制），
     // 阴影只留主打卡与悬浮迷你条。
+    // 与四专区液态玻璃同配方：基底随区块清晰度透壁纸（yzCardBrush
+    // 已乘 BlockAlpha），再叠斜向受光+底缘微光+渐变高光描边；
+    // 列表卡仍不画阴影防过绘制，阴影只留主打/迷你条。
     return clip(shape)
         .background(dev.yingzhou.app.ui.yzCardBrush(
             c.surfaceContainerHigh, c.surfaceContainer))
-        .musicGradientBorder(shape)
+        .background(dev.yingzhou.app.ui.yzLiquidSheenBrush())
+        .background(dev.yingzhou.app.ui.yzLiquidGlowBrush(c))
+        .border(1.dp, dev.yingzhou.app.ui.yzLiquidEdgeBrush(c), shape)
 }
 
 /** 封面渐入：换封面 300ms 淡入，只动 alpha 不改布局（列表滚动不跳）。 */
@@ -196,8 +202,9 @@ internal fun MusicNoticeCard(
             SvgIcon(icon, null, Modifier.size(18.dp),
                 tint = if (isError) c.error else c.primary)
         }
+        // 提示文案压玻璃/壁纸上用 onSurface，variant 小字易糊。
         Text(text, style = MaterialTheme.typography.bodySmall,
-            color = c.onSurfaceVariant, modifier = Modifier.weight(1f))
+            color = c.onSurface, modifier = Modifier.weight(1f))
         if (actionLabel.isNotBlank() && onAction != null) {
             MusicChip(actionLabel, selected = false, onClick = onAction)
         }
@@ -312,7 +319,8 @@ internal fun lyricPreview(
 // 推荐歌单提到榜单前、榜单歌曲收进整卡、分组榜单横滑、歌单详情封面头、
 // 歌单库双列网格、迷你条胶囊化+圆形暂停钮（布局结构改，非换皮）。
 // 点歌曲进歌曲详情全屏页（MusicSongDetail.kt：封面大图/歌词页/控制）。
-// 无内置音源：搜索/榜单/推荐只来自用户导入的 MusicFree 音源。
+// 内置 Audius/Openverse 实时源 + 酷我公开搜索/榜单（有洛雪取链）
+// 与导入的 MusicFree/洛雪并行，导入源挂了内置榜单兜底不空页。
 
 @Composable
 fun MusicZoneScreen(
@@ -424,7 +432,10 @@ fun MusicZoneScreen(
         }
     }
 
-    Box(Modifier.fillMaxSize()) {
+    // 整区液态玻璃氛围底（与直播同口径）：半透明光晕不铺实色，
+    // 壁纸从光晕间透出，玻璃卡浮在光上。
+    Box(Modifier.fillMaxSize()
+        .yzLiquidGlassBackdrop(MaterialTheme.colorScheme)) {
         Column(Modifier.fillMaxSize()) {
             // 优化24：子页（搜索/歌单详情/收藏/历史/音源等）自带返回头，
             // 专区页头只在四个页签页出现，不再双页头叠高（15 紧凑口径）。
@@ -746,7 +757,7 @@ private fun MusicSourcePage(
                     Text("音源专区", fontSize = MUSIC_PAGE_TITLE_SP.sp,
                         lineHeight = 22.sp, fontWeight = FontWeight.Black,
                         maxLines = 1)
-                    Text("只用你导入的音源，没有内置音源",
+                    Text("内置实时源可直接播，导入源听中文曲库",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1148,13 +1159,13 @@ private fun DiscoverSkeleton() {
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box(Modifier.fillMaxWidth().aspectRatio(1f)
                         .clip(MusicBowSmall)
-                        .background(c.surfaceContainerLow)
+                        .background(c.surfaceContainerLow.copy(alpha = .55f))
                         .border(1.dp, c.outlineVariant
                             .copy(alpha = YzAlpha.hairline),
                             MusicBowSmall))
                     Box(Modifier.fillMaxWidth(.8f).height(12.dp)
                         .clip(MusicBowControl)
-                        .background(c.surfaceContainerLow))
+                        .background(c.surfaceContainerLow.copy(alpha = .55f)))
                 }
             }
         }
@@ -1162,15 +1173,15 @@ private fun DiscoverSkeleton() {
             Row(verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Box(Modifier.size(52.dp).clip(MusicBowSmall)
-                    .background(c.surfaceContainerLow))
+                    .background(c.surfaceContainerLow.copy(alpha = .55f)))
                 Column(Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Box(Modifier.fillMaxWidth(.55f).height(13.dp)
                         .clip(MusicBowControl)
-                        .background(c.surfaceContainerLow))
+                        .background(c.surfaceContainerLow.copy(alpha = .55f)))
                     Box(Modifier.fillMaxWidth(.35f).height(11.dp)
                         .clip(MusicBowControl)
-                        .background(c.surfaceContainerLow))
+                        .background(c.surfaceContainerLow.copy(alpha = .55f)))
                 }
             }
         }
@@ -1712,10 +1723,13 @@ private fun SearchTab(
             keyboardActions = KeyboardActions(
                 onSearch = { doSearch(query) }),
             colors = OutlinedTextFieldDefaults.colors(
-                unfocusedContainerColor =
-                    MaterialTheme.colorScheme.surfaceContainerLow,
-                focusedContainerColor =
-                    MaterialTheme.colorScheme.surfaceContainerLow,
+                // 输入面随区块清晰度透壁纸，不再实色 slab 挡壁纸。
+                unfocusedContainerColor = dev.yingzhou.app.ui.appearance
+                    .pageAppearanceColor(false,
+                        MaterialTheme.colorScheme.surfaceContainerLow),
+                focusedContainerColor = dev.yingzhou.app.ui.appearance
+                    .pageAppearanceColor(false,
+                        MaterialTheme.colorScheme.surfaceContainerLow),
                 unfocusedBorderColor = MaterialTheme.colorScheme
                     .outlineVariant.copy(alpha = YzAlpha.hairline),
                 focusedBorderColor = MaterialTheme.colorScheme.primary),
