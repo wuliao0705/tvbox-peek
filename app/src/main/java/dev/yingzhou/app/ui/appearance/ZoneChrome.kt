@@ -1,5 +1,7 @@
 package dev.yingzhou.app.ui.appearance
 
+import dev.yingzhou.app.ui.yzLiquidGlassPanel
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -66,7 +68,7 @@ fun Modifier.yzGlassCard(radius: Dp = YzRadius.card): Modifier {
     // 哥哥 2026-12-26 主题个性化液态玻璃升级：统一走液态玻璃面板
     // （深蓝渐变+斜向受光+底缘暖金微光+渐变高光描边+色影），
     // 外观子页与全设置同一高级感，不再旧平玻璃。
-    return this.dev.yingzhou.app.ui.yzLiquidGlassPanel(colors, shape)
+    return this.yzLiquidGlassPanel(colors, shape)
 }
 
 /** 玻璃卡容器：可选整卡点击（48dp 以上触摸面由内容高度保证）。 */

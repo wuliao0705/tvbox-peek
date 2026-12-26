@@ -86,8 +86,8 @@ internal fun VideoFilterPanel(filters: List<VodFilter>, selected: Map<String, St
     val density = LocalDensity.current
     val rowHeight = with(density) {
         maxOf(d.n("filterHeightDp"), 48f,
-            (d.n("filterSp").coerceIn(12.0, 13.5) * 1.35f).sp.toDp().value + 10f,
-            (d.n("filterLabelSp").coerceIn(11.0, 12.5) * 1.3f).sp.toDp().value + 8f)
+            (d.n("filterSp").coerceIn(12f, 13.5f) * 1.35f).sp.toDp().value + 10f,
+            (d.n("filterLabelSp").coerceIn(11f, 12.5f) * 1.3f).sp.toDp().value + 8f)
     }
     val visibleHeight = filterViewportHeight(dimensions.size, rowHeight).dp
     val active = dimensions.firstOrNull { it.key == opened }
@@ -334,7 +334,7 @@ private fun CompactFilterRow(dimension: VodFilter, current: String, rowHeight: D
     val options = remember(dimension) { filterEntries(dimension) }
     val d = LocalHomeLayout.current.detail
     val dimensionName = dimension.name.trim().ifBlank { dimension.key }
-    val style = MaterialTheme.typography.labelLarge.copy(fontSize=d.n("filterSp").coerceIn(12.0, 13.5).sp,lineHeight=(d.n("filterSp")*1.35f).sp,fontWeight = androidx.compose.ui.text.font.FontWeight.Medium)
+    val style = MaterialTheme.typography.labelLarge.copy(fontSize=d.n("filterSp").coerceIn(12f, 13.5f).sp,lineHeight=(d.n("filterSp")*1.35f).sp,fontWeight = androidx.compose.ui.text.font.FontWeight.Medium)
     val selectedStyle = remember(style) { style.copy(fontWeight = FontWeight.SemiBold) }
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
@@ -402,7 +402,7 @@ private fun CompactFilterRow(dimension: VodFilter, current: String, rowHeight: D
             }
             .wrapContentHeight(Alignment.CenterVertically),
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall.copy(fontSize=d.n("filterLabelSp").coerceIn(11.0, 12.5).sp,lineHeight=(d.n("filterLabelSp")*1.3f).sp), color = c.onSurfaceVariant)
+            overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall.copy(fontSize=d.n("filterLabelSp").coerceIn(11f, 12.5f).sp,lineHeight=(d.n("filterLabelSp")*1.3f).sp), color = c.onSurfaceVariant)
         LazyRow(
             state = listState,
             modifier = Modifier.weight(1f).height(touchHeight).filterRowEdgeFade(listState),
@@ -599,8 +599,8 @@ private fun FilterTile(
                     modifier = Modifier.weight(1f, fill = false),
                     style = if (d.has("filterSp"))
                         MaterialTheme.typography.labelLarge.copy(
-                            fontSize = d.n("filterSp").coerceIn(12.0, 13.5).sp,
-                            lineHeight = (d.n("filterSp").coerceIn(12.0, 13.5) * 1.35f).sp)
+                            fontSize = d.n("filterSp").coerceIn(12f, 13.5f).sp,
+                            lineHeight = (d.n("filterSp").coerceIn(12f, 13.5f) * 1.35f).sp)
                     else MaterialTheme.typography.labelLarge,
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                     maxLines = 2,
@@ -637,18 +637,18 @@ private fun ExpandedFilterDimension(
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(dimensionName,
                 style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = d.n("filterLabelSp").coerceIn(11.0, 12.5).sp,
-                    lineHeight = (d.n("filterLabelSp").coerceIn(11.0, 12.5) * 1.3f).sp),
+                    fontSize = d.n("filterLabelSp").coerceIn(11f, 12.5f).sp,
+                    lineHeight = (d.n("filterLabelSp").coerceIn(11f, 12.5f) * 1.3f).sp),
                 fontWeight = FontWeight.SemiBold, color = c.onSurface,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(" · $currentName",
                 style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = d.n("filterLabelSp").coerceIn(11.0, 12.5).sp),
+                    fontSize = d.n("filterLabelSp").coerceIn(11f, 12.5f).sp),
                 color = c.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.weight(1f))
             Text("${options.size} 项",
                 style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = d.n("filterLabelSp").coerceIn(11.0, 12.5).sp),
+                    fontSize = d.n("filterLabelSp").coerceIn(11f, 12.5f).sp),
                 color = c.onSurfaceVariant, maxLines = 1)
         }
         if (grid) {
@@ -727,8 +727,8 @@ private fun FilterOptionChip(
             Text(
                 dev.yingzhou.app.ui.medialist.InnerPageRules
                     .selectedLabel(label, selected),
-                fontSize = d.n("filterSp").coerceIn(12.0, 13.5).sp,
-                lineHeight = (d.n("filterSp").coerceIn(12.0, 13.5) * 1.35f).sp,
+                fontSize = d.n("filterSp").coerceIn(12f, 13.5f).sp,
+                lineHeight = (d.n("filterSp").coerceIn(12f, 13.5f) * 1.35f).sp,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                 color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )

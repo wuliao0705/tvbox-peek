@@ -1,5 +1,7 @@
 package dev.yingzhou.app.ui.settings
 
+import dev.yingzhou.app.ui.yzLiquidGlassBackdrop
+
 import dev.yingzhou.app.ui.YzSwitch
 
 import dev.yingzhou.app.ui.appearance.yzGlassCard
@@ -97,7 +99,7 @@ private fun StudioHub(nav: StudioNav) {
     val snack = remember { SnackbarHostState() }
     StudioFrame(nav, snack, hub = true) {
         Column(Modifier.fillMaxSize()
-            .dev.yingzhou.app.ui.yzLiquidGlassBackdrop(MaterialTheme.colorScheme)
+            .yzLiquidGlassBackdrop(MaterialTheme.colorScheme)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = dev.yingzhou.app.ui.YzSpace.page)
             .padding(top = SettingsVisualRules.PAGE_TOP_DP.dp,

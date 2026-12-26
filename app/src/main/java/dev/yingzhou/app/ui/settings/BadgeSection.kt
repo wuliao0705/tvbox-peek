@@ -1,5 +1,7 @@
 package dev.yingzhou.app.ui.settings
 
+import dev.yingzhou.app.ui.yzLiquidGlass
+
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -82,7 +84,7 @@ internal fun BadgeSettingsSection() {
             }
             // 识别预览进液态玻璃舱：与下方分组同材质，右上角真实枚数。
             Box(Modifier.fillMaxWidth()
-                .dev.yingzhou.app.ui.yzLiquidGlass(
+                .yzLiquidGlass(
                     MaterialTheme.colorScheme, YzShape.prowControl)
                 .padding(horizontal = 10.dp, vertical = 8.dp)) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {

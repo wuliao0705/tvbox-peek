@@ -1,5 +1,7 @@
 package dev.yingzhou.app.ui.settings
 
+import androidx.compose.foundation.horizontalScroll
+
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -315,7 +317,7 @@ internal fun SettingsSegmented(
     Row(
         Modifier.fillMaxWidth()
             .padding(horizontal = YzSpace.page, vertical = 4.dp)
-            .androidx.compose.foundation.horizontalScroll(
+            .horizontalScroll(
                 androidx.compose.foundation.rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(SettingsVisualRules.CHIP_GAP_DP.dp),
         verticalAlignment = Alignment.CenterVertically,

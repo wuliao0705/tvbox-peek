@@ -78,10 +78,10 @@ fun HomeCategoryPill(label: String, selected: Boolean, onClick: () -> Unit) {
         }, shape=shape,
         color=animatedFill,contentColor=ink,shadowElevation=d.n("tagShadowDp").dp,
         border=if(width>0.dp && style!="underline") androidx.compose.foundation.BorderStroke(width,edge) else null) {
-        Box(Modifier.heightIn(min=40.dp).padding(horizontal=d.n("tagPaddingDp").coerceIn(8.0,14.0).dp),contentAlignment=Alignment.Center) {
+        Box(Modifier.heightIn(min=40.dp).padding(horizontal=d.n("tagPaddingDp").coerceIn(8f,14f).dp),contentAlignment=Alignment.Center) {
             // 选中实心/描边之外带 ✓（主题 underline 档也一眼可辨）。
             Text(dev.yingzhou.app.ui.medialist.InnerPageRules.selectedLabel(displayLabel, selected),
-                Modifier.padding(vertical=5.dp),fontSize=d.n("tagSp").coerceIn(12.0,13.5).sp,lineHeight=(d.n("tagSp").coerceIn(12.0,13.5)*1.35f).sp,
+                Modifier.padding(vertical=5.dp),fontSize=d.n("tagSp").coerceIn(12f,13.5f).sp,lineHeight=(d.n("tagSp").coerceIn(12f,13.5f)*1.35f).sp,
                 fontWeight=if(selected) FontWeight.SemiBold else FontWeight.Medium,maxLines=1,overflow=TextOverflow.Ellipsis)
             if (style=="underline" && selected) {
                 Spacer(

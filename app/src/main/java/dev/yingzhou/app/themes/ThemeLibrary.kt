@@ -17,7 +17,13 @@ import dev.yingzhou.app.data.getStringSafe
 
 /** Files are private immutable packages; importing never applies a theme. */
 data class LibraryTheme(val key: String, val manifest: ThemeManifest, val folder: File)
-data class ThemeLibrary private constructor(context: Context) {
+data class ThemeLibraryState(
+    val themes: List<LibraryTheme> = emptyList(),
+    val active: String = "",
+    val loaded: Boolean = false,
+    val corruptCount: Int = 0,
+)
+class ThemeLibrary private constructor(context: Context) {
     // 旧内置主题已全部删除（哥哥 2026-12-25 定），2026-12-26 重新设计
     // 一批新内置主题（BuiltinThemes，新 id/新名字）：代码生成清单种子
     // 落盘，预览/套用/导出走既有真链路，内置不可删。旧版落盘副本仍按

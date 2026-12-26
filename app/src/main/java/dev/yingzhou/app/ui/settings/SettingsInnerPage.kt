@@ -1,5 +1,7 @@
 package dev.yingzhou.app.ui.settings
 
+import dev.yingzhou.app.ui.yzLiquidGlassBackdrop
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -116,7 +118,7 @@ internal fun SettingsInnerPageFrame(
     // 等少数页挂了，诊断/其余设置子页是平底。统一挂在子页框架上，
     // 光晕半透明不遮壁纸，滚动时静止、玻璃卡滑过光面。
     Box(modifier.fillMaxSize()
-        .dev.yingzhou.app.ui.yzLiquidGlassBackdrop(MaterialTheme.colorScheme),
+        .yzLiquidGlassBackdrop(MaterialTheme.colorScheme),
         contentAlignment = Alignment.TopCenter) {
         Box(Modifier.widthIn(max = SettingsInnerPageRules.MAX_WIDTH_DP.dp)
             .fillMaxSize()) { content() }

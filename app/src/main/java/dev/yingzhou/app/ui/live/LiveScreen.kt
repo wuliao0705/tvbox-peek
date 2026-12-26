@@ -1,4 +1,10 @@
 package dev.yingzhou.app.ui.live
+
+import dev.yingzhou.app.ui.yzLiquidGlassBackdrop
+
+import dev.yingzhou.app.ui.yzLiquidGlassPanel
+
+import dev.yingzhou.app.ui.yzLiquidGlass
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.border
 import androidx.compose.animation.core.RepeatMode
@@ -137,7 +143,7 @@ private fun LiveRailItem(label: String, selected: Boolean,
     // 液态玻璃轨项（哥哥 2026-12-26 直播大升级）：选中玻璃金、未选
     // 静默玻璃，不再实心金平涂；计数独立小徽章，不与台名挤一行换行。
     Column(Modifier.fillMaxWidth().heightIn(min = 48.dp)
-        .dev.yingzhou.app.ui.yzLiquidGlass(c, liveBowChip, selected = selected,
+        .yzLiquidGlass(c, liveBowChip, selected = selected,
             elevation = if (selected) 5.dp else 1.dp)
         .semantics { this.selected = selected }
         .clickable(role = Role.Button, onClick = onClick)
@@ -175,7 +181,7 @@ private fun LiveFilterChip(
 ) {
     val c = MaterialTheme.colorScheme
     Row(modifier.heightIn(min = LIVE_INNER_MIN_TOUCH_DP.dp)
-        .dev.yingzhou.app.ui.yzLiquidGlass(c, liveBowChip, selected = selected,
+        .yzLiquidGlass(c, liveBowChip, selected = selected,
             elevation = if (selected) 5.dp else 1.dp)
         .semantics { this.selected = selected }
         .clickable(role = Role.Button, enabled = enabled, onClick = onClick)
@@ -772,7 +778,7 @@ fun LiveScreen(onExit: () -> Unit, onManageInterfaces: () -> Unit,
         val tabDirection = liveTabMotionDirection(prevTabOrdinal, tab.ordinal)
         LaunchedEffect(tab) { prevTabOrdinal = tab.ordinal }
         Column(Modifier.fillMaxSize().padding(padding)
-            .dev.yingzhou.app.ui.yzLiquidGlassBackdrop(
+            .yzLiquidGlassBackdrop(
                 MaterialTheme.colorScheme)
             .liveZoneEnter(tab,
                 slideXDp = tabDirection * LIVE_TAB_SLIDE_DP)
@@ -1185,7 +1191,7 @@ fun LiveScreen(onExit: () -> Unit, onManageInterfaces: () -> Unit,
             containerColor = Color.Transparent,
             shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)) {
             Column(Modifier.fillMaxWidth()
-                .dev.yingzhou.app.ui.yzLiquidGlassPanel(
+                .yzLiquidGlassPanel(
                     MaterialTheme.colorScheme,
                     RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
                 .padding(horizontal = 16.dp, vertical = 12.dp)
@@ -1198,7 +1204,7 @@ fun LiveScreen(onExit: () -> Unit, onManageInterfaces: () -> Unit,
                     val selected = site.id == current?.third?.id
                     val isDefault = site.id == prefs.defaultSourceId
                     Row(Modifier.fillMaxWidth().heightIn(min = 52.dp)
-                        .dev.yingzhou.app.ui.yzLiquidGlass(
+                        .yzLiquidGlass(
                             MaterialTheme.colorScheme, liveBowCard,
                             elevation = 2.dp)
                         .then(if (selected) Modifier.border(1.5.dp,
@@ -1233,7 +1239,7 @@ fun LiveScreen(onExit: () -> Unit, onManageInterfaces: () -> Unit,
                     }
                 }
                 Row(Modifier.fillMaxWidth().heightIn(min = 52.dp)
-                    .dev.yingzhou.app.ui.yzLiquidGlass(
+                    .yzLiquidGlass(
                         MaterialTheme.colorScheme, liveBowCard, elevation = 1.dp)
                     .clickable {
                         showSourceSheet = false; tab = LiveZoneTab.SOURCES
@@ -1465,9 +1471,9 @@ private fun ProgrammeDialog(
         sheetState = rememberModalBottomSheetState(
             skipPartiallyExpanded = true),
         containerColor = Color.Transparent,
-        shape = dev.yingzhou.app.ui.RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)) {
+        shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)) {
         Column(Modifier.fillMaxWidth()
-            .dev.yingzhou.app.ui.yzLiquidGlassPanel(c,
+            .yzLiquidGlassPanel(c,
                 RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
             .padding(horizontal = dev.yingzhou.app.ui.YzSpace.page)
             .padding(top = 12.dp, bottom = 20.dp),
@@ -1892,7 +1898,7 @@ private fun FavoriteShelf(
                 val nowTitle = epg?.nowNext(vod.tvgId, vod.vodName, nowMillis)
                     ?.first?.title
                 Column(Modifier.width(150.dp)
-                    .dev.yingzhou.app.ui.yzLiquidGlass(c, liveBowCard,
+                    .yzLiquidGlass(c, liveBowCard,
                         elevation = 2.dp)
                     .clickable { onPlay(owned.owner, vod) }
                     .padding(start = 11.dp, end = 6.dp,
@@ -2035,7 +2041,7 @@ private fun LiveCollapsedStrip(
         exit = shrinkVertically(tween(180)) + fadeOut(tween(180))) {
         Row(Modifier.fillMaxWidth()
             .padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 4.dp)
-            .dev.yingzhou.app.ui.yzLiquidGlass(
+            .yzLiquidGlass(
                 MaterialTheme.colorScheme, liveBowChip, elevation = 2.dp)
             .clickable { onExpand() }
             .padding(start = 12.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
@@ -2141,7 +2147,7 @@ private fun LiveNowBanner(
                 Column(horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box(Modifier.size(52.dp)
-                        .dev.yingzhou.app.ui.yzLiquidGlass(c, CircleShape,
+                        .yzLiquidGlass(c, CircleShape,
                             selected = true, elevation = 8.dp),
                         contentAlignment = Alignment.Center) {
                         Icon(appGlyph("play"), playLabel ?: "播放",
@@ -2163,7 +2169,7 @@ private fun LiveNowBanner(
         }
         // 下半当前频道卡
         Box(Modifier.fillMaxWidth()
-            .dev.yingzhou.app.ui.yzLiquidGlass(c, liveBowCard, elevation = 3.dp)) {
+            .yzLiquidGlass(c, liveBowCard, elevation = 3.dp)) {
             Column(Modifier.padding(start = LIVE_CARD_PADDING_DP.dp,
                     end = 6.dp, top = 12.dp, bottom = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2395,7 +2401,7 @@ private fun ChannelCard(
     val vod = owned.row.vod
     val c = MaterialTheme.colorScheme
     val cardShape = liveBowCard
-    Box(Modifier.dev.yingzhou.app.ui.yzLiquidGlass(c, cardShape,
+    Box(Modifier.yzLiquidGlass(c, cardShape,
             elevation = 2.dp)
         .then(if (lastWatched) Modifier.border(1.5.dp, c.primary, cardShape)
             else Modifier)
@@ -2464,7 +2470,7 @@ private fun ChannelRowItem(
     // nowNext 只算一次：强调线与节目行共用，不双跑 EPG 匹配。
     val nowNext = epg?.nowNext(vod.tvgId, vod.vodName, nowMillis)
     val hasNow = nowNext?.first != null
-    Box(Modifier.dev.yingzhou.app.ui.yzLiquidGlass(c, rowShape,
+    Box(Modifier.yzLiquidGlass(c, rowShape,
             elevation = 2.dp)
         .then(if (lastWatched) Modifier.border(1.5.dp, c.primary, rowShape)
             else Modifier)
@@ -2550,7 +2556,7 @@ private fun ProgrammeHits(
         items(hits, key = { it.first + it.second.startMillis + it.second.title },
             contentType = { "programme-hit" }) { (channel, item) ->
             val live = nowMillis in item.startMillis until item.stopMillis
-            Box(Modifier.dev.yingzhou.app.ui.yzLiquidGlass(c, liveBowCard,
+            Box(Modifier.yzLiquidGlass(c, liveBowCard,
                     elevation = 2.dp)
                 .then(if (live) Modifier.border(1.5.dp, c.primary, liveBowCard)
                     else Modifier)
@@ -2761,7 +2767,7 @@ private fun LiveSourceManager(
             val isCurrent = site.id == currentId
             val stat = stats[site.id]
             val failed = stat?.startsWith("加载失败") == true
-            Box(Modifier.dev.yingzhou.app.ui.yzLiquidGlass(c, liveBowCard,
+            Box(Modifier.yzLiquidGlass(c, liveBowCard,
                     elevation = 2.dp)
                 .then(if (isCurrent)
                     Modifier.border(1.5.dp, c.primary, liveBowCard)

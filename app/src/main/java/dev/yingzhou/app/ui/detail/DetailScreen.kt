@@ -739,7 +739,6 @@ fun DetailScreen(
                                     panel = panel,
                                     backdrop = detail.backdrop,
                                     title = searchName,
-                        detail = detail,
                                     siteEpisodeNames = episodes.map { it.name },
                                     siteSeason = TitleDetailRules.seasonOf(vod.vodName),
                                     highlightEpisode = syncDisplay.highlightEpisode,
