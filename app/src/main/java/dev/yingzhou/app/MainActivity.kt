@@ -24,6 +24,7 @@ import dev.yingzhou.app.ui.YingzhouTheme
  */
 class MainActivity : ComponentActivity() {
     private var volumeKeyConsumed = false
+    private var volumeKeyLastTurnMs = 0L
     private val importModel: PythonImportViewModel by viewModels()
     private val importSessionsKey = "python_import_sessions"
     private val importRoot: File get() = File(filesDir, "python_import_sessions")
@@ -80,9 +81,14 @@ class MainActivity : ComponentActivity() {
             else -> 0
         }
         if (direction != 0) {
-            if (event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-                volumeKeyConsumed =
-                    dev.yingzhou.app.reader.VolumeKeyPageBus.dispatch(direction)
+            if (event.action == android.view.KeyEvent.ACTION_DOWN) {
+                // 长按连续翻页（节流 220ms），不再只翻一页就吞掉重复事件。
+                if (dev.yingzhou.app.reader.VolumeKeyRepeatRules.shouldTurn(
+                        event.repeatCount, event.eventTime, volumeKeyLastTurnMs)) {
+                    volumeKeyConsumed =
+                        dev.yingzhou.app.reader.VolumeKeyPageBus.dispatch(direction)
+                    if (volumeKeyConsumed) volumeKeyLastTurnMs = event.eventTime
+                }
                 if (volumeKeyConsumed) return true
             } else if (volumeKeyConsumed) {
                 // 已消费按下的长按重复/抬起一并吞掉，不让系统音量条闪现。

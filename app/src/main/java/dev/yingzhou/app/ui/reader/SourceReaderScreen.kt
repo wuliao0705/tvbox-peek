@@ -335,16 +335,19 @@ fun SourceReaderScreen(rawItem: PlaybackItem, onSelect: (Int, Int) -> Unit, onBa
     val volumeTurn by rememberUpdatedState<(Int) -> Boolean>({ direction ->
         when {
             !comfort.volumeKeyPage || panel != null || document == null -> false
-            direction > 0 && page >= pages -> { next(); true }
-            direction < 0 && page <= 1 -> { previous(); true }
+            direction > 0 && page >= pages ->
+                if (item.episodeIndex + 1 < count) { next(); true } else false
+            direction < 0 && page <= 1 ->
+                if (item.episodeIndex > 0) { previous(); true } else false
             display is ResolvedDocument.Images -> { imageJump = page + direction; true }
             display is ResolvedDocument.Text -> { textPageJump = page + direction; true }
             else -> false
         }
     })
     DisposableEffect(Unit) {
-        VolumeKeyPageBus.handler = { volumeTurn(it) }
-        onDispose { VolumeKeyPageBus.handler = null }
+        val handler: (Int) -> Boolean = { volumeTurn(it) }
+        VolumeKeyPageBus.register(handler)
+        onDispose { VolumeKeyPageBus.unregister(handler) }
     }
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { auto = false }
     // 退出试读提示：以退出当刻查书架为准（中途已加入不再提示），没读过不提示。
@@ -479,7 +482,8 @@ fun SourceReaderScreen(rawItem: PlaybackItem, onSelect: (Int, Int) -> Unit, onBa
                                     onPreviousChapter = previous, onNextChapter = next,
                                     onProgress = { p, total, fraction -> page = p; pages = total; progress = fraction },
                                     seekFraction = seek, onSeekHandled = { seek = null },
-                                    onOffset = { listenOffset = it.coerceIn(0, listenText.length) })
+                                    onOffset = { listenOffset = it.coerceIn(0, listenText.length) },
+                                    pageJump = textPageJump, onPageJumpHandled = { textPageJump = 0 })
                             }
                             is ResolvedDocument.Images -> key(item.identity) {
                                 ReaderImagePages(item = effectiveItem, document = display, settings = settings,

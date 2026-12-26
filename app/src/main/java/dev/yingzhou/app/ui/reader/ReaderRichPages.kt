@@ -62,6 +62,8 @@ internal fun ReaderRichPages(
     actions: String = item.data.actions,
     entryAtEnd: Boolean = false,
     incomplete: Boolean = false,
+    pageJump: Int = 0,
+    onPageJumpHandled: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -129,6 +131,14 @@ internal fun ReaderRichPages(
     }
     LaunchedEffect(session) {
         snapshotFlow { session.anchor }.collectLatest { delay(300); session.flush() }
+    }
+    // 音量键翻页（富文本）：目标页换算比例 seek，与纯文本同口径。
+    LaunchedEffect(pageJump) {
+        if (pageJump > 0) {
+            val target = pageJump.coerceIn(1, pages.coerceAtLeast(1))
+            session.seek(if (pages > 1) (target - 1f) / (pages - 1) else 0f)
+            onPageJumpHandled()
+        }
     }
     LaunchedEffect(session, document.images) {
         // Bounded concurrent image work uses the original reader channel, source lease and headers.
