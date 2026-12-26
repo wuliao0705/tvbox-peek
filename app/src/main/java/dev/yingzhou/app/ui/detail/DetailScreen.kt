@@ -967,7 +967,6 @@ fun DetailScreen(
                     DetailInfoSheet(
                         vod = vod,
                         detail = detail,
-                        tmdbEpisodeInfos = tmdbEpisodeInfos,
                         tmdbConfigured = tmdbConfigured,
                         // 施工59：豆瓣已匹配/TMDB 未匹配时弹层外部段也照显。
                         showExternal = !skipCategory,
@@ -1010,6 +1009,8 @@ fun DetailScreen(
                         },
                         title = searchName,
                         detail = detail,
+                        // 与选集卡同一份单集资料，不在弹层里重拉。
+                        tmdbEpisodeInfos = tmdbEpisodeInfos,
                         posterUrl = detail.backdrop.ifBlank {
                             detail.poster.ifBlank { vod.vodPic } },
                         resumeEpisode = if (syncDisplay.showResumeProgress) {
