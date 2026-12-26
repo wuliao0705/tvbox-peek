@@ -2,7 +2,8 @@ package dev.yingzhou.app.ui.selection
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,7 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -22,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
@@ -35,6 +37,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.yingzhou.app.ui.medialist.CardArtworkImage
+import dev.yingzhou.app.ui.YzMarqueeText
 import dev.yingzhou.app.ui.rememberYzTapHaptic
 
 // 作者：无聊
@@ -93,18 +96,19 @@ internal object EpisodeCardRules {
         return ((hash % 4) + 4) % 4
     }
 
-    /** 集卡宽（dp）：选集只一列横滑、页面不大（哥哥 2026-12-26）：
-     *  竖屏 96 小卡同屏露约 3 张半示意可滑，宽屏 124/140。 */
+    /** 集卡宽（dp）：对齐参考 App 宽 16:9 剧照卡——竖屏同屏
+     *  两张完整 + 第三张露边示意可滑（旧 96 小卡剧照只剩一半），
+     *  宽屏逐档放大。 */
     fun cardWidthDp(screenWidthDp: Int): Int = when {
-        screenWidthDp >= 960 -> 140
-        screenWidthDp >= 600 -> 124
-        else -> 96
+        screenWidthDp >= 960 -> 240
+        screenWidthDp >= 600 -> 208
+        else -> ((screenWidthDp - 44) * 10 / 21).coerceIn(148, 184)
     }
 
-    /** 弹层卡片网格列数：按可用宽算（卡最小约 112dp + 10dp 间距），2–4 列。 */
+    /** 弹层卡片网格列数：宽剧照卡最小约 164dp，竖屏 2 列。 */
     fun gridColumns(availableWidthDp: Float): Int {
         if (availableWidthDp <= 0f) return 2
-        return ((availableWidthDp + 10f) / 122f).toInt().coerceIn(2, 4)
+        return ((availableWidthDp + 12f) / 176f).toInt().coerceIn(2, 4)
     }
 
     /** 续播进度条比例：只认真实 0<比例<1，非法/看完返回 null 不画。 */
@@ -143,6 +147,7 @@ internal fun ambientBrush(family: Int): Brush {
  * [tag] 为状态标记（播放中/续播/不可播等，调用方判定，本卡不另算）；
  * [runtimeLabel]/[metaLine] 只传真实数据（时长/播出日期），空则不占位。
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun EpisodeStillCard(
     episodeNumber: Int,
@@ -156,6 +161,8 @@ internal fun EpisodeStillCard(
     tag: String? = null,
     runtimeLabel: String = "",
     metaLine: String = "",
+    overview: String = "",
+    onLongClick: (() -> Unit)? = null,
     progressFraction: Float? = null,
     enabled: Boolean = true,
     onClick: () -> Unit,
@@ -170,11 +177,13 @@ internal fun EpisodeStillCard(
     val displayName = name.trim().ifBlank { "第 $episodeNumber 集" }
     Column(
         modifier
+            .clipToBounds()
             .clip(episodeCardShape)
-            // 底衬近不透明：集名不压背景人脸（哥哥真机截图文字看不清）。
+            // 底衬近不透明：集名/简介不压背景人脸（旧 .78/.22 在亮
+            // 海报上文字发虚）；高亮靠主色容器+描边，不靠透底。
             .background(
-                if (highlighted) primary.copy(alpha = .22f)
-                else colors.surfaceContainerHigh.copy(alpha = .78f))
+                if (highlighted) colors.primaryContainer.copy(alpha = .94f)
+                else colors.surfaceContainerHigh.copy(alpha = .94f))
             .border(
                 if (highlighted) 1.5.dp else 1.dp,
                 if (highlighted) primary
@@ -185,13 +194,17 @@ internal fun EpisodeStillCard(
                 contentDescription = displayName +
                     (tag?.let { "，$it" }.orEmpty())
             }
-            .clickable(
-                enabled = enabled,
+            .combinedClickable(
+                // 不可播只禁点播：长按看简介仍可用，不整卡变死键。
+                enabled = enabled || onLongClick != null,
                 role = Role.Button,
-                onClickLabel = "播放$displayName",
-            ) { tapHaptic(); onClick() }
-            .padding(6.dp),
-        verticalArrangement = Arrangement.spacedBy(5.dp),
+                onClickLabel = if (enabled) "播放$displayName"
+                    else "$displayName 不可播",
+                onLongClickLabel = if (onLongClick != null) "查看$displayName简介" else null,
+                onLongClick = onLongClick?.let { { tapHaptic(); it() } },
+            ) { if (enabled) { tapHaptic(); onClick() } }
+            .padding(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Box(
             Modifier.fillMaxWidth().aspectRatio(16f / 9f)
@@ -256,20 +269,28 @@ internal fun EpisodeStillCard(
                     .clip(RoundedCornerShape(2.dp))
                     .background(primary))
         }
-        Text(
+        // 集名跑马灯滑动看完整（参考 App），不再省略号截断。
+        YzMarqueeText(
             displayName,
-            style = MaterialTheme.typography.bodySmall,
-            fontWeight = if (highlighted) FontWeight.Bold else FontWeight.Medium,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = if (highlighted) FontWeight.Bold else FontWeight.SemiBold,
             color = if (enabled) colors.onSurface
                 else colors.onSurfaceVariant.copy(alpha = .6f),
-            maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.heightIn(min = 18.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 20.dp),
         )
-        if (metaLine.isNotBlank()) Text(
+        // 单集简介过长左右滚动显示完整（哥哥定版），单行跑马灯，
+        // 不再两行省略号吃掉后半段；长按集卡仍可看全文弹窗。
+        if (overview.isNotBlank()) YzMarqueeText(
+            overview.trim(),
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.onSurfaceVariant,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 18.dp),
+        )
+        if (metaLine.isNotBlank()) YzMarqueeText(
             metaLine,
             style = MaterialTheme.typography.labelSmall,
             color = colors.onSurfaceVariant,
-            maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.fillMaxWidth(),
         )
     }
 }
@@ -288,6 +309,8 @@ internal fun EpisodeStillCardFixed(
     tag: String? = null,
     runtimeLabel: String = "",
     metaLine: String = "",
+    overview: String = "",
+    onLongClick: (() -> Unit)? = null,
     progressFraction: Float? = null,
     enabled: Boolean = true,
     onClick: () -> Unit,
@@ -299,9 +322,12 @@ internal fun EpisodeStillCardFixed(
         posterUrl = posterUrl, posterShared = posterShared,
         highlighted = highlighted, tag = tag,
         runtimeLabel = runtimeLabel, metaLine = metaLine,
+        overview = overview, onLongClick = onLongClick,
         progressFraction = progressFraction, enabled = enabled,
         onClick = onClick,
-        modifier = Modifier.width(EpisodeCardRules.cardWidthDp(
+        // requiredWidth 锁死:两张同屏+第三露边,长集名/简介跑马灯
+        // 不得把卡撑成整行长卡(2026-12-26 真机预览反馈)。
+        modifier = Modifier.requiredWidth(EpisodeCardRules.cardWidthDp(
             LocalConfiguration.current.screenWidthDp).dp),
     )
 }

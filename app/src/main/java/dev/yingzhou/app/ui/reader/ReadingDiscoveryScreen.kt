@@ -443,8 +443,10 @@ internal fun ReadingDiscoveryScreen(vm: ReadingHubViewModel, settings: ReadingSo
                         if (busy) DropdownMenuItem(text = { Text("取消加载") }, onClick = { tools = false; vm.cancelLoading() })
                         DropdownMenuItem(text = { Text("全部分类与筛选") }, enabled = menuItems.isNotEmpty(),
                             onClick = { tools = false; menu = true })
-                        DropdownMenuItem(text = { Text(if (displayGrid) "切换到列表" else "切换到双列书卡") },
-                            enabled = gridAllowed || displayGrid, onClick = { tools = false; twoColumns = !displayGrid })
+                        // 以偏好本身为准切换：窄屏/大字体时双列被临时压成列表，
+                        // 仍须能关掉偏好，否则恢复宽屏后又突然变双列且菜单里关不掉。
+                        DropdownMenuItem(text = { Text(if (twoColumns) "切换到列表" else "切换到双列书卡") },
+                            enabled = gridAllowed || twoColumns, onClick = { tools = false; twoColumns = !twoColumns })
                         DropdownMenuItem(text = { Text("刷新书目") }, enabled = !busy && source != null,
                             onClick = { tools = false; vm.retryList() })
                         DropdownMenuItem(text = { Text("刷新发现菜单") }, enabled = !busy && source != null,

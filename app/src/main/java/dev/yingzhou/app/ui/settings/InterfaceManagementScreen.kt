@@ -308,6 +308,19 @@ fun InterfaceManagementScreen(vm: SettingsViewModel, onSelectSites: ((String) ->
                     color = MaterialTheme.colorScheme.primary,
                     trackColor = MaterialTheme.colorScheme.surfaceContainerHigh
                         .copy(alpha = .55f))
+                // 列表点更新（非弹窗路径）此前只有进度条、没有取消入口：
+                // 镜像/TLS 阶梯转多久就等多久。给真取消键。
+                if (busy) Row(
+                    Modifier.fillMaxWidth()
+                        .padding(horizontal = YzSpace.page, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text("处理中…", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f))
+                    InterfaceGhostAction("取消导入", enabled = true) {
+                        vm.cancelInterfaceAction()
+                    }
+                }
                 if (error.isNotBlank()) InterfaceNotice(error)
                 if (state.indexWarning.isNotBlank()) InterfaceNotice(state.indexWarning)
             }
@@ -554,12 +567,11 @@ fun InterfaceManagementScreen(vm: SettingsViewModel, onSelectSites: ((String) ->
     lineSelection?.let { selection ->
         InterfaceGlassDialog("选择接口线路",
             onDismiss = { vm.dismissSubscriptionLines() },
-            dismissible = !busy || busyEscape,
+            dismissible = true,
             content = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("检测到 ${selection.lines.size} 条线路，选择后才下载。导入后仍需选择接口内站点。", style = MaterialTheme.typography.bodySmall)
                 if (selection.invalidCount > 0) Text("已隔离 ${selection.invalidCount} 条无效线路", style = MaterialTheme.typography.bodySmall)
-                if (busyEscape) dev.yingzhou.app.ui.BusyEscapeHint()
                 LazyColumn(Modifier.heightIn(max = 400.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     contentPadding = PaddingValues(vertical = 4.dp)) {
@@ -588,7 +600,7 @@ fun InterfaceManagementScreen(vm: SettingsViewModel, onSelectSites: ((String) ->
                 }
             }
             }, actions = {
-            InterfaceDialogButton("取消", enabled = !busy || busyEscape) {
+            InterfaceDialogButton(if (busy) "取消导入" else "取消") {
                 vm.dismissSubscriptionLines() }
         })
     }
@@ -713,7 +725,7 @@ private fun InterfaceFilterChip(label: String, count: Int?, selected: Boolean,
             elevation = if (selected) 5.dp else 1.dp)
         .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
         .semantics { this.selected = selected }
-        .heightIn(min = 34.dp)
+        .heightIn(min = 38.dp)
         .padding(start = 10.dp, end = 10.dp, top = 5.dp, bottom = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -743,7 +755,7 @@ private fun InterfaceDetailToggle(expanded: Boolean, onClick: () -> Unit) {
             onClickLabel = if (expanded) "隐藏详情" else "展开详情",
             onClick = onClick)
         .semantics { selected = expanded }
-        .heightIn(min = 36.dp)
+        .heightIn(min = 42.dp)
         .padding(start = 9.dp, end = 7.dp, top = 5.dp, bottom = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -771,7 +783,7 @@ private fun InterfaceGhostAction(label: String, enabled: Boolean = true,
             androidx.compose.foundation.shape.RoundedCornerShape(10.dp),
             selected = emphasized, elevation = if (emphasized) 4.dp else 1.dp)
         .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-        .heightIn(min = 36.dp)
+        .heightIn(min = 42.dp)
         .padding(start = 10.dp, end = 8.dp, top = 5.dp, bottom = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -935,7 +947,9 @@ private fun AddInterfaceDialog(
     LaunchedEffect(Unit) { vm.subscriptionError.value = "" }
     val canSave = canAdd && !busy && name.isNotBlank() && url.isNotBlank()
     InterfaceGlassDialog("添加影视接口",
-        onDismiss = onDismiss, dismissible = !busy || busyEscape,
+        // 导入中返回键/点外真取消退出，不再锁死等 30 秒逃生。
+        onDismiss = { if (busy) vm.cancelInterfaceAction(); onDismiss() },
+        dismissible = true,
         headerAction = {
             // 文件导入就是右上一个文件图标（无文字）。
             Box(Modifier.size(40.dp)
@@ -971,11 +985,15 @@ private fun AddInterfaceDialog(
                     .clip(YzShape.prowBadge),
                     color = colors.primary,
                     trackColor = colors.surfaceContainerHigh.copy(alpha = .55f))
-                if (busyEscape) dev.yingzhou.app.ui.BusyEscapeHint()
+                if (busy) Text("导入中…点「取消导入」或按返回键可退出",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant)
                 if (error.isNotBlank()) Text(error, color = colors.error,
                     style = MaterialTheme.typography.bodySmall)
             }
         }, actions = {
+            if (busy) InterfaceDialogButton("取消导入") {
+                vm.cancelInterfaceAction(); onDismiss() }
             Spacer(Modifier.weight(1f))
             Box(Modifier.alpha(if (canSave) 1f else .45f)
                 .yzLiquidGlass(colors,
@@ -1012,7 +1030,8 @@ private fun InterfaceEditor(config: SubscriptionConfig?, vm: SettingsViewModel, 
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     LaunchedEffect(config?.id) { vm.subscriptionError.value = "" }
     InterfaceGlassDialog(if (config == null) "新增接口" else "编辑接口",
-        onDismiss = onDismiss, dismissible = !busy || busyEscape,
+        onDismiss = { if (busy) vm.cancelInterfaceAction(); onDismiss() },
+        dismissible = true,
         content = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(name, { if (it.length <= 80) name = it }, label = { Text("接口名称") },
@@ -1040,14 +1059,14 @@ private fun InterfaceEditor(config: SubscriptionConfig?, vm: SettingsViewModel, 
                     color = MaterialTheme.colorScheme.primary,
                     trackColor = MaterialTheme.colorScheme.surfaceContainerHigh
                         .copy(alpha = .55f))
-                if (busyEscape) dev.yingzhou.app.ui.BusyEscapeHint()
                 if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 Text(if (config == null) "粘贴整段文字会自动提取地址。导入后可选择站点。"
                     else "改名无需下载。新地址加载成功后才会替换原接口。",
                     style = MaterialTheme.typography.bodySmall)
             }
         }, actions = {
-            InterfaceDialogButton("取消", enabled = !busy || busyEscape) { onDismiss() }
+            InterfaceDialogButton(if (busy) "取消导入" else "取消") {
+                if (busy) vm.cancelInterfaceAction(); onDismiss() }
             InterfaceDialogButton(
                 if (busy) "处理中…" else if (config == null) "导入" else "保存",
                 primary = true,
@@ -1185,7 +1204,8 @@ private fun FileConfigurationEditor(config: SubscriptionConfig?, vm: SettingsVie
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { selected = it }
     LaunchedEffect(config?.id) { vm.subscriptionError.value = "" }
     InterfaceGlassDialog(if (config == null) "导入配置文件" else "更新文件配置",
-        onDismiss = onDismiss, dismissible = !busy || busyEscape,
+        onDismiss = { if (busy) vm.cancelInterfaceAction(); onDismiss() },
+        dismissible = true,
         content = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("选择 TVBox 配置、站点数组或直播 M3U/TXT 文件（最大 8 MiB）。多线路将先显示选择页。部分站点仍需联网。", style = MaterialTheme.typography.bodySmall)
             OutlinedTextField(name, { if (it.length <= 80) name = it }, label = { Text("接口名称") }, enabled = !busy, singleLine = true,
@@ -1216,10 +1236,10 @@ private fun FileConfigurationEditor(config: SubscriptionConfig?, vm: SettingsVie
                     color = MaterialTheme.colorScheme.primary,
                     trackColor = MaterialTheme.colorScheme.surfaceContainerHigh
                         .copy(alpha = .55f))
-            if (busyEscape) dev.yingzhou.app.ui.BusyEscapeHint()
             if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
         } }, actions = {
-            InterfaceDialogButton("取消", enabled = !busy || busyEscape) { onDismiss() }
+            InterfaceDialogButton(if (busy) "取消导入" else "取消") {
+                if (busy) vm.cancelInterfaceAction(); onDismiss() }
             InterfaceDialogButton(if (busy) "导入中…" else "导入", primary = true,
                 enabled = !busy && selected != null && name.isNotBlank()) {
                 selected?.let { vm.importSubscriptionFile(context, it, name, config?.id.orEmpty(), base, onDismiss) }
@@ -1232,11 +1252,18 @@ private fun probeInterface(configId: String, url: String):
     dev.yingzhou.app.subscription.InterfaceHealthRules.Probe {
     val start = System.currentTimeMillis()
     return runCatching {
-        val conn = (java.net.URL(url).openConnection()
+        val normalized = SubscriptionUrls.normalize(SubscriptionUrls.cleanInput(url)) ?: url
+        val (clean, userInfo) = dev.yingzhou.app.subscription.CatNodeSource
+            .splitUserInfo(normalized)
+        val conn = (java.net.URL(clean).openConnection()
             as java.net.HttpURLConnection).apply {
             connectTimeout = 5_000; readTimeout = 5_000
             instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "Yingzhou")
+            setRequestProperty("User-Agent",
+                dev.yingzhou.app.subscription.SubscriptionTransport.BROWSER_UA)
+            // 与传输层同一 Basic 构造（百分号解码），探活与真导入口径一致。
+            if (userInfo.isNotBlank()) setRequestProperty("Authorization",
+                dev.yingzhou.app.subscription.CatNodeSource.basicAuthHeader(userInfo))
         }
         try {
             val code = conn.responseCode
@@ -1244,6 +1271,31 @@ private fun probeInterface(configId: String, url: String):
                 configId, System.currentTimeMillis() - start, code)
         } finally { conn.disconnect() }
     }.getOrElse {
-        dev.yingzhou.app.subscription.InterfaceHealthRules.Probe(configId, -1, 0)
+        // 探活与真导入口径对齐：URLConnection 的 TLS 指纹被站方掐断
+        // 时，真导入走平台引擎（Cronet）能通，探活却报连不上还会
+        // 触发回退切走当前接口。https 失败时用平台引擎小限额复探：
+        // 拿到状态码或正文超限（说明 2xx 在回数据）都算探到。
+        val normalized = SubscriptionUrls.normalize(SubscriptionUrls.cleanInput(url)) ?: url
+        val (clean, userInfo) = dev.yingzhou.app.subscription.CatNodeSource
+            .splitUserInfo(normalized)
+        val platformProbe = if (!clean.startsWith("https://", true)) null else runCatching {
+            val headers = mutableMapOf(
+                "User-Agent" to dev.yingzhou.app.subscription.SubscriptionTransport.BROWSER_UA,
+                "Accept" to "*/*")
+            if (userInfo.isNotBlank()) headers["Authorization"] =
+                dev.yingzhou.app.subscription.CatNodeSource.basicAuthHeader(userInfo)
+            dev.yingzhou.app.subscription.PlatformHttpTransport.defaultDownloader()
+                .download(clean, headers, 2048,
+                    System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(8))
+        }.getOrElse { e ->
+            if ((e as? dev.yingzhou.app.subscription.SubscriptionFailure)?.code == "TOO_LARGE")
+                dev.yingzhou.app.subscription.PlatformHttpTransport.Response(
+                    200, null, ByteArray(0), null)
+            else null
+        }
+        if (platformProbe != null)
+            dev.yingzhou.app.subscription.InterfaceHealthRules.Probe(
+                configId, System.currentTimeMillis() - start, platformProbe.status)
+        else dev.yingzhou.app.subscription.InterfaceHealthRules.Probe(configId, -1, 0)
     }
 }

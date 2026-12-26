@@ -173,7 +173,7 @@ internal fun SettingsRowText(title: String, subtitle: String, modifier: Modifier
     emphasized: Boolean = false) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(title, style = MaterialTheme.typography.bodyMedium,
-            fontWeight = if (emphasized) FontWeight.Bold else FontWeight.Medium,
+            fontWeight = if (emphasized) FontWeight.Bold else FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (subtitle.isNotBlank()) Text(subtitle, style = MaterialTheme.typography.bodySmall,

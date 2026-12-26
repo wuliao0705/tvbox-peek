@@ -35,6 +35,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import dev.yingzhou.app.ui.yzPressScale
+import dev.yingzhou.app.ui.yzLiquidGlass
+import dev.yingzhou.app.ui.yzLiquidGlassBackdrop
 
 /** Metadata/directory stage. Only an explicit chapter or full-album click opens the document. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -95,14 +97,18 @@ fun ReaderEntryScreen(item: PlaybackItem, onSelect: (Int, Int) -> Unit, onBack: 
     Scaffold(
         // 顶部只垫一次：页头/TopAppBar 自带状态栏安全区，Scaffold 不再叠一层空区（哥哥 2026-12-26）。
         contentWindowInsets = WindowInsets.navigationBars.only(WindowInsetsSides.Bottom),containerColor = Color.Transparent, topBar = {
-        TopAppBar(title = { Text(if (text) "小说详情" else "漫画与图集详情", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent), navigationIcon = {
+        // 四专区统一页头（阅读专区眉题+页名+真实类型副题），不再 TopAppBar 一张脸。
+        dev.yingzhou.app.ui.YzZoneHeader(
+            zone = dev.yingzhou.app.ui.YzZone.READING,
+            pageTitle = if (text) "小说详情" else "漫画与图集详情",
+            subtitle = item.vod.typeName,
+            leading = {
                 val backInteraction = remember { MutableInteractionSource() }
                 IconButton(onClick = onBack, interactionSource = backInteraction,
                     modifier = Modifier.size(48.dp).yzPressScale(backInteraction, .9f)) {
                     Icon(dev.yingzhou.app.ui.appGlyph("arrow"), "返回列表", Modifier.size(22.dp))
                 }
-            }, actions = {
+            }) {
                 // 书阁：加入/移出 + 打开书架（查看/继续/移除）。
                 val shelfInteraction = remember { MutableInteractionSource() }
                 val shelfHaptic = rememberYzTapHaptic()
@@ -133,17 +139,27 @@ fun ReaderEntryScreen(item: PlaybackItem, onSelect: (Int, Int) -> Unit, onBack: 
                     Spacer(Modifier.width(4.dp))
                     Text(if (favorite) "已收藏" else "收藏")
                 }
-            })
+        }
     }) { padding ->
         BoxWithConstraints(Modifier.fillMaxSize().padding(padding)) {
             val compact = maxHeight < 460.dp
             val metadataLimit = maxHeight * .28f
-            Column(Modifier.fillMaxSize()) {
-                Row(Modifier.fillMaxWidth().heightIn(max = metadataLimit).verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.fillMaxSize()
+                .yzLiquidGlassBackdrop(MaterialTheme.colorScheme)) {
+                // 元信息托液态玻璃卡：壁纸透出、书名/备注不裸压壁纸。
+                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
+                    .heightIn(max = metadataLimit).verticalScroll(rememberScrollState())
+                    .yzLiquidGlass(
+                        MaterialTheme.colorScheme,
+                        androidx.compose.foundation.shape.RoundedCornerShape(16.dp))
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
                     if (!compact) ReadingCover(item.vod.vodPic, item.title, Modifier.width(54.dp).height(74.dp), item.vod.vodPicHeaders)
                     Column(Modifier.weight(1f).padding(start = if (compact) 0.dp else 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(item.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(item.title, style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Text(item.vod.vodRemarks.ifBlank { if (text) "选择章节开始阅读" else "每话一项 · 每集打开完整图集" },
                             style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 2, overflow = TextOverflow.Ellipsis)

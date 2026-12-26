@@ -887,7 +887,7 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
                 onSearchMore = vm::searchMore,
                 onSearchSourceMore = vm::searchSourcesMore, onCancelSearch = vm::cancelSearch,
                 onOpenSearchResult = openResult, onRefreshSearchSources = vm::refreshSearchSources,
-                onOpenDetail = onOpenDetail)
+                onOpenDetail = onOpenDetail, episodeInfos = tmdbEpisodeInfos)
         }
     }
 }

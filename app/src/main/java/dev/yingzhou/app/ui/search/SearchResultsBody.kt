@@ -14,7 +14,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -61,23 +60,33 @@ internal fun SearchResultsBody(
     rewriteNotice: String? = null,
     // 独立搜索页左站源栏恒显示；播放器内嵌搜索窄窗才按宽度决定。
     alwaysShowSourceRail: Boolean = false,
+    // 搜索框显示当前词：引擎 keyword 为准，表单词兜底（进页时序下引擎词可能晚一帧）。
+    currentKeyword: String = "",
 ) {
     val (layout, setLayout) = rememberSearchResultLayout()
-    var filter by rememberSaveable(state.keyword) { mutableStateOf("") }
-    var showFilter by rememberSaveable(state.keyword) { mutableStateOf(false) }
-    var draft by rememberSaveable(state.keyword) { mutableStateOf(state.keyword) }
-    var sourceFilterId by rememberSaveable(state.keyword) { mutableStateOf<String?>(null) }
-    var matchModeName by rememberSaveable(state.keyword) {
+    var filter by remember(state.keyword) { mutableStateOf("") }
+    var showFilter by remember(state.keyword) { mutableStateOf(false) }
+    val effectiveKeyword = state.keyword.ifBlank { currentKeyword }
+    var draft by remember(effectiveKeyword) { mutableStateOf(effectiveKeyword) }
+    // 当前词晚到/改写重试换词时同步进搜索框；用户已打字不覆盖。
+    LaunchedEffect(effectiveKeyword) {
+        if (draft.isBlank() && effectiveKeyword.isNotBlank()) draft = effectiveKeyword
+    }
+    var sourceFilterId by remember(state.keyword) { mutableStateOf<String?>(null) }
+    var matchModeName by remember(state.keyword) {
         mutableStateOf(SearchMatchMode.FUZZY.name)
     }
     val matchMode = SearchMatchMode.entries.firstOrNull { it.name == matchModeName }
         ?: SearchMatchMode.FUZZY
-    var sortName by rememberSaveable(state.keyword) {
+    var sortName by remember(state.keyword) {
         mutableStateOf(SearchAggregateSort.RELEVANCE.name)
     }
     val sort = SearchAggregateSort.entries.firstOrNull { it.name == sortName }
         ?: SearchAggregateSort.RELEVANCE
     var picking by remember(state.keyword) { mutableStateOf<AggregatedSearchHit?>(null) }
+    // 同词重搜/换范围时旧选源面板必须关：面板里的 variants 是上一轮
+    // 结果，留着点会打开已作废的源（串词/串源）。
+    LaunchedEffect(state.loading) { if (state.loading) picking = null }
     val gridState = remember(state.keyword) { LazyGridState() }
     val idle = !state.loading && !state.opening
     val page = searchPageColor(wallpaperThrough)
@@ -86,9 +95,20 @@ internal fun SearchResultsBody(
     val summary = remember(state.groups) { searchSourceStatusSummary(state.groups) }
     // 聚合移出主线程（性能审计 P1-4）：多源每批到达都在 Default 线程重聚合+排序，
     // 组合只收成品列表；新一批算完前保留上一版结果，列表不闪空。换词重置。
+    // 同词换范围/重试时旧源筛选可能已不在本轮组里：搜完仍指着
+    // 不存在的源会把结果全滤空。组齐且非加载时自清失效筛选；
+    // 加载中组还没到齐，不提前清用户刚点的源。
+    LaunchedEffect(state.groups, state.loading, sourceFilterId) {
+        val id = sourceFilterId
+        if (id != null && !state.loading && state.groups.isNotEmpty() &&
+            state.groups.none { it.source.id == id }) sourceFilterId = null
+    }
     var aggregated by remember(state.keyword) {
         mutableStateOf<List<AggregatedSearchHit>>(emptyList()) }
     LaunchedEffect(state.groups, state.keyword, sourceFilterId, filter, sort) {
+        // 新一轮组为空（同词重搜/换范围）立刻清旧聚合，不让上一轮
+        // 结果在新搜索下闪现；有组时仍保留上一版等新聚合算完。
+        if (state.groups.isEmpty()) aggregated = emptyList()
         aggregated = withContext(Dispatchers.Default) {
             aggregateSearchResults(state.keyword, state.groups, sourceFilterId, filter, sort)
         }
@@ -113,6 +133,8 @@ internal fun SearchResultsBody(
     // 不能拿整屏宽误增列），超宽收进 1240dp 居中，页头与网格同边距。
     val density = LocalDensity.current
     var containerWidthDp by remember { mutableIntStateOf(0) }
+    val showRail = SearchSourceRailSpec.showRail(
+        containerWidthDp, state.groups.size, alwaysShowSourceRail)
     val sidePadding = ShelfLayoutRules.sidePaddingDp(
         containerWidthDp, dev.yingzhou.app.ui.YzSpace.page.value.toInt(),
         ShelfLayoutRules.GRID_MAX_WIDTH_DP,
@@ -163,7 +185,8 @@ internal fun SearchResultsBody(
                 }, Modifier.weight(1f)
                     .semantics { liveRegion = LiveRegionMode.Polite },
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (state.loading) TextButton(onClick = onCancel, modifier = Modifier.minimumInteractiveComponentSize().heightIn(min = 36.dp)) { Text("取消") }
                 // 删冗余入口：已有结果时重试失败源/加载更多在页尾，顶栏不再重复摆重试。
                 else if (visibleAggregated.isEmpty()) TextButton(onClick = onRetry, enabled = idle && state.keyword.isNotBlank(), modifier = Modifier.minimumInteractiveComponentSize().heightIn(min = 36.dp)) {
@@ -190,6 +213,14 @@ internal fun SearchResultsBody(
                             modifier = Modifier.minimumInteractiveComponentSize().heightIn(min = 36.dp))
                     }
                 }
+                // 左栏隐藏（播放器内嵌窄窗）时过滤入口不能跟着消失：
+                // 工具行补一枚过滤开关，与左栏「过滤」同一状态。
+                if (!showRail) FilterChip(
+                    selected = showFilter || filter.isNotBlank(),
+                    onClick = { showFilter = !showFilter },
+                    label = { Text("过滤", maxLines = 1) },
+                    modifier = Modifier.minimumInteractiveComponentSize()
+                        .heightIn(min = 36.dp))
                 SearchLayoutSegmented(layout = layout, onLayoutChange = setLayout)
             }
             if (showFilter || filter.isNotBlank()) SearchQuery(filter, { filter = it.take(200) }, "本地筛选片名或来源",
@@ -212,7 +243,7 @@ internal fun SearchResultsBody(
         Row(Modifier.fillMaxWidth().weight(1f)) {
             // 左侧搜索源竖栏（哥哥截图定稿）：过滤 + 全部总数 + 各源条数，
             // 三种视图都保留；独立搜索页恒显示，窄窗内嵌搜索才按宽度决定。
-            if (SearchSourceRailSpec.showRail(containerWidthDp, state.groups.size, alwaysShowSourceRail)) {
+            if (showRail) {
                 SearchSourceRail(
                     groups = searchRailGroups(state.groups, state.loading),
                     totalItems = totalItems,
@@ -229,10 +260,14 @@ internal fun SearchResultsBody(
         BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
             // 右侧默认三卡一行，可切双列/列表行；宽窗网格再增一列。
             val effectiveColumns = searchEffectiveColumns(layout, maxWidth.value.toInt())
+            // 有左栏时网格只垫页边距：整宽居中边距再叠进右栏会把
+            // 三列整体右挤、左空右窄；无左栏才用居中边距。
+            val gridSidePadding = if (showRail) dev.yingzhou.app.ui.YzSpace.page
+                else sidePadding
             LazyVerticalGrid(columns = GridCells.Fixed(effectiveColumns), state = gridState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = sidePadding,
-                    end = sidePadding, top = 8.dp,
+                contentPadding = PaddingValues(start = gridSidePadding,
+                    end = gridSidePadding, top = 8.dp,
                     bottom = 22.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current),
                 horizontalArrangement = Arrangement.spacedBy(dev.yingzhou.app.ui.YzSpace.cardGap),
                 verticalArrangement = Arrangement.spacedBy(dev.yingzhou.app.ui.YzSpace.cardGap)) {
@@ -382,10 +417,12 @@ internal fun SearchResultsBody(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Column(Modifier.weight(1f),
                             verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(searchSourceLabel(source).ifBlank { source.name },
-                                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            dev.yingzhou.app.ui.YzMarqueeText(
+                                searchSourceLabel(source).ifBlank { source.name },
                                 style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                                modifier = Modifier.fillMaxWidth())
                             val detail = listOf(
                                 normalizeSearchRemarks(result.vod.vodRemarks),
                                 searchMetaLine(result.vod),
@@ -396,8 +433,11 @@ internal fun SearchResultsBody(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         // 该来源全部徽章（评分/规格/产地/评级/集数），设置开关真生效。
+                        // 徽章行限宽横滑：不限宽时它先量满整行，
+                        // 源名列被挤到只剩几个字、箭头被顶出屏。
                         BadgeRow(dev.yingzhou.app.data.MediaBadges
-                            .forVod(result.vod).map { it.label })
+                            .forVod(result.vod).map { it.label },
+                            Modifier.widthIn(max = 148.dp))
                         Icon(dev.yingzhou.app.ui.appGlyph("chevron"), null,
                             Modifier.size(18.dp),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -458,6 +498,21 @@ private fun SearchBadge(label: String, accent: Boolean = false) {
     BadgeChip(label, accent)
 }
 
+/** 源标签整行金胶囊跑马灯：长源名左右滚动看完整，不截断。 */
+@Composable
+private fun SourceLabelMarquee(label: String, modifier: Modifier = Modifier) {
+    val c = MaterialTheme.colorScheme
+    Box(modifier.clip(RoundedCornerShape(50))
+        .background(dev.yingzhou.app.ui.yzLiquidGoldBrush(c))
+        .padding(horizontal = 7.dp, vertical = 2.dp)) {
+        dev.yingzhou.app.ui.YzMarqueeText(label,
+            style = MaterialTheme.typography.labelSmall,
+            color = c.onPrimary,
+            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+            modifier = Modifier.fillMaxWidth())
+    }
+}
+
 /**
  * 聚合结果卡：一部片一张卡。徽标只放真实信息——来源数、最多集数、
  * 明写画质、真实评分；多源卡底部明示「N 个来源 · 点选」，单源标注来源名。
@@ -484,9 +539,8 @@ private fun AggregatedResultCard(
         hit.variants.map { dev.yingzhou.app.data.MediaBadges.forVod(it.second.vod) }
     ).map { it.label }
     val remarks = normalizeSearchRemarks(vod.vodRemarks)
+    // 源标签单独整行跑马灯完整显示，不塞徽章行被卡宽截断。
     val badges = buildList {
-        if (hit.sourceCount > 1) add("${hit.sourceCount}个来源")
-        else if (sourceLabel.isNotBlank()) add(sourceLabel)
         addAll(mediaBadges)
         if (remarks.isNotBlank() && remarks !in mediaBadges) add(remarks)
     }.distinct()
@@ -518,7 +572,12 @@ private fun AggregatedResultCard(
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
-            // 定稿预览卡片只留标题/年份来源小字/来源徽标，简介只在列表行出现。
+            // 源行恒占一行：单源显源名、多源显来源数，三卡等高不参差，
+            // 来源数也不再在徽章行重复一枚。
+            SourceLabelMarquee(
+                if (hit.sourceCount > 1) "${hit.sourceCount} 个来源 · 点选"
+                else sourceLabel.ifBlank { "来源未知" },
+                Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 3.dp))
             BadgeRow(badges,
                 Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 3.dp, bottom = 6.dp),
                 accentFirst = true, showEmptyPlaceholder = true)
@@ -540,6 +599,10 @@ private fun AggregatedResultCard(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
+                SourceLabelMarquee(
+                    if (hit.sourceCount > 1) "${hit.sourceCount} 个来源 · 点选"
+                    else sourceLabel.ifBlank { "来源未知" },
+                    Modifier.fillMaxWidth())
                 BadgeRow(badges, accentFirst = true,
                     showEmptyPlaceholder = true)
             }
@@ -616,8 +679,9 @@ private fun SearchSourceRail(
         items(groups, key = { "rail:" + it.source.id }) { group ->
             val failed = !group.loading && group.error != null && group.items.isEmpty()
             SearchRailRow(
-                label = dev.yingzhou.app.data.FriendlySourceName.of(group.source.name)
-                    .ifBlank { "未命名源" },
+                // 源名完整：接口名 · 站源名同卡片/选源面板口径，
+                // 同名站源靠接口名区分，不只显站源名分不清。
+                label = searchSourceLabel(group.source).ifBlank { "未命名源" },
                 count = if (failed) null else group.items.size,
                 selected = selectedId == group.source.id,
                 failed = failed, loading = group.loading,
@@ -637,7 +701,7 @@ private fun SearchRailRow(
     onClick: () -> Unit,
 ) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 40.dp)
+        Modifier.fillMaxWidth().heightIn(min = 48.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(if (selected) MaterialTheme.colorScheme.primaryContainer
                 else Color.Transparent)
@@ -646,17 +710,28 @@ private fun SearchRailRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        // 源名长时省略，条数固定右侧不被挤压。
-        Text(label, Modifier.weight(1f),
-            style = MaterialTheme.typography.bodySmall,
-            fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.Bold
-                else androidx.compose.ui.text.font.FontWeight.Normal,
-            color = when {
-                failed -> MaterialTheme.colorScheme.error
-                selected -> MaterialTheme.colorScheme.onPrimaryContainer
-                else -> MaterialTheme.colorScheme.onSurfaceVariant
-            },
-            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        // 源名完整显示且只显一份：短名两行换行看全，长名整行跑马灯
+        // 滚动看全（旧版两行截断文本+跑马灯同屏重复一份）。
+        // 条数固定右侧不被挤压。
+        val labelColor = when {
+            failed -> MaterialTheme.colorScheme.error
+            selected -> MaterialTheme.colorScheme.onPrimaryContainer
+            else -> MaterialTheme.colorScheme.onSurfaceVariant
+        }
+        Box(Modifier.weight(1f)
+            .semantics { contentDescription = label }) {
+            if (label.length > 7) dev.yingzhou.app.ui.YzMarqueeText(
+                label, style = MaterialTheme.typography.bodySmall,
+                color = labelColor,
+                fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.Bold
+                    else androidx.compose.ui.text.font.FontWeight.Normal,
+                modifier = Modifier.fillMaxWidth())
+            else Text(label, style = MaterialTheme.typography.bodySmall,
+                fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.Bold
+                    else androidx.compose.ui.text.font.FontWeight.Normal,
+                color = labelColor,
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
         when {
             loading -> CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 1.5.dp)
             failed -> Text("失败", style = MaterialTheme.typography.labelSmall,

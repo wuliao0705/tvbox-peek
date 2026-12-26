@@ -12,6 +12,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,7 +47,19 @@ internal fun AboutUpdateSection(onLogs: () -> Unit) {
     var latestForced by remember { mutableStateOf(false) }
     var downloading by remember { mutableStateOf(false) }
     var progress by remember { mutableStateOf<Pair<Long, Long>?>(null) }
-    var pendingInstall by remember { mutableStateOf<File?>(null) }
+    var pendingInstall by remember { mutableStateOf(UpdateInstaller.pendingFile(context)) }
+    var showChangelog by remember { mutableStateOf(false) }
+    // 授权回来自动续装后，待装行同步消失，不留可重复点的旧入口。
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME)
+                pendingInstall = UpdateInstaller.pendingFile(context)
+                    .takeUnless { UpdateInstaller.canInstall(context) }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     val prefsStore = remember { UpdatePrefsStore(context) }
     var prefs by remember { mutableStateOf(prefsStore.read()) }
     fun updatePrefs(value: dev.yingzhou.app.update.UpdatePrefs) {
@@ -76,15 +89,18 @@ internal fun AboutUpdateSection(onLogs: () -> Unit) {
         downloading = true; progress = null
         scope.launch {
             when (val result = UpdateInstaller.downloadAndInstall(
-                context, release.apkUrl, release.sha256, release.sizeBytes,
+                context, release.apkUrl, release.sha256, release.sizeBytes, release.versionCode,
             ) { done, total -> progress = done to total }) {
                 is UpdateInstaller.Result.Installing ->
                     dialog = "安装包已下载并校验通过，正在打开系统安装器覆盖安装，" +
                         "历史、收藏与配置都会保留。"
                 is UpdateInstaller.Result.NeedsPermission -> {
                     pendingInstall = result.file
-                    dialog = "安装包已下载并校验通过。还差一步：允许映舟安装应用后，" +
-                        "回来点「继续安装」。"
+                    // 下载完立刻跳授权页（此前只弹提示、没跳转，真机装不了）；
+                    // 授权回来由 UpdateGateHost 自动续装已下载的包。
+                    if (!UpdateInstaller.openInstallPermission(context))
+                        dialog = "安装包已下载并校验通过，但没能打开安装权限页。" +
+                            "请到系统设置允许映舟安装应用，再回来点「继续安装」。"
                 }
                 is UpdateInstaller.Result.Failed -> dialog = result.message
             }
@@ -140,9 +156,13 @@ internal fun AboutUpdateSection(onLogs: () -> Unit) {
                         " · ${UpdateInstallRules.sizeLabel(release.sizeBytes)}" else "",
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
-                if (release.notes.isNotBlank()) Text(release.notes,
+                // 新版本更新内容完整显示，不截断。
+                val releaseLog = dev.yingzhou.app.update.Changelog.forVersion(release.versionName)
+                if (releaseLog != null) releaseLog.items.forEach { item ->
+                    Text("· $item", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else if (release.notes.isNotBlank()) Text(release.notes,
                     style = MaterialTheme.typography.bodySmall,
-                    maxLines = 4, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (downloading) {
                     val (done, total) = progress ?: (0L to -1L)
@@ -178,17 +198,16 @@ internal fun AboutUpdateSection(onLogs: () -> Unit) {
             SettingsNavigationRow("继续安装",
                 "先允许映舟安装应用，再回来完成覆盖安装",
                 {
-                    if (UpdateInstaller.canInstall(context)) {
-                        when (val result = UpdateInstaller.install(context, file)) {
-                            is UpdateInstaller.Result.Installing -> {
-                                pendingInstall = null
-                                dialog = "正在打开系统安装器覆盖安装。"
-                            }
-                            is UpdateInstaller.Result.Failed -> dialog = result.message
-                            is UpdateInstaller.Result.NeedsPermission ->
-                                UpdateInstaller.openInstallPermission(context)
+                    when (val result = UpdateInstaller.install(context, file)) {
+                        is UpdateInstaller.Result.Installing -> {
+                            pendingInstall = null
+                            dialog = "正在打开系统安装器覆盖安装。"
                         }
-                    } else UpdateInstaller.openInstallPermission(context)
+                        is UpdateInstaller.Result.Failed -> dialog = result.message
+                        is UpdateInstaller.Result.NeedsPermission ->
+                            if (!UpdateInstaller.openInstallPermission(context))
+                                dialog = "没能打开安装权限页，请到系统设置允许映舟安装应用。"
+                    }
                 }, icon = "download")
         }
 
@@ -242,6 +261,31 @@ internal fun AboutUpdateSection(onLogs: () -> Unit) {
         SettingsDivider()
         SettingsNavigationRow("调试日志", "诊断摘要、错误与请求，导出分享定位问题",
             onLogs, icon = "logs")
+        SettingsDivider()
+        SettingsNavigationRow("版本更新日志",
+            "当前 $versionName · 共 ${dev.yingzhou.app.update.Changelog.entries.size} 个版本",
+            { showChangelog = !showChangelog }, icon = "logs")
+        if (showChangelog) {
+            Column(Modifier.fillMaxWidth().padding(
+                horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                dev.yingzhou.app.update.Changelog.entries.forEach { entry ->
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text("映舟 ${entry.versionName}" +
+                            if (entry.versionName == versionName) "（当前版本）" else "",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                            color = if (entry.versionName == versionName)
+                                MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurface)
+                        entry.items.forEach { item ->
+                            Text("· $item", style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+        }
         SettingsDivider()
         SettingsNavigationRow("复制版本信息", "反馈问题时附上，方便定位",
             {

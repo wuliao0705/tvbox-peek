@@ -1,11 +1,10 @@
 package dev.yingzhou.app.ui.settings
 
 /**
- * 设置分类目录（纯逻辑，可单测）：设置首屏「插件仓库」功能区 +
- * 单卡主行 + 分组目录其余入口，分类只作分组标题。阅读/音乐/直播/
- * 导入源/插件中心未装插件不在底栏/首页露出，安装入口只在插件
- * 仓库功能区；网盘/TG 走外观页。
- * 新增设置项先在这里登记分类与关键词，再在设置列表加行。
+ * 设置分类目录（纯逻辑，可单测）：设置首屏四组目录，分类只作
+ * 分组标题；插件模式已删、底栏固定六键，无插件仓库/中心入口。
+ * 新增设置项先在这里登记分类与关键词，再在设置列表加行，
+ * 并在 SettingsEntryDestinations 登记真去向。
  * 入口图标块配色由标题经 YzIconKind 配色表固定（每功能一色），
  * icon 只管白色图形语义，不借 info/download/layers 凑数。
  */
@@ -29,10 +28,10 @@ object SettingsCatalog {
 
     val ENTRIES = listOf(
         SettingsEntry("interfaces", "content", "配置管理", "影视接口 · 连通性 · 回退", "interfaces", "接口 配置 站源 tvbox 订阅 导入 地址"),
-        SettingsEntry("player", "content", "播放内核", "自动 · Media3 · MPV · IJK · 解码缓冲", "equalizer", "播放内核 播放源 播放器 内核 解码 缓冲 去广告 换源 后台 倍速"),
+        SettingsEntry("player", "content", "播放内核", "解码 · 缓冲 · 各内核专属设置", "equalizer", "播放内核 播放源 播放器 内核 解码 缓冲 去广告 换源 后台 倍速"),
         SettingsEntry("danmaku", "content", "弹幕", "链接 · 显示 · 纯色 / 双色渐变", "layers", "弹幕 api 地址 密度 速度 本机"),
         SettingsEntry("tmdb", "content", "TMDB 增强", "评分 · 海报 · 剧照 · 预告 · 演员", "film", "tmdb 详情 海报 评分 token 代理"),
-        SettingsEntry("appearance", "appearance", "主题个性化", "主题库 · 首页布局 · 壁纸 · 日夜", "palette", "壁纸 背景图 外观 日夜 深色 浅色 主题 主题库 首页长什么样 布局 底栏 字号 日夜间 区块 隐藏 显示 启用 底部导航 区块显示与启用 强调色 液态玻璃 评分盲开 防剧透 盲开 直播 阅读 音乐"),
+        SettingsEntry("appearance", "appearance", "主题个性化", "主题库 · 壁纸 · 日夜 · 底栏启用排序", "palette", "壁纸 背景图 外观 日夜 深色 浅色 主题 主题库 首页长什么样 布局 底栏 字号 日夜间 区块 隐藏 显示 启用 底部导航 区块显示与启用 强调色 液态玻璃 评分盲开 防剧透 盲开 直播 阅读 音乐"),
         SettingsEntry("badge", "appearance", "徽章", "平台 · 分级 · 画质 · 徽章包", "label", "徽章 分级 平台 画质 角标 badge"),
         SettingsEntry("cache", "data", "缓存", "查看与清理图片、播放等缓存", "storage", "缓存 清理 存储 空间"),
         SettingsEntry("incognito", "data", "无痕模式", "开启后不记历史与进度 · 重启自动关闭", "eye-off", "无痕 隐私 incognito private 历史 进度 最近播放"),

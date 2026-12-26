@@ -22,7 +22,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import dev.yingzhou.app.player.PlaybackItem
 import dev.yingzhou.app.ui.YzMotion
-import dev.yingzhou.app.ui.appearance.LocalWallpaperActive
 import dev.yingzhou.app.ui.rememberYzReducedMotion
 import dev.yingzhou.app.ui.selection.SelectionPanel
 
@@ -31,7 +30,6 @@ import dev.yingzhou.app.ui.selection.SelectionPanel
 internal fun ReaderSectionDrawer(item: PlaybackItem, images: Boolean, focusSearch: Boolean,
     dismiss: () -> Unit, select: (Int, Int) -> Unit) {
     val colors = MaterialTheme.colorScheme
-    val wallpaper = LocalWallpaperActive.current
     val largeFont = LocalDensity.current.fontScale >= 1.3f
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val width = (maxWidth * if (largeFont) .94f else .88f)
@@ -43,7 +41,8 @@ internal fun ReaderSectionDrawer(item: PlaybackItem, images: Boolean, focusSearc
                     onClickLabel = "关闭目录", onClick = dismiss))
                 Surface(Modifier.align(Alignment.CenterStart).fillMaxHeight().width(width),
                     shape = RoundedCornerShape(topEnd = 18.dp, bottomEnd = 18.dp),
-                    color = colors.surface.copy(alpha = if (wallpaper) .95f else 1f),
+                    // 目录是阅读面：恒实色纸面，不透壁纸/遮罩，章名文字不发虚。
+                    color = colors.surface,
                     shadowElevation = 16.dp) {
                     SelectionPanel(item.groups, item.groupIndex, item.episodeIndex, select,
                         modifier = Modifier.fillMaxSize().imePadding(),

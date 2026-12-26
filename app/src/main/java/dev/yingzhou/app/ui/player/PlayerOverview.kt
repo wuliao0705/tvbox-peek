@@ -45,6 +45,7 @@ import dev.yingzhou.app.ui.detail.detailRatingText
 import dev.yingzhou.app.ui.upgrade20261224.PlayerSkeleton
 import dev.yingzhou.app.ui.upgrade20261224.SkeletonWiring
 import dev.yingzhou.app.ui.upgrade20261224.UiTokens20261224
+import dev.yingzhou.app.ui.YzMarqueeText
 
 internal fun descriptionText(raw: String): String = Html.fromHtml(raw, Html.FROM_HTML_MODE_LEGACY).toString().trim()
 
@@ -73,6 +74,8 @@ internal fun PlayerOverview(item: PlaybackItem, detail: EnrichedTitleDetail, gro
     onToggleFavorite: () -> Unit = {},
     onSearchClick: () -> Unit = {},
     onOpenDetail: (() -> Unit)? = null,
+    episodeInfos: dev.yingzhou.app.ui.detail.TmdbEpisodeInfos =
+        dev.yingzhou.app.ui.detail.TmdbEpisodeInfos(),
     modifier: Modifier = Modifier) {
     val episodes = item.groups.getOrNull(group)?.episodes.orEmpty()
     val rawSource = item.subscriptionSite?.name?.takeIf { it.isNotBlank() }
@@ -179,7 +182,7 @@ internal fun PlayerOverview(item: PlaybackItem, detail: EnrichedTitleDetail, gro
         // 单集且单线路（电影）整区隐藏，不摆空选集；多线路时保留
         // 线路切换。全部选集进统一弹层（分段/倒序/紧凑密度）。
         item(key = "episodes") {
-            PlayerSourceEpisodeSection(item, detail, group, episode, onSelect, onAllEpisodes)
+            PlayerSourceEpisodeSection(item, detail, group, episode, onSelect, onAllEpisodes, episodeInfos)
         }
         // 演职恒显（站点名单也是真实数据）；剧照/预告/评论/相关
         // 是外部补齐分区，受 showExternal 门控，空数据自隐藏。
@@ -222,6 +225,8 @@ internal fun PlayerOverview(item: PlaybackItem, detail: EnrichedTitleDetail, gro
 internal fun PlayerSourceEpisodeSection(
     item: PlaybackItem, detail: EnrichedTitleDetail, group: Int, episode: Int,
     onSelect: (Int, Int) -> Unit, onAllEpisodes: () -> Unit,
+    episodeInfos: dev.yingzhou.app.ui.detail.TmdbEpisodeInfos =
+        dev.yingzhou.app.ui.detail.TmdbEpisodeInfos(),
 ) {
     val episodes = item.groups.getOrNull(group)?.episodes.orEmpty()
     val page = dev.yingzhou.app.ui.YzSpace.page
@@ -235,13 +240,13 @@ internal fun PlayerSourceEpisodeSection(
                     Column(Modifier.weight(1f)) {
                         Text("选集", style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold, maxLines = 1)
-                        Text(PlayerLowerPaneRules.episodeSectionSubtitle(
+                        YzMarqueeText(PlayerLowerPaneRules.episodeSectionSubtitle(
                                 episodes.size,
                                 if (episodes.isEmpty()) IntRange.EMPTY
                                 else 0 until episodes.size),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            modifier = Modifier.fillMaxWidth())
                     }
                     if (episodes.size > 1) TextButton(onClick = onAllEpisodes,
                         modifier = Modifier.heightIn(min = UiTokens20261224.MIN_TOUCH_DP.dp)) {
@@ -293,11 +298,14 @@ internal fun PlayerSourceEpisodeSection(
                             dev.yingzhou.app.ui.selection
                                 .EpisodeStillCardFixed(
                                     episodeNumber = index + 1,
-                                    name = ep.name,
+                                    name = episodeInfos.infos[index]?.title?.ifBlank { ep.name } ?: ep.name,
                                     titleForAmbient = item.vod.vodName,
                                     posterUrl = detail.backdrop.ifBlank {
                                         detail.poster.ifBlank {
                                             item.vod.vodPic } },
+                                    stillUrl = episodeInfos.infos[index]?.stillUrl.orEmpty(),
+                                    overview = episodeInfos.infos[index]?.overview.orEmpty(),
+                                    metaLine = listOf(episodeInfos.infos[index]?.airDateLabel.orEmpty(), episodeInfos.infos[index]?.runtimeLabel.orEmpty()).filter { it.isNotBlank() }.joinToString(" · "),
                                     posterShared = episodes.size > 1,
                                     highlighted = isCurrent,
                                     tag = when {
@@ -332,8 +340,11 @@ internal fun PlayerSourceEpisodeSection(
                     shape = dev.yingzhou.app.ui.YzShape.prowControl,
                     modifier = Modifier.weight(1f)
                         .heightIn(min = 48.dp)) {
-                    Text(buttons.prevLabel, maxLines = 1,
-                        style = MaterialTheme.typography.labelLarge)
+                    YzMarqueeText(buttons.prevLabel,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth())
                 }
                 Button(
                     onClick = { nextIndex?.let { onSelect(group, it) } },
@@ -341,8 +352,11 @@ internal fun PlayerSourceEpisodeSection(
                     shape = dev.yingzhou.app.ui.YzShape.prowControl,
                     modifier = Modifier.weight(1f)
                         .heightIn(min = 48.dp)) {
-                    Text(buttons.nextLabel, maxLines = 1,
-                        style = MaterialTheme.typography.labelLarge)
+                    YzMarqueeText(buttons.nextLabel,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onPrimary,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth())
                 }
             }
     }
@@ -407,8 +421,9 @@ internal fun PlayerPoster(vod: Vod, modifier: Modifier = Modifier) {
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 modifier = Modifier.padding(horizontal = 10.dp),
                 maxLines = 3, overflow = TextOverflow.Ellipsis)
+            // 海报 Fit 完整显示不裁片名，空边走容器底。
             if (vod.vodPic.isNotBlank()) AsyncImage(vod.vodPic, contentDescription = "${vod.vodName}封面",
-                modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
         }
     }
 }

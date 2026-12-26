@@ -76,18 +76,18 @@ class MusicZoneTest {
         assertEquals(listOf(song), decoded)
     }
 
-    @Test fun musicTabFixedNotHideable() {
-        // 删插件模式：底栏固定六键，音乐原生直达、不可隐藏；
-        // 存量 hidden_nav 里有 music 也一律忽略，不摘键不回退主页。
+    @Test fun musicTabEnableSwitch() {
+        // 底栏功能启用开关：音乐可停用摘键，启用时原生直达；
+        // 主页混进停用集停不掉，选中被停用回主页。
         assertEquals(
             listOf("home", "reading", "live", "music", "drama", "settings"),
             NavTabs.ALL)
-        assertFalse("music" in NavTabs.HIDEABLE)
+        assertTrue("music" in NavTabs.HIDEABLE)
         assertEquals("音乐", NavTabs.LABELS["music"])
-        assertTrue("music" in NavTabs.visible(setOf("music")))
+        assertFalse("music" in NavTabs.visible(setOf("music")))
         assertTrue("music" in NavTabs.visible(emptySet()))
-        assertEquals(emptySet<String>(), NavTabs.parseHidden("music,home"))
-        assertEquals("music", NavTabs.resolveSelected("music", setOf("music")))
+        assertEquals(setOf("music"), NavTabs.parseHidden("music,home"))
+        assertEquals("home", NavTabs.resolveSelected("music", setOf("music")))
         assertEquals("music", NavTabs.resolveSelected("music", emptySet()))
     }
 

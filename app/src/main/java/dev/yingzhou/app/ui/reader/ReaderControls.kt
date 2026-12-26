@@ -145,7 +145,7 @@ internal fun ReaderTypesettingPanel(settings: ReaderProgressStore.Settings, imag
         Spacer(Modifier.height(12.dp))
         // 数值滑杆（实时预览、松手持久化并重排）
         ValueSlider("字号", settings.size, 14f..40f, { it.roundToInt().toString() }) { onChange(settings.copy(size = it)) }
-        ValueSlider("字距", settings.letterSpacing, -0.05f..0.3f, { "%.2f".format(it) }) { onChange(settings.copy(letterSpacing = it)) }
+        ValueSlider("字距", settings.letterSpacing, 0f..0.3f, { "%.2f".format(it) }) { onChange(settings.copy(letterSpacing = it)) }
         ValueSlider("行距", settings.spacing, 1.0f..2.8f, { "%.1f".format(it) }) { onChange(settings.copy(spacing = it)) }
         ValueSlider("段距", settings.paragraphSpacing, 0f..2f, { "%.1f".format(it) }) { onChange(settings.copy(paragraphSpacing = it)) }
         Spacer(Modifier.height(12.dp))
@@ -156,7 +156,7 @@ internal fun ReaderTypesettingPanel(settings: ReaderProgressStore.Settings, imag
             onChange(settings.copy(pageSpeed = dev.yingzhou.app.reader.ReaderPageSpeed.entries[index].name))
         }
         Spacer(Modifier.height(8.dp))
-        ValueSlider("字体粗细", settings.fontWeight.toFloat(), 100f..900f, { it.roundToInt().toString() }) {
+        ValueSlider("字体粗细", settings.fontWeight.toFloat(), 300f..900f, { it.roundToInt().toString() }) {
             onChange(settings.copy(fontWeight = it.roundToInt()))
         }
         Spacer(Modifier.height(8.dp))
@@ -225,10 +225,9 @@ internal fun ReaderThemePanel(settings: ReaderProgressStore.Settings,
     onChange: (ReaderProgressStore.Settings) -> Unit) {
     val colors = MaterialTheme.colorScheme
     val night = dev.yingzhou.app.reader.InkReaderRules.night(settings.theme)
-    val families = listOf("月白", "雾青", "素笺", "暖笺", "竹影", "柿染")
-    val family = when (settings.theme) { 1, 5 -> 1; 7, 2 -> 2; 3, 6 -> 3; 8, 9 -> 4; 10, 11 -> 5; else -> 0 }
-    val dayThemes = listOf(0, 5, 7, 3, 8, 10)
-    val nightThemes = listOf(4, 1, 2, 6, 9, 11)
+    // 纸面预设单一数据源：与排版面板圆钮共用 themePresets，不再手抄第二份
+    // 名称/日夜号映射（两份迟早漂移，点 A 纸换成 B 纸）。
+    val presets = dev.yingzhou.app.reader.ReaderUpgradeRules.themePresets
     Column(Modifier.fillMaxHeight(.85f).widthIn(max = 640.dp).fillMaxWidth()
         .verticalScroll(rememberScrollState())
         .padding(horizontal = 24.dp).navigationBarsPadding()) {
@@ -240,11 +239,8 @@ internal fun ReaderThemePanel(settings: ReaderProgressStore.Settings,
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             listOf(false to "日间", true to "夜间").forEach { (dark, label) ->
                 val selected = night == dark
-                val nextTheme = when (settings.theme) {
-                    0 -> 4; 4 -> 0; 1 -> 5; 5 -> 1; 3 -> 6; 6 -> 3; 2 -> 7; 7 -> 2
-                    8 -> 9; 9 -> 8; 10 -> 11; 11 -> 10
-                    else -> 4
-                }
+                // 日夜配对只认 InkReaderRules.toggleTheme 一份映射。
+                val nextTheme = dev.yingzhou.app.reader.InkReaderRules.toggleTheme(settings.theme, 3)
                 Surface(onClick = { if (dark != night) onChange(settings.copy(theme = nextTheme)) },
                     modifier = Modifier.weight(1f), shape = RoundedCornerShape(18.dp),
                     color = if (selected) colors.primary else colors.surfaceContainerLow,
@@ -263,9 +259,10 @@ internal fun ReaderThemePanel(settings: ReaderProgressStore.Settings,
         Spacer(Modifier.height(22.dp))
         ReaderSectionHeader("纸张", "点选即换，日夜配对保留")
         Spacer(Modifier.height(10.dp))
-        families.forEachIndexed { index, name ->
-            val selected = family == index
-            val target = (if (night) nightThemes else dayThemes)[index]
+        presets.forEach { preset ->
+            val name = preset.name
+            val selected = settings.theme == preset.day || settings.theme == preset.night
+            val target = if (night) preset.night else preset.day
             Surface(onClick = { onChange(settings.copy(theme = target)) },
                 modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                 shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card), color = if (selected) colors.primary

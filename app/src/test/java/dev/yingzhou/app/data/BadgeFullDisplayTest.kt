@@ -156,4 +156,49 @@ class BadgeFullDisplayTest {
             MediaBadges.platformBadge("Disney+ 原创",
                 settings = BadgeSettings.DEFAULT)?.label)
     }
+
+    @Test fun `新增真徽章识别不误认`() {
+        val labels = MediaBadges.detect(
+            "某片 2K HDR Vivid MKV DTS:X DDP 泰语 内嵌字幕 未删减 导演剪辑版 3D 独家首播",
+            settings = BadgeSettings.DEFAULT).map { it.label }
+        assertEquals(
+            listOf("2K", "HDR Vivid", "MKV", "DTS:X", "DDP", "泰语",
+                "内嵌字幕", "未删减", "导演剪辑版", "3D", "独家", "首播"),
+            labels)
+        // DTS:X 不叠 DTS；DDP 不叠 AC3/Dolby；内嵌硬字幕只出内嵌。
+        assertEquals(listOf("DTS:X"),
+            MediaBadges.detect("DTS:X", settings = BadgeSettings.DEFAULT)
+                .map { it.label })
+        assertEquals(listOf("DDP"),
+            MediaBadges.detect("杜比数字+", settings = BadgeSettings.DEFAULT)
+                .map { it.label })
+        assertEquals(listOf("内嵌字幕"),
+            MediaBadges.detect("内嵌硬字幕", settings = BadgeSettings.DEFAULT)
+                .map { it.label })
+        assertEquals(listOf("标清", "枪版"),
+            MediaBadges.detect("标清 枪版", settings = BadgeSettings.DEFAULT)
+                .map { it.label })
+        // 普通文本不猜新徽章。
+        assertTrue(MediaBadges.detect("普通剧情片",
+            settings = BadgeSettings.DEFAULT).isEmpty())
+    }
+
+    @Test fun `多平台徽章同时显示`() {
+        val vod = Vod(vodName = "某剧", vodRemarks = "腾讯视频 Netflix 独家",
+            vodPlayFrom = "优酷")
+        val labels = MediaBadges.forVod(vod, BadgeSettings.DEFAULT)
+            .map { it.label }
+        assertTrue(labels.containsAll(listOf("优酷", "腾讯视频", "Netflix", "独家")))
+        // 关平台单枚全隐藏；无平台名不编。
+        assertTrue(MediaBadges.platformBadges("腾讯视频 Netflix",
+            settings = BadgeSettings(disabledKinds = setOf(BadgeKind.PLATFORM)))
+            .isEmpty())
+        assertTrue(MediaBadges.platformBadges("某剧",
+            settings = BadgeSettings.DEFAULT).isEmpty())
+        // 时长时分秒格式与漫画话数。
+        assertEquals("105分钟",
+            MediaBadges.durationBadge("1:45:00", BadgeSettings.DEFAULT)?.label)
+        assertEquals("更新至12话",
+            MediaBadges.episodeBadge("更新至12话", BadgeSettings.DEFAULT)?.label)
+    }
 }

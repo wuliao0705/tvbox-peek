@@ -259,6 +259,7 @@ private fun OptionPickerRow(
             SettingsRowIcon("play", active = expanded, seed = title)
             SettingsRowText(title, subtitle, Modifier.weight(1f))
             Row(Modifier.yzLiquidGlass(c, YzShape.prowBadge, selected = true)
+                .heightIn(min = 36.dp)
                 .padding(horizontal = 10.dp, vertical = 5.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)) {

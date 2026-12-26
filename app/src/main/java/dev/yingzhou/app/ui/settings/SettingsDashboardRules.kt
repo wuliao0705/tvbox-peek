@@ -1,12 +1,9 @@
 package dev.yingzhou.app.ui.settings
 
 /**
- * 设置首屏纯逻辑：标题副题报版本+当前接口，搜索框下先「插件
- * 仓库」功能区（重置路A，装插件才有阅读/音乐/直播/导入源/插件
- * 中心区块），再单卡主行（接口管理/播放器/外观/弹幕/TMDB/备份/
- * 关于），行内副题或右值报真实状态；其余入口（快捷导入/缓存/
- * 无痕/日志）按分组目录摊在单卡下方，搜索时全量命中。插件仓库
- * 只在功能区出现一次，不与主卡/分组重复。
+ * 设置首屏纯逻辑：标题副题报版本+当前接口，搜索框下四组目录
+ * （内容与播放/外观与显示/数据与隐私/系统维护，更新最后），
+ * 行副题或右值报真实状态且只报一次，搜索时全量命中按组呈现。
  */
 internal object SettingsDashboardRules {
     /** 2026-12-26 区块重新划分后无「常用功能」主卡，全部按四组摊开。 */
@@ -16,7 +13,7 @@ internal object SettingsDashboardRules {
     fun mainEntries(): List<SettingsEntry> =
         MAIN_KEYS.mapNotNull { key -> SettingsCatalog.ENTRIES.firstOrNull { it.key == key } }
 
-    /** 非搜索态分组目录：只摊主卡与插件仓库功能区之外的其余入口。 */
+    /** 分组目录：该组全部入口（MAIN_KEYS 已空，保留过滤兼容旧引用）。 */
     fun groupEntries(categoryKey: String): List<SettingsEntry> =
         SettingsCatalog.entriesIn(categoryKey)
             .filter { it.key !in MAIN_KEYS }
@@ -68,7 +65,7 @@ internal object SettingsDashboardRules {
         else "历史 $historyCount 条 · 收藏 $favoriteCount 条 · 接口与设置"
 
     /**
-     * 单卡行右值（预览：播放器 Exo / 外观 浅色 / 关于 版本号，其余箭头）。
+     * 四组行右值（播放内核名 / 日夜 / 版本号，其余箭头）。
      * 返回 null 即显示箭头。
      */
     fun mainTrailingValue(

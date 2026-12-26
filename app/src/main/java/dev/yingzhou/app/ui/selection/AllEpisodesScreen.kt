@@ -55,10 +55,10 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import dev.yingzhou.app.ui.YzMarqueeText
 import dev.yingzhou.app.ui.medialist.CardArtworkImage
 import dev.yingzhou.app.data.PlayGroup
 import dev.yingzhou.app.ui.YzSpace
@@ -66,6 +66,8 @@ import dev.yingzhou.app.ui.appGlyph
 import dev.yingzhou.app.ui.player.PlayerSourceRow
 import dev.yingzhou.app.ui.rememberYzTapHaptic
 import dev.yingzhou.app.ui.yzPressScale
+import dev.yingzhou.app.ui.yzLiquidGlassBackdrop
+import dev.yingzhou.app.ui.yzLiquidGlass
 
 // 作者：无聊
 /**
@@ -117,7 +119,7 @@ fun AllEpisodesScreen(
         0, (AllEpisodesRules.groupCount(total) - 1).coerceAtLeast(0))
     var mode by rememberSaveable { mutableStateOf(AllEpisodesMode.LIST) }
     var descending by rememberSaveable { mutableIntStateOf(0) }
-    var expandAll by rememberSaveable(safeGroup) { mutableStateOf(false) }
+    var expandAll by rememberSaveable(safeGroup) { mutableStateOf(true) }
     var synopsisOverrides by remember(safeGroup) {
         mutableStateOf<Set<Int>>(emptySet())
     }
@@ -139,8 +141,10 @@ fun AllEpisodesScreen(
     }
     val ordered = AllEpisodesRules.orderedIndices(
         total, safeEpisodeGroup, descending == 1)
+    // 单集资料/续播进度只对当前线路成立，浏览其他线路按索引套用会串集。
+    val visibleInfos = if (browsingSelected) infos else emptyMap()
     val anyOverview = episodes.indices.any {
-        infos[it]?.overview?.isNotBlank() == true
+        visibleInfos[it]?.overview?.isNotBlank() == true
     }
     val keyboard = LocalSoftwareKeyboardController.current
 
@@ -167,7 +171,8 @@ fun AllEpisodesScreen(
         keyboard?.hide()
     }
 
-    Column(modifier.fillMaxSize()) {
+    Column(modifier.fillMaxSize()
+        .yzLiquidGlassBackdrop(MaterialTheme.colorScheme)) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 52.dp)
                 .padding(start = 4.dp, end = YzSpace.page),
@@ -189,16 +194,14 @@ fun AllEpisodesScreen(
                     title = title, total = total, remarks = remarks,
                     lineName = groups.getOrNull(safeGroup)?.name
                         ?.ifBlank { "线路${safeGroup + 1}" }.orEmpty())
-                if (subtitle.isNotEmpty()) Text(
+                // 片名/线路长副题单向跑马灯看完整，不省略号截断。
+                if (subtitle.isNotEmpty()) YzMarqueeText(
                     subtitle,
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    modifier = Modifier.fillMaxWidth())
             }
-            if (anyOverview) ToolPill(
-                label = if (expandAll) "收起简介" else "展开简介",
-                description = if (expandAll) "收起全部单集简介" else "展开全部单集简介",
-            ) { expandAll = !expandAll; synopsisOverrides = emptySet() }
+            // 展开/收起简介只留工具行一处，页头不再重复摆同一键。
             Text(
                 "完成", style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.Bold, color = colors.primary,
@@ -234,8 +237,7 @@ fun AllEpisodesScreen(
         ) {
             item(key = "mode") {
                 Row(
-                    Modifier.clip(RoundedCornerShape(50))
-                        .background(colors.surfaceContainerHigh)
+                    Modifier.yzLiquidGlass(colors, RoundedCornerShape(50))
                         .padding(3.dp),
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
@@ -396,10 +398,13 @@ fun AllEpisodesScreen(
                         interactionSource = interaction,
                         shape = RoundedCornerShape(50),
                         color = if (selected) colors.primary
-                            else colors.surfaceContainerHigh,
+                            else Color.Transparent,
                         contentColor = if (selected) colors.onPrimary
                             else colors.onSurfaceVariant,
                         modifier = Modifier.heightIn(min = 48.dp)
+                            .then(if (selected) Modifier else
+                                Modifier.yzLiquidGlass(
+                                    colors, RoundedCornerShape(50)))
                             .yzPressScale(interaction, .94f)
                             .semantics {
                                 this.selected = selected
@@ -469,17 +474,42 @@ fun AllEpisodesScreen(
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             chunked[rowIndex].forEach { index ->
                                 val episode = episodes[index]
-                                val info = infos[index]
-                                AllEpisodeCell(
-                                    index = index,
-                                    label = AllEpisodesRules.rowTitle(
+                                val info = visibleInfos[index]
+                                // 宫格与列表/选集卡同一剧照卡：真剧照
+                                // Fit 完整显示+集名+单集简介跑马灯，
+                                // 不再只有集号格无图无简介。
+                                EpisodeStillCard(
+                                    episodeNumber = index + 1,
+                                    name = AllEpisodesRules.rowTitle(
                                         info?.title.orEmpty(), episode.name,
                                         index),
-                                    current = browsingSelected &&
-                                        index == selectedEpisode,
-                                    located = index == jumpHighlight,
+                                    titleForAmbient = title,
+                                    stillUrl = info?.stillUrl.orEmpty(),
+                                    posterUrl = posterUrl,
+                                    posterShared = total > 1,
+                                    highlighted = (browsingSelected &&
+                                        index == selectedEpisode) ||
+                                        index == jumpHighlight,
+                                    tag = when {
+                                        episode.url.isBlank() -> "不可播"
+                                        browsingSelected &&
+                                            index == selectedEpisode ->
+                                            statusLabel
+                                        else -> null
+                                    },
+                                    overview = info?.overview.orEmpty(),
+                                    metaLine = listOf(
+                                        info?.airDateLabel.orEmpty(),
+                                        info?.runtimeLabel.orEmpty())
+                                        .filter { it.isNotBlank() }
+                                        .joinToString(" · "),
+                                    progressFraction =
+                                        if (browsingSelected && index == resumeEpisode) {
+                                            resumeFraction
+                                        } else {
+                                            null
+                                        },
                                     enabled = episode.url.isNotBlank(),
-                                    statusLabel = statusLabel,
                                     onClick = { onSelect(safeGroup, index) },
                                     modifier = Modifier.weight(1f),
                                 )
@@ -509,7 +539,7 @@ fun AllEpisodesScreen(
                 ) {
                     items(ordered, key = { it }) { index ->
                         val episode = episodes[index]
-                        val info = infos[index]
+                        val info = visibleInfos[index]
                         AllEpisodeRow(
                             index = index,
                             episodeName = episode.name,
@@ -522,7 +552,7 @@ fun AllEpisodesScreen(
                             located = index == jumpHighlight,
                             enabled = episode.url.isNotBlank(),
                             statusLabel = statusLabel,
-                            progressFraction = if (index == resumeEpisode) {
+                            progressFraction = if (browsingSelected && index == resumeEpisode) {
                                 resumeFraction
                             } else {
                                 null
@@ -585,9 +615,10 @@ private fun ToolPill(label: String, description: String, onClick: () -> Unit) {
         onClick = onClick,
         interactionSource = interaction,
         shape = RoundedCornerShape(50),
-        color = colors.surfaceContainerHigh,
+        color = Color.Transparent,
         contentColor = colors.onSurfaceVariant,
         modifier = Modifier.heightIn(min = 48.dp)
+            .yzLiquidGlass(colors, RoundedCornerShape(50))
             .yzPressScale(interaction, .94f)
             .semantics { contentDescription = description },
     ) {
@@ -598,75 +629,6 @@ private fun ToolPill(label: String, description: String, onClick: () -> Unit) {
             Text(
                 label, style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Medium, maxLines = 1)
-        }
-    }
-}
-
-/** 宫格集格：大集号 + 集名小字；当前集实心主色 + 状态字。 */
-@Composable
-private fun AllEpisodeCell(
-    index: Int,
-    label: String,
-    current: Boolean,
-    located: Boolean,
-    enabled: Boolean,
-    statusLabel: String?,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = MaterialTheme.colorScheme
-    val interaction = remember { MutableInteractionSource() }
-    val tapHaptic = rememberYzTapHaptic()
-    val shape = RoundedCornerShape(12.dp)
-    val subLabel = when {
-        !enabled -> "不可播"
-        current && !statusLabel.isNullOrBlank() -> statusLabel
-        else -> label
-    }
-    Surface(
-        onClick = { tapHaptic(); onClick() },
-        enabled = enabled,
-        interactionSource = interaction,
-        shape = shape,
-        color = if (current) colors.primary else colors.surfaceContainerHigh,
-        contentColor = when {
-            current -> colors.onPrimary
-            !enabled -> colors.outline
-            else -> colors.onSurface
-        },
-        modifier = modifier.heightIn(min = 64.dp)
-            .then(
-                if (located && !current) {
-                    Modifier.border(1.5.dp, colors.primary, shape)
-                } else {
-                    Modifier
-                })
-            .yzPressScale(interaction, .94f)
-            .semantics {
-                this.selected = current
-                contentDescription = "第 ${index + 1} 集" +
-                    (subLabel.takeIf { it.isNotBlank() }
-                        ?.let { "，$it" }.orEmpty())
-            },
-    ) {
-        Column(
-            Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-        ) {
-            Text(
-                "${index + 1}",
-                fontFamily = FontFamily.Monospace, fontSize = 17.sp,
-                fontWeight = FontWeight.Bold, maxLines = 1)
-            if (subLabel.isNotBlank()) Text(
-                subLabel,
-                style = MaterialTheme.typography.labelSmall,
-                color = when {
-                    current -> colors.onPrimary.copy(alpha = .85f)
-                    !enabled -> colors.outline
-                    else -> colors.onSurfaceVariant
-                },
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -696,19 +658,19 @@ private fun AllEpisodeRow(
     val rowTitle = AllEpisodesRules.rowTitle(
         info?.title.orEmpty(), episodeName, index)
     val overview = info?.overview?.trim().orEmpty()
-    val meta = listOf(
-        info?.runtimeLabel?.trim().orEmpty(),
-        info?.airDateLabel?.trim().orEmpty(),
-    ).filter { it.isNotEmpty() }.joinToString(" · ")
+    // 时长在图区下方显示，meta 只留播出日期不重复。
+    val meta = info?.airDateLabel?.trim().orEmpty()
     Surface(
         onClick = { tapHaptic(); onClick() },
         enabled = enabled,
         interactionSource = interaction,
         shape = shape,
-        color = if (current) colors.primary.copy(alpha = .24f)
-            else colors.surfaceContainerLow,
+        color = Color.Transparent,
         contentColor = colors.onSurface,
         modifier = Modifier.fillMaxWidth()
+            // 当前集靠主色描边+✓+状态字区分，整行不铺玻璃金
+            // （金底上正文/简介对比不足）。
+            .yzLiquidGlass(colors, shape)
             .border(
                 if (current || located) 1.5.dp else 1.dp,
                 if (current || located) colors.primary
@@ -729,8 +691,8 @@ private fun AllEpisodeRow(
             },
     ) {
         Row(
-            Modifier.padding(12.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            Modifier.padding(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // 集号座（截图式）：左小方座只放集号。
@@ -747,20 +709,25 @@ private fun AllEpisodeRow(
                 Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
-                Text(
+                // 集名过长左右滚动看完整，不再两行省略号截断。
+                YzMarqueeText(
                     rowTitle.ifBlank { "第 ${index + 1} 集" },
                     style = MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.SemiBold,
                     color = if (enabled) colors.onSurface
                         else colors.onSurfaceVariant.copy(alpha = .6f),
-                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    modifier = Modifier.fillMaxWidth())
                 if (overview.isNotBlank()) {
-                    Text(
+                    // 折叠态单集简介左右滚动看完整；展开态全文多行静态读。
+                    if (synopsisExpanded) Text(
+                        overview,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant)
+                    else YzMarqueeText(
                         overview,
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.onSurfaceVariant,
-                        maxLines = if (synopsisExpanded) Int.MAX_VALUE else 2,
-                        overflow = TextOverflow.Ellipsis)
+                        modifier = Modifier.fillMaxWidth())
                     Text(
                         if (synopsisExpanded) "收起简介 ▴" else "展开简介 ▾",
                         style = MaterialTheme.typography.labelMedium,
@@ -777,10 +744,10 @@ private fun AllEpisodeRow(
                             ) { onToggleSynopsis() }
                             .padding(vertical = 4.dp, horizontal = 2.dp))
                 }
-                if (meta.isNotBlank()) Text(
+                if (meta.isNotBlank()) YzMarqueeText(
                     meta, style = MaterialTheme.typography.labelSmall,
                     color = colors.onSurfaceVariant,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    modifier = Modifier.fillMaxWidth())
                 when {
                     !enabled -> Text("不可播",
                         style = MaterialTheme.typography.labelSmall,
@@ -804,7 +771,7 @@ private fun AllEpisodeRow(
                 runtimeLabel = info?.runtimeLabel.orEmpty(),
                 progressFraction = progressFraction,
                 enabled = enabled,
-                modifier = Modifier.width(104.dp),
+                modifier = Modifier.width(120.dp),
             )
         }
     }
@@ -860,16 +827,13 @@ private fun EpisodeArtThumb(
             }
         }
         // 集号/时长/进度在图外下方，不压图、不遮右侧集名简介。
-        Row(
+        // 集号已在行首座与标题出现，图下只留时长/进度不重复。
+        if (runtimeLabel.isNotBlank()) Row(
             Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.End,
         ) {
-            Text(code, fontFamily = FontFamily.Monospace, fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                color = colors.onSurfaceVariant, maxLines = 1)
-            Spacer(Modifier.weight(1f))
-            if (runtimeLabel.isNotBlank()) Text(
+            Text(
                 runtimeLabel, fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = colors.onSurfaceVariant, maxLines = 1)

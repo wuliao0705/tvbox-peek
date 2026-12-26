@@ -62,6 +62,7 @@ import dev.yingzhou.app.ui.yzEdgeBrush
 import dev.yingzhou.app.ui.yzPressScale
 import dev.yingzhou.app.ui.yzQuietBrush
 import dev.yingzhou.app.ui.yzSelectedBrush
+import dev.yingzhou.app.ui.yzLiquidGlassBackdrop
 import dev.yingzhou.app.ui.yzSelectedEdgeBrush
 import dev.yingzhou.app.ui.yzSheenBrush
 import dev.yingzhou.app.ui.home.CardSynopsisRules
@@ -218,7 +219,8 @@ internal fun RecommendScreen(
             LazyColumn(
                 Modifier
                     .fillMaxSize()
-                    .padding(padding),
+                    .padding(padding)
+                    .yzLiquidGlassBackdrop(MaterialTheme.colorScheme),
                 state = list,
                 contentPadding = PaddingValues(
                     start = dev.yingzhou.app.ui.YzSpace.page,
@@ -933,7 +935,8 @@ internal fun RecommendDetailScreen(
         LazyColumn(
             Modifier
                 .fillMaxSize()
-                .padding(padding),
+                .padding(padding)
+                .yzLiquidGlassBackdrop(MaterialTheme.colorScheme),
             state = detailList,
             contentPadding = PaddingValues(bottom = 22.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current),
         ) {

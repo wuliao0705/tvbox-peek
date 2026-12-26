@@ -339,7 +339,8 @@ internal fun bestMatchSplit(
     sort: SearchAggregateSort,
     filtering: Boolean,
 ): Pair<AggregatedSearchHit?, List<AggregatedSearchHit>> =
-    if (sort == SearchAggregateSort.RELEVANCE && !filtering && hits.size >= 2)
+    if (sort == SearchAggregateSort.RELEVANCE && !filtering && hits.size >= 2 &&
+        hits.first().titleRank <= 2)
         hits.first() to hits.drop(1)
     else null to hits
 
@@ -364,7 +365,7 @@ internal fun filterSearchMatchMode(
  * 播放器内嵌窄窗不摆左栏避免挤结果。
  */
 internal object SearchSourceRailSpec {
-    const val RAIL_WIDTH_DP = 112
+    const val RAIL_WIDTH_DP = 136
     const val MIN_CONTAINER_DP = 340
     fun showRail(containerWidthDp: Int, groupCount: Int, always: Boolean = false): Boolean =
         if (always) true else groupCount >= 1 && containerWidthDp >= MIN_CONTAINER_DP

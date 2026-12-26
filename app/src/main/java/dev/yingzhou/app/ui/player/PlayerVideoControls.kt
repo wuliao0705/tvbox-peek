@@ -66,6 +66,7 @@ import dev.yingzhou.app.ui.rememberYzTapHaptic
 import dev.yingzhou.app.ui.yzLiquidEdgeBrush
 import dev.yingzhou.app.ui.yzLiquidSheenBrush
 import dev.yingzhou.app.ui.yzPressScale
+import dev.yingzhou.app.ui.YzMarqueeText
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 
@@ -80,7 +81,7 @@ import kotlinx.coroutines.isActive
  * 挤短拖动行程；水痕装饰线压在 dock 上纯噪音。
  *
  * 新结构：上下渐变压暗带（只盖边缘、中央不糊）+ 顶栏一行
- * （返回/片名集名/时钟电量，同一种无底键；切换播放源/更多/播放信息不显示在播放区顶右，更多在底边玻璃条、内核与播放信息在更多面板内）→
+ * （返回/片名集名/时钟电量，同一种无底键；更多恒右上角、选集恒左下角，内核与播放信息在更多面板内）→
  * 中央（上下集实心大图标+半透明暗盘，播放唯一实心白圆）→ 底部
  * 进度行（时间合并左侧、进度条吃满宽度、已播段主题强调色）+
  * 行动行（选集显当前集/倍速显当前值/字幕/全屏，无底文字键，
@@ -147,6 +148,9 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
     var clock by remember { mutableStateOf("") }
     var battery by remember { mutableStateOf("") }
     var seekable by remember(player) { mutableStateOf(false) }
+    // 直播形态：无选集/快进退/倍速语义，底边只留线路·弹幕·全屏。
+    val isLive = dev.yingzhou.app.player.LiveDolbyRules
+        .isLiveSourceKind(item?.sourceKind)
     var seekHint by remember { mutableStateOf("") }
     var seekHintSide by remember { mutableIntStateOf(0) }
     var seekHintTick by remember { mutableIntStateOf(0) }
@@ -240,10 +244,15 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
             delay(250)
         }
     }
-    LaunchedEffect(visible, interaction, playing, dragging, pressing, seek, swipeTarget, boosting) {
+    // 加载中不自动隐藏（遮罩盖着时计时照跑，出画后控件已消失）；
+    // 加载结束/切横竖屏当场亮控件，用户不用先盲点一下找键。
+    LaunchedEffect(loading, fullscreen) {
+        if (!loading) { visible = true; interaction++ }
+    }
+    LaunchedEffect(visible, interaction, playing, dragging, pressing, seek, swipeTarget, boosting, loading) {
         val hideDelay = PlayerControlsRules.autoHideDelayMs(
             playing, dragging || pressing || seek != null, swipeTarget != null, boosting)
-        if (visible && hideDelay >= 0) {
+        if (visible && !loading && hideDelay >= 0) {
             delay(hideDelay)
             visible = false
         }
@@ -582,15 +591,17 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
                         0f to Color.Transparent,
                         .45f to Color.Black.copy(alpha = .28f),
                         1f to Color.Black.copy(alpha = .60f)))))
-                Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
-                    .padding(horizontal = m.horizontalPadding.dp)) {
+                // 底边玻璃条左右下三边贴边：列不再统一横向内缩，
+                // 顶栏/进度行各自贴边边距，行动行通栏贴底。
+                Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
                     // 顶栏一行同解剖：返回 / 片名+集名 / 时钟电量
-                    // 小字 / 右上角恒选集；顶右不摆切换播放源/更多/
+                    // 小字 / 右上角恒更多；顶右不摆切换播放源/
                     // 播放信息（哥哥 2026-12-26）。优化59 路C：全屏也保留左上
                     // 返回键（预览口径）——点它走同一返回链先退全屏
                     // 回分屏，再返回落小窗，不靠系统手势猜出口；
                     // 行动行「退出」保留拇指区同义入口。
-                    Row(Modifier.fillMaxWidth().height(m.topBarHeight.dp),
+                    Row(Modifier.fillMaxWidth().height(m.topBarHeight.dp)
+                        .padding(horizontal = m.horizontalPadding.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         // 左上贴最边上（哥哥 2026-12-26，竖横屏一样）：
                         // 返回图标在 48 触控区内靠左对齐，剧名左移贴近，
@@ -600,14 +611,17 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
                             if (fullscreen) "退出全屏" else "返回",
                             { action(onBack) }, target = 48.dp, iconSize = PlayerControlsRules.TOP_ICON_DP.dp,
                             iconAlignment = Alignment.CenterStart)
-                        Column(Modifier.weight(1f).offset(x = (-12).dp)
-                            .padding(end = 8.dp)) {
-                            if (display.showTitle) Text(
+                        Column(Modifier.weight(1f).padding(start = 2.dp, end = 4.dp)) {
+                            // 长剧名单向跑马灯看完整，不省略号截断；
+                            // 更多恒右上角不被长标题挤走（标题列 weight）。
+                            if (display.showTitle) YzMarqueeText(
                                 item?.title?.ifBlank { "正在加载…" } ?: "正在加载…",
-                                color = Color.White, fontSize = m.titleSp.sp,
-                                lineHeight = (m.titleSp + 4).sp,
-                                fontWeight = FontWeight.SemiBold, style = playerTextShadow,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                style = playerTextShadow.copy(
+                                    fontSize = m.titleSp.sp,
+                                    lineHeight = (m.titleSp + 4).sp),
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White,
+                                modifier = Modifier.fillMaxWidth())
                             // 非 1x 倍速/字幕开着是状态不是目标：写进
                             // 副行短时可见，不占一级平面目标数。
                             val meta = listOf(
@@ -626,14 +640,18 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
                                         .distinct().joinToString(" · ") else "",
                             ).filter { it.isNotBlank() }.joinToString("  ·  ")
                             when {
-                                compactFeedback && feedback != null -> Text(feedback,
-                                    color = Color.White.copy(alpha = .85f), fontSize = 12.sp,
-                                    lineHeight = 16.sp, style = playerTextShadow,
-                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                meta.isNotBlank() -> Text(meta,
-                                    color = Color.White.copy(alpha = .75f), fontSize = 11.sp,
-                                    lineHeight = 14.sp, style = playerTextShadow,
-                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                compactFeedback && feedback != null -> YzMarqueeText(
+                                    feedback,
+                                    style = playerTextShadow.copy(
+                                        fontSize = 12.sp, lineHeight = 16.sp),
+                                    color = Color.White.copy(alpha = .85f),
+                                    modifier = Modifier.fillMaxWidth())
+                                meta.isNotBlank() -> YzMarqueeText(
+                                    meta,
+                                    style = playerTextShadow.copy(
+                                        fontSize = 11.sp, lineHeight = 14.sp),
+                                    color = Color.White.copy(alpha = .75f),
+                                    modifier = Modifier.fillMaxWidth())
                             }
                         }
                         val clockBattery = if (PlayerControlsRules.showClockBattery(mode))
@@ -645,22 +663,14 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
                             color = Color.White.copy(alpha = .75f), fontSize = 12.sp,
                             fontFamily = FontFamily.Monospace, style = playerTextShadow,
                             maxLines = 1, modifier = Modifier.padding(end = 2.dp))
-                        // 选集恒播放区右上角（哥哥 2026-12-26 纠正）：
-                        // 顶右只留选集，显当前集；切换播放源/更多/
-                        // 播放信息不显示在这——「更多」在下方底边玻璃
-                        // 条，内核切换在更多面板「画面」页签小下拉、
-                        // 播放信息在更多面板「播放」页签快捷卡，
-                        // 均为真入口，不留假键。
+                        // 更多恒右上角贴最边（哥哥 2026-12-26 定）：
+                        // 选集移左下角底边首位，顶右不再被选集长文案挤出屏。
                         PlayerTextAction(
-                            iconName = "list",
-                            label = PlayerLayoutRules.episodeDockLabel(
-                                item?.episodeName.orEmpty(),
-                                item?.groups?.getOrNull(item.groupIndex)
-                                    ?.episodes?.size ?: 0),
-                            description = "选集与线路", seed = "选集",
+                            iconName = "settings", label = "更多",
+                            description = "更多播放功能", seed = "更多",
                             active = false, accent = accent,
                             iconSize = m.actionIcon.dp, labelSp = m.actionLabelSp,
-                        ) { action(onEpisodes) }
+                        ) { action(onOptions) }
                     }
                     // 优化59 路C 横屏全屏沉浸徽章行：压在顶栏渐变
                     // 压暗带内、与片名左对齐（让开返回键宽），玻璃
@@ -730,7 +740,8 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
                     // 进度行：时间合并左侧（已播白/总长淡），进度条吃满
                     // 剩余宽度；总长未知只显已播，不编造。
                     if (display.showProgress || display.showTime) Row(
-                        Modifier.fillMaxWidth().height(m.progressRowHeight.dp),
+                        Modifier.fillMaxWidth().height(m.progressRowHeight.dp)
+                            .padding(horizontal = m.horizontalPadding.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         val preview = seek?.let {
                             PlayerControlsRules.seekPosition(it, duration)
@@ -782,12 +793,14 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
                             fontFamily = FontFamily.Monospace, style = playerTextShadow,
                             maxLines = 1, modifier = Modifier.padding(start = 12.dp))
                     }
-                    // 行动行底边只留必要（哥哥 2026-12-26）：
-                    // 左-10/+10（竖屏左组空），右倍速/弹幕/更多/退出
-                    // （竖屏倍速/更多/全屏），选集在右上角；定时/字幕/音轨与
-                    // 内核切换/播放信息收进「更多」面板，顶右不显示。
+                    // 行动行底边（哥哥 2026-12-26 定）：左下选集/-10/+10/弹幕
+                    // 贴左边界；竖屏右倍速/全屏，横屏右组补字幕/定时
+                    // 再倍速/退出，更多恒右上角；
                     // 底边液态玻璃条贴底边，两组分贴左右、中间留空。
-                    val glassShape = RoundedCornerShape(16.dp)
+                    // 贴边玻璃条：上两角圆、下两角直贴屏幕底边。
+                    val glassShape = RoundedCornerShape(
+                        topStart = 16.dp, topEnd = 16.dp,
+                        bottomStart = 0.dp, bottomEnd = 0.dp)
                     Row(Modifier.fillMaxWidth().height(m.actionRowHeight.dp)
                         .clip(glassShape)
                         .background(Brush.verticalGradient(listOf(
@@ -797,9 +810,29 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
                         .background(yzLiquidSheenBrush())
                         .border(1.dp, yzLiquidEdgeBrush(
                             MaterialTheme.colorScheme), glassShape)
-                        .padding(horizontal = 4.dp),
+                        .padding(horizontal = 2.dp),
                         verticalAlignment = Alignment.CenterVertically) {
-                        if (PlayerReferenceChromeRules.showSeekStepKeys(fullscreen)) {
+                        // 选集恒左下角首位（哥哥 2026-12-26 定），紧贴左边界；
+                        // 其后 -10s/+10s/弹幕真功能，左下不再空着。
+                        PlayerTextAction(
+                            iconName = "list",
+                            label = if (isLive) "线路"
+                            else if (PlayerControlsRules
+                                    .compactEpisodeDockLabel(
+                                        maxWidth.value, fullscreen)) "选集"
+                            else PlayerLayoutRules.episodeDockLabel(
+                                item?.episodeName.orEmpty(),
+                                item?.groups?.getOrNull(item.groupIndex)
+                                    ?.episodes?.size ?: 0),
+                            description = if (isLive) "切换线路" else "选集与线路",
+                            seed = if (isLive) "线路" else "选集",
+                            active = false, accent = accent,
+                            iconSize = m.actionIcon.dp, labelSp = m.actionLabelSp,
+                            // 选集恒左下：长集名限宽跑马灯，不挤走
+                            // -10/+10/弹幕/倍速/全屏（横屏宽一档）。
+                            maxLabelWidth = if (fullscreen) 180.dp else 118.dp,
+                        ) { action(onEpisodes) }
+                        if (!isLive) run {
                             PlayerTextAction(iconName = null, label = "-10s",
                                 description = "快退10秒", active = false, accent = accent,
                                 iconSize = m.actionIcon.dp, labelSp = m.actionLabelSp,
@@ -815,16 +848,7 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
                                     .seekStepTargetMs(player.currentPosition,
                                         player.duration, true)) } }
                         }
-                        Spacer(Modifier.weight(1f))
-                        PlayerTextAction(
-                            iconName = "speed",
-                            label = PlayerLayoutRules.speedDockLabel(currentSpeed),
-                            seed = "倍速", description = "播放速度，当前 ${PlayerLayoutRules.speedDockLabel(currentSpeed)}",
-                            active = PlayerControlsRules.speedActive(currentSpeed),
-                            accent = accent,
-                            iconSize = m.actionIcon.dp, labelSp = m.actionLabelSp,
-                        ) { action(onSpeed) }
-                        if (fullscreen) {
+                        run {
                             PlayerTextAction(
                                 iconName = if (danmakuOn) "danmaku" else "danmaku-off",
                                 label = "弹幕",
@@ -833,16 +857,35 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
                                 iconSize = m.actionIcon.dp, labelSp = m.actionLabelSp,
                             ) { action(onDanmaku) }
                         }
-                        // 「更多」底边玻璃条入口（哥哥 2026-12-26：
-                        // 顶右不显示）：点开液态玻璃功能面板，内核
-                        // 切换（画面页签小下拉）/播放信息（播放页签
-                        // 快捷卡）/定时字幕音轨都在面板内真生效。
-                        PlayerTextAction(
-                            iconName = "settings", label = "更多",
-                            description = "更多播放功能", seed = "更多",
-                            active = false, accent = accent,
+                        Spacer(Modifier.weight(1f))
+                        // 横屏独有（竖屏收进更多面板保底边精简）：
+                        // 字幕开关/定时真回调，宽度够才摆。
+                        if (fullscreen) {
+                            PlayerTextAction(
+                                iconName = "subtitle", label = "字幕",
+                                description = if (subtitlesOn) "关闭字幕" else "开启字幕",
+                                seed = "字幕", active = subtitlesOn, accent = accent,
+                                iconSize = m.actionIcon.dp, labelSp = m.actionLabelSp,
+                                enabled = subtitlesAvailable,
+                            ) { action(onSubtitle) }
+                            PlayerTextAction(
+                                iconName = "timer",
+                                label = if (timerLabel.isBlank() || timerLabel == "未设置") "定时" else timerLabel,
+                                description = "定时关闭", seed = "定时",
+                                active = timerLabel.isNotBlank() &&
+                                    timerLabel != "未设置",
+                                accent = accent,
+                                iconSize = m.actionIcon.dp, labelSp = m.actionLabelSp,
+                            ) { action(onTimer) }
+                        }
+                        if (!isLive) PlayerTextAction(
+                            iconName = "speed",
+                            label = PlayerLayoutRules.speedDockLabel(currentSpeed),
+                            seed = "倍速", description = "播放速度，当前 ${PlayerLayoutRules.speedDockLabel(currentSpeed)}",
+                            active = PlayerControlsRules.speedActive(currentSpeed),
+                            accent = accent,
                             iconSize = m.actionIcon.dp, labelSp = m.actionLabelSp,
-                        ) { action(onOptions) }
+                        ) { action(onSpeed) }
                         PlayerTextAction(
                             iconName = if (fullscreen) "fullscreen-exit" else "fullscreen",
                             label = if (fullscreen) "退出" else "全屏",
@@ -851,7 +894,6 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
                             iconSize = m.actionIcon.dp, labelSp = m.actionLabelSp,
                         ) { action(onFullscreen) }
                     }
-                    Spacer(Modifier.height(m.bottomPadding.dp))
                 }
                 // 参考左右侧键（仅全屏）：左比例、右锁屏，浮层不占流内高。
                 if (PlayerReferenceChromeRules.showSideKeys(fullscreen)) {
@@ -859,13 +901,13 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
                         "画面比例，当前 $ratioLabel", { action(onRatio) },
                         Modifier.align(Alignment.CenterStart)
                             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
-                            .padding(start = 6.dp),
+                            .padding(start = 2.dp),
                         target = 48.dp, iconSize = 22.dp, discAlpha = .30f)
                     PlayerIconButton(dev.yingzhou.app.ui.appGlyph("unlock"),
                         "锁定控件", { locked = true; interaction++ },
                         Modifier.align(Alignment.CenterEnd)
                             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
-                            .padding(end = 6.dp),
+                            .padding(end = 2.dp),
                         target = 48.dp, iconSize = 22.dp, discAlpha = .30f)
                 }
                 // 拖动预览气泡浮在进度行上方，不占流内高度挤压中央键。
@@ -1013,6 +1055,7 @@ private fun PlayerTextAction(
     active: Boolean, accent: Color, modifier: Modifier = Modifier,
     emphasized: Boolean = false, alignStart: Boolean = false,
     iconSize: Dp = 20.dp, labelSp: Int = 13, enabled: Boolean = true,
+    maxLabelWidth: Dp? = null,
     onClick: () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -1031,7 +1074,7 @@ private fun PlayerTextAction(
                 interactionSource = interaction, indication = null,
                 role = androidx.compose.ui.semantics.Role.Button,
                 onClickLabel = description) { onClick() }
-            .padding(horizontal = 6.dp, vertical = 8.dp),
+            .padding(horizontal = 3.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = if (alignStart) Arrangement.Start else Arrangement.Center,
     ) {
@@ -1043,10 +1086,17 @@ private fun PlayerTextAction(
                 size = iconSize + 8.dp, active = active, enabled = enabled)
             Spacer(Modifier.width(6.dp))
         }
-        Text(label, color = tint, fontSize = labelSp.sp,
+        if (maxLabelWidth != null) YzMarqueeText(
+            label,
+            style = playerTextShadow.copy(fontSize = labelSp.sp),
+            fontWeight = if (active || emphasized) FontWeight.Bold
+                else FontWeight.Medium,
+            color = tint,
+            modifier = Modifier.widthIn(max = maxLabelWidth),
+        ) else Text(label, color = tint, fontSize = labelSp.sp,
             fontWeight = if (active || emphasized) FontWeight.Bold else FontWeight.Medium,
             style = playerTextShadow,
-            maxLines = 1, overflow = TextOverflow.Ellipsis)
+            maxLines = 1, softWrap = false)
     }
 }
 
@@ -1099,8 +1149,10 @@ private fun PlaybackFeedback(text: String, loading: Boolean, modifier: Modifier 
             CircularProgressIndicator(Modifier.size(14.dp), color = Color.White, strokeWidth = 2.dp)
             Spacer(Modifier.width(8.dp))
         }
-        Text(text, color = Color.White, fontSize = 12.sp, maxLines = 1,
-            overflow = TextOverflow.Ellipsis)
+        YzMarqueeText(text,
+            style = playerTextShadow.copy(fontSize = 12.sp),
+            color = Color.White,
+            modifier = Modifier.widthIn(max = 280.dp))
     }
 }
 

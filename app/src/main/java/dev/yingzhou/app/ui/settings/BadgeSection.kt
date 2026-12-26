@@ -63,7 +63,7 @@ internal fun BadgeSettingsSection() {
     // 识别预览：真实识别规则跑示例片（字段齐全时全显），不编徽章。
     val preview = MediaBadges.forVod(
         Vod(
-            vodName = "庆余年 第二季 4K 杜比视界 10bit 60帧 H.265 杜比全景声 中字 限制级 Netflix",
+            vodName = "庆余年 第二季 4K 杜比视界 10bit 60帧 H.265 杜比全景声 DDP 内嵌字幕 中字 限制级 腾讯视频 Netflix",
             vodRemarks = "更新至36集", vodArea = "中国大陆",
             vodDoubanScore = "8.5", vodScore = "8.2", vodYear = "2024",
             vodDuration = "45分钟", vodClass = "剧情",

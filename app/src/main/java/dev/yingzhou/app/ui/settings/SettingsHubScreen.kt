@@ -1,6 +1,6 @@
 package dev.yingzhou.app.ui.settings
 
-import dev.yingzhou.app.ui.yzEnterStagger
+import dev.yingzhou.app.ui.yzLiquidGlassBackdrop
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -49,13 +49,10 @@ import kotlinx.coroutines.launch
  */
 internal val NightBowSmall = dev.yingzhou.app.ui.YzShape.prowControl
 /**
- * 设置首屏：标题+版本/当前接口副题、搜索框、「插件仓库」功能区
- * （重置路A：已安装/可安装/导入文件·链接，签名无效拒绝；阅读/
- * 音乐/直播/导入源/插件中心装插件启用后才进底栏）、单卡主行
- * （接口管理/播放器/外观/弹幕/TMDB/备份/关于），行内真实状态值；
- * 其余入口（缓存/无痕/日志）按分组目录摊在单卡下方，
- * 搜索真过滤全量命中。未装区块不在设置露出假入口，TG/网盘走
- * 外观页区块行「打开」。
+ * 设置首屏：标题+版本/当前接口副题、搜索框、四组目录
+ * （内容与播放/外观与显示/数据与隐私/系统维护，应用更新在
+ * 系统维护末行），行副题或右值报真实状态且只报一次；
+ * 搜索真过滤全量命中并按组呈现。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -71,7 +68,7 @@ fun SettingsHubScreen(onInterfaces: () -> Unit,
     val appearanceStore = remember(context) {
         dev.yingzhou.app.ui.appearance.AppearanceStore.get(context) }
     val appearance by appearanceStore.state.collectAsState()
-    // 从播放器/插件中心等外页返回时刷新行内真值（内核/插件数/TMDB/弹幕），
+    // 从播放器等外页返回时刷新行内真值（内核/TMDB/弹幕），
     // 不摆进页那一刻的旧状态。inline 子页返回同样触发重读。
     var resumeTick by remember { mutableStateOf(0) }
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
@@ -87,12 +84,11 @@ fun SettingsHubScreen(onInterfaces: () -> Unit,
             .read().preferredKernel) {
             "ijk" -> "IJK"; "mpv" -> "MPV"; "auto" -> "自动"; else -> "Media3"
         } }
-    val zoneStore = remember { dev.yingzhou.app.convenience.ZoneVisibilityStore(context) }
-    val hiddenZones = dev.yingzhou.app.ui.NavTabs.HIDEABLE.count { it in appearance.hiddenNav } +
-        listOf(dev.yingzhou.app.convenience.Zones.TELEGRAM,
-            dev.yingzhou.app.convenience.Zones.CLOUD_PAN).count { !zoneStore.visible(it) }
+    // 只数底栏停用集：旧 ZoneVisibility 的 TG/网盘显隐已无写入与
+    // 读取入口，旧存量会让这里永远报「已隐藏 N 个」且无处恢复。
+    val hiddenZones = dev.yingzhou.app.ui.NavTabs.HIDEABLE.count { it in appearance.hiddenNav }
     // 列表流：行内副题/右值即真实状态（当前接口/内核/日夜/弹幕/TMDB/
-    // 插件数/备份条数/版本）。弹幕与 TMDB 只报启用与是否已设服务/Token，
+    // 备份条数/版本）。弹幕与 TMDB 只报启用与是否已设服务/Token，
     // 不露地址与 Token 本身；读不到的回落功能说明，不假报数字。
     val currentInterfaceLabel =
         interfaces.configs.firstOrNull { it.id == interfaces.selectedConfigId }?.label
@@ -127,14 +123,19 @@ fun SettingsHubScreen(onInterfaces: () -> Unit,
     }
     // 主行副题（真值）：右值已报的（内核/日夜/版本）
     // 副题不重复，状态只出现一次。
+    // 四组行副题只报一次状态：右值已报的（内核/日夜/版本）副题只补
+    // 功能范围，其余行副题即真值，不再「状态 · 目录说明」拼两行重复。
     fun mainSubtitle(entry: SettingsEntry): String = when (entry.key) {
         "interfaces" -> statusOf("interfaces") ?: entry.subtitle
+        "player" -> "解码 · 缓冲 · 各内核专属设置"
         "appearance" -> SettingsDashboardRules.appearanceRowSubtitle(hiddenZones)
         "danmaku" -> (statusOf("danmaku") ?: entry.subtitle) + " · 密度与速度"
-        "tmdb" -> statusOf("tmdb")?.let { "$it · 资料开关、样式与代理" }
+        "tmdb" -> statusOf("tmdb")?.let { "$it · 资料开关与代理" }
             ?: entry.subtitle
+        "incognito" -> statusOf("incognito") ?: entry.subtitle
+        "logs" -> (statusOf("logs") ?: entry.subtitle) + " · 诊断与导出"
         "backup" -> statusOf("backup") ?: entry.subtitle
-        "update" -> "版本 " + dev.yingzhou.app.BuildConfig.VERSION_NAME + " · 检查更新"
+        "update" -> "检查更新 · 软件内下载覆盖安装"
         else -> entry.subtitle
     }
     fun openEntry(key: String) {
@@ -186,7 +187,9 @@ fun SettingsHubScreen(onInterfaces: () -> Unit,
     }) { padding ->
         // 优化26-B 大屏适配：平板/折叠屏展开时设置行不再横贯全屏拉长，
         // 内容限宽 840dp 居中（手机宽度不受影响）；首页网格等宽屏受益页不动。
-        Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
+        Box(Modifier.fillMaxSize().padding(padding)
+            .yzLiquidGlassBackdrop(androidx.compose.material3.MaterialTheme.colorScheme),
+            contentAlignment = Alignment.TopCenter) {
         LazyColumn(Modifier.widthIn(max = 840.dp).fillMaxSize(), state = hubList,
             contentPadding = PaddingValues(start = dev.yingzhou.app.ui.YzSpace.page,
                 end = dev.yingzhou.app.ui.YzSpace.page, top = SettingsVisualRules.PAGE_TOP_DP.dp,
@@ -206,25 +209,6 @@ fun SettingsHubScreen(onInterfaces: () -> Unit,
                     SettingsSearchField(query) { query = it }
                 }
                 val searching = query.isNotBlank()
-                if (!searching && SettingsDashboardRules.mainEntries().isNotEmpty()) item(key = "main-list") {
-                    // 单卡主行：图标+标题+副题（真值）+右值/箭头，
-                    // 行间分隔线；顺序与预览一版一致（SettingsDashboardRules.MAIN_KEYS）。
-                    SettingsSection(SettingsDashboardRules.MAIN_TITLE) {
-                        SettingsDashboardRules.mainEntries()
-                            .forEachIndexed { index, entry ->
-                                if (index > 0) SettingsDivider()
-                                SettingsNavigationRow(entry.title,
-                                    mainSubtitle(entry),
-                                    onClick = { openEntry(entry.key) },
-                                    icon = entry.icon,
-                                    modifier = Modifier.yzEnterStagger(index),
-                                    trailingValue = SettingsDashboardRules
-                                        .mainTrailingValue(entry.key, kernelName,
-                                            appearance.themeMode,
-                                            dev.yingzhou.app.BuildConfig.VERSION_NAME))
-                            }
-                    }
-                }
                 val shown = if (searching) SettingsCatalog.search(query) else SettingsCatalog.ENTRIES
                 if (searching && shown.isNotEmpty()) item(key = "search-count") {
                     Row(verticalAlignment = Alignment.CenterVertically,
@@ -257,25 +241,22 @@ fun SettingsHubScreen(onInterfaces: () -> Unit,
                         .filter { it.key !in SettingsDashboardRules.MAIN_KEYS }
                     if (entries.isNotEmpty()) {
                         item(key = "group-" + category.key) {
-                            SettingsSection(category.title) {
+                            SettingsSection(category.title,
+                                trailing = "${entries.size} 项") {
                                 entries.forEachIndexed { index, entry ->
                                     if (index > 0) SettingsDivider()
-                                    val status = statusOf(entry.key)
                                     SettingsNavigationRow(entry.title,
-                                        if (status != null) "$status · ${entry.subtitle}"
-                                        else entry.subtitle,
-                                        onClick = { openEntry(entry.key) }, icon = entry.icon)
+                                        mainSubtitle(entry),
+                                        onClick = { openEntry(entry.key) },
+                                        icon = entry.icon,
+                                        trailingValue = SettingsDashboardRules
+                                            .mainTrailingValue(entry.key, kernelName,
+                                                appearance.themeMode,
+                                                dev.yingzhou.app.BuildConfig.VERSION_NAME))
                                 }
                             }
                         }
                     }
-                }
-                item(key = "version") {
-                    Text("映舟 " + dev.yingzhou.app.BuildConfig.VERSION_NAME,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 4.dp),
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                 }
             } else when (inlineEntry.key) {
                 "tmdb" -> item(key = "in-tmdb") { TmdbSettingsSection() }
@@ -317,7 +298,7 @@ fun SettingsHubScreen(onInterfaces: () -> Unit,
                 }
             }
         }
-        // 优化45 底栏遮挡修复：悬浮玻璃 dock 透出滚动正文（截图插件行
+        // 优化45 底栏遮挡修复：悬浮玻璃 dock 透出滚动正文（截图设置行
         // 文字压在 dock 下不可读）。列表尾部留白只管滚到底，滚动途中
         // 仍重叠；在内容与 dock 之间垫渐隐遮罩，正文滑入 dock 区先
         // 淡出。遮罩不拦截触摸，dock 本体在导航根后绘制仍在最上。

@@ -5,6 +5,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** 阅读配色投影键映射：类型/日夜后缀/清图残留与 Archive PreferKey 对齐。 */
@@ -22,7 +23,7 @@ class ArchiveThemeProjectionTest {
 
     @Test fun themeModeMapping() {
         fun mode(themeMode: String, hour: Int) =
-            ArchiveThemeProjection.prefsEntries(themeMode, hour, light, dark)["themeMode"]
+            ArchiveThemeProjection.prefsEntries(themeMode, hour, light = light, dark = dark)["themeMode"]
         assertEquals("1", mode("light", 23))
         assertEquals("2", mode("dark", 12))
         assertEquals("0", mode("system", 23))
@@ -33,7 +34,7 @@ class ArchiveThemeProjectionTest {
     }
 
     @Test fun dayNightKeysTypesAndValues() {
-        val entries = ArchiveThemeProjection.prefsEntries("dark", 12, light, dark)
+        val entries = ArchiveThemeProjection.prefsEntries("dark", 12, light = light, dark = dark)
         // 主色四键是 Int（ThemeConfig.putPrefInt），accent 与 primary 一致。
         assertEquals(light.primary.toArgb(), entries["colorPrimary"])
         assertEquals(light.primary.toArgb(), entries["colorAccent"])
@@ -63,14 +64,14 @@ class ArchiveThemeProjectionTest {
     }
 
     @Test fun backgroundImageResidueCleared() {
-        val entries = ArchiveThemeProjection.prefsEntries("system", 12, light, dark)
+        val entries = ArchiveThemeProjection.prefsEntries("system", 12, light = light, dark = dark)
         for (key in listOf(
             "backgroundImage", "backgroundImageNight",
             "bookInfoBackgroundImage", "bookInfoBackgroundImageNight",
             "panelBackgroundImage", "panelBackgroundImageNight",
             "panelBorderColor", "panelBorderColorNight"
         )) assertEquals(key, "", entries[key])
-        // themeMode + 底栏 7 键 + 日/夜各 19 键，不多不少。
+        // themeMode + 底栏 7 键 + 日/夜各 24 键（含 yzBlockAlpha），不多不少。
         assertEquals("floating", entries["bottomBarLayoutMode"])
         assertEquals("glass", entries["bottomBarEffectMode"])
         assertEquals("icon-text", entries["yzBottomBarLabelMode"])
@@ -78,12 +79,12 @@ class ArchiveThemeProjectionTest {
         assertEquals(true, entries["yzBottomBarSelectedTile"])
         assertEquals(true, entries["floatingBottomBarHideSearch"])
         assertEquals("liquid", entries["yzBottomBarStyle"])
-        assertEquals(46, entries.size)
+        assertEquals(56, entries.size)
     }
 
     @Test fun bottomBarDesignProjection() {
         val frosted = ArchiveThemeProjection.prefsEntries(
-            "dark", 12, light, dark,
+            "dark", 12, light = light, dark = dark,
             bottomBarStyle = "frosted", bottomBarLabelMode = "icon",
             bottomBarIconSize = "large", bottomBarSelectedTile = false)
         assertEquals("frosted", frosted["bottomBarEffectMode"])
@@ -91,7 +92,7 @@ class ArchiveThemeProjectionTest {
         assertEquals("large", frosted["yzBottomBarIconSize"])
         assertEquals(false, frosted["yzBottomBarSelectedTile"])
         val minimal = ArchiveThemeProjection.prefsEntries(
-            "dark", 12, light, dark, bottomBarStyle = "minimal",
+            "dark", 12, light = light, dark = dark, bottomBarStyle = "minimal",
             bottomBarLabelMode = "bogus", bottomBarIconSize = "bogus")
         assertEquals("solid", minimal["bottomBarEffectMode"])
         assertEquals("icon-text", minimal["yzBottomBarLabelMode"])
@@ -99,7 +100,7 @@ class ArchiveThemeProjectionTest {
     }
 
     @Test fun readBodyFollowColors() {
-        val entries = ArchiveThemeProjection.prefsEntries("dark", 12, light, dark)
+        val entries = ArchiveThemeProjection.prefsEntries("dark", 12, light = light, dark = dark)
         // 日间纸感：主题底向纸色混 45%，字色向底柔化 8%。
         assertEquals("#FFF7F4EE", entries["yzReadBg"])
         assertEquals("#FF262A30", entries["yzReadText"])
@@ -108,5 +109,39 @@ class ArchiveThemeProjectionTest {
         assertEquals("#FF0D1015", entries["yzReadBgNight"])
         assertEquals("#FFD2D4D8", entries["yzReadTextNight"])
         assertEquals("#FF8FB4FF", entries["yzReadAccentNight"])
+    }
+
+    @Test fun wallpaperProjectedToMainPagesOnly() {
+        val entries = ArchiveThemeProjection.prefsEntries(
+            "dark", 12, light = light, dark = dark,
+            wallpaperPath = "/data/wallpaper.jpg",
+            wallpaperOpacity = .78f, wallpaperBlur = 4f, wallpaperScrim = .12f,
+            blockOpacity = .5f)
+        // 书架/发现/书源背景日夜同图；夜间压暗+黑遮罩+模糊至少 6。
+        assertEquals("/data/wallpaper.jpg", entries["backgroundImage"])
+        assertEquals("/data/wallpaper.jpg", entries["backgroundImageNight"])
+        assertEquals(78, entries["yzWallpaperAlpha"])
+        assertEquals(56, entries["yzWallpaperAlphaNight"])
+        assertEquals(4, entries["backgroundImageBlurring"])
+        assertEquals(6, entries["backgroundImageNightBlurring"])
+        // 正文/书籍详情/面板不带图（正文 Activity 另有 imageBg=false）。
+        assertEquals("", entries["bookInfoBackgroundImage"])
+        assertEquals("", entries["panelBackgroundImageNight"])
+        // 区块清晰度 .5 烘进阅读卡色 alpha（0x80），日夜同值。
+        assertEquals(50, entries["yzBlockAlpha"])
+        assertEquals(50, entries["yzBlockAlphaNight"])
+        assertTrue(entries["themeCardColor"] in setOf("#80FFFFFF", "#7FFFFFFF"))
+        assertTrue(entries["themeCardColorNight"] in setOf("#801C2026", "#7F1C2026"))
+        // 无壁纸时卡色恒实色、yzBlockAlpha=100，不改变旧观感。
+        val plain = ArchiveThemeProjection.prefsEntries(
+            "dark", 12, light = light, dark = dark, blockOpacity = .5f)
+        assertEquals(100, plain["yzBlockAlpha"])
+        assertEquals("#FFFFFFFF", plain["themeCardColor"])
+        // 滑杆拉到最低，阅读卡保底 .35（0x59）防文字看不见。
+        val floor = ArchiveThemeProjection.prefsEntries(
+            "dark", 12, light = light, dark = dark,
+            wallpaperPath = "/data/wallpaper.jpg", blockOpacity = .05f)
+        assertEquals(35, floor["yzBlockAlpha"])
+        assertEquals("#59FFFFFF", floor["themeCardColor"])
     }
 }

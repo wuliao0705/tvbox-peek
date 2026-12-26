@@ -27,6 +27,8 @@ internal fun discoverBadges(
     val all = mutableListOf<dev.yingzhou.app.data.MediaBadge>()
     MediaBadges.scoreBadge(title.provider, title.rating, settings)?.let { all += it }
     all += MediaBadges.detect(title.title, title.extra, settings = settings)
+    // 多平台徽章与 forVod 同口径：extra 明写几个平台显几个。
+    all += MediaBadges.platformBadges(title.title, title.extra, settings = settings)
     MediaBadges.episodeBadge(title.extra, settings)?.let { ep ->
         all.removeAll { it.kind == dev.yingzhou.app.data.BadgeKind.UPDATING }
         all += ep

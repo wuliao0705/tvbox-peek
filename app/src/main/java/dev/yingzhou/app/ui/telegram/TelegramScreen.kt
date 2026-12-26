@@ -66,6 +66,7 @@ import dev.yingzhou.app.ui.yzEdgeBrush
 import dev.yingzhou.app.ui.yzPressScale
 import dev.yingzhou.app.ui.yzQuietBrush
 import dev.yingzhou.app.ui.yzSelectedBrush
+import dev.yingzhou.app.ui.yzLiquidGlassBackdrop
 import dev.yingzhou.app.ui.yzSelectedEdgeBrush
 import dev.yingzhou.app.ui.yzSheenBrush
 import dev.yingzhou.app.ui.medialist.MediaAction
@@ -110,7 +111,8 @@ fun TelegramScreen(onBack: () -> Unit) {
                     enabled = addingBusy.isBlank()) { adding = true }
             }
         }) { padding ->
-            Column(Modifier.fillMaxSize().padding(padding)) {
+            Column(Modifier.fillMaxSize().padding(padding)
+                .yzLiquidGlassBackdrop(MaterialTheme.colorScheme)) {
                 // 说明条（大升级骨架）：一行说明+私有授权直达，不再整卡占首屏；
                 // 频道多时下方本地搜索真过滤（不发请求）。
                 Row(Modifier.fillMaxWidth()
@@ -362,7 +364,8 @@ private fun TgChannelDetail(
             MediaAction(appGlyph("refresh"), "刷新", enabled = !loading) { load(null, false) }
         }
     }) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding)) {
+        Column(Modifier.fillMaxSize().padding(padding)
+                .yzLiquidGlassBackdrop(MaterialTheme.colorScheme)) {
             YzGlassCard(Modifier.fillMaxWidth()
                 .padding(horizontal = YzSpace.page, vertical = 6.dp),
                 contentPadding = 12.dp) {

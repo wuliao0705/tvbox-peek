@@ -2,9 +2,7 @@ package dev.yingzhou.app.ui.settings
 
 import dev.yingzhou.app.ui.yzLiquidGlassBackdrop
 
-import dev.yingzhou.app.ui.YzSwitch
 
-import dev.yingzhou.app.ui.appearance.yzGlassCard
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -25,17 +23,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import dev.yingzhou.app.convenience.ZoneVisibilityStore
-import dev.yingzhou.app.convenience.Zones
 import dev.yingzhou.app.ui.NavTabs
 import dev.yingzhou.app.ui.appearance.AppearanceBottomBarSection
 import dev.yingzhou.app.ui.appearance.AppearanceDisplaySection
@@ -47,7 +39,7 @@ import dev.yingzhou.app.ui.appearance.AppearanceStore
 import dev.yingzhou.app.ui.home.HomeViewModel
 import kotlin.math.roundToInt
 
-private val studioPages = listOf("主题库", "首页长什么样", "日夜与强调色", "壁纸", "字号 · 玻璃 · 防剧透", "底部导航栏")
+private val studioPages = listOf("主题库", "首页长什么样", "日夜与强调色", "壁纸", "字号 · 玻璃 · 防剧透", "底部导航栏", "网络壁纸库")
 
 /** 外观中心（优化14）：顶层按心智分组直达，仅主题库/首页布局两个子页。 */
 @Composable
@@ -56,23 +48,25 @@ fun AppearanceCenter(onBack: () -> Unit, homeVm: HomeViewModel) {
     val holder = rememberSaveableStateHolder()
     val focus = LocalFocusManager.current
     val nav = StudioNav(page = if (page == -1) -1 else page, back = {
-        if (page == -1) onBack() else page = -1
+        if (page == -1) onBack() else if (page == 6) page = 3 else page = -1
     }, select = { next ->
         focus.clearFocus()
         page = next.coerceIn(studioPages.indices)
     })
     BackHandler(enabled = page != -1) {
         focus.clearFocus()
-        page = -1
+        page = if (page == 6) 3 else -1
     }
     if (page == -1) StudioHub(nav) else holder.SaveableStateProvider(page) {
         when (page) {
             0 -> ThemeLibraryScreen(nav, homeVm)
             1 -> HomeThemeScreen(nav, homeVm)
             2 -> StudioSubPage(nav) { AppearanceThemeSection(it) }
-            3 -> StudioSubPage(nav) { AppearanceWallpaperSection(it) }
+            3 -> StudioSubPage(nav) { AppearanceWallpaperSection(it) { nav.select(6) } }
             4 -> StudioSubPage(nav) { AppearanceDisplaySection(it) }
             5 -> StudioSubPage(nav) { AppearanceBottomBarSection(it) }
+            6 -> StudioSubPage(nav, scroll = false) {
+                dev.yingzhou.app.ui.appearance.OnlineWallpaperSection(it, fullPage = true) }
             // 页号已 coerce 进 studioPages 范围，走到这里说明页表与分支脱节：
             // 明说不存在，绝不兜底进错页冒充。
             else -> StudioSubPage(nav) { StudioNote("页面不存在，请返回重试。") }
@@ -83,9 +77,8 @@ fun AppearanceCenter(onBack: () -> Unit, homeVm: HomeViewModel) {
 internal class StudioNav(val page: Int, val back: () -> Unit, val select: (Int) -> Unit)
 
 /**
- * 主题个性化（2026-12-25 预览收口）：入口列表，点一项进独立页，
- * 不再一页平铺大卡；不摆底栏区块预览/开关——底栏只主页/设置，
- * 阅读/直播/音乐/导入源装插件才多键（插件仓库管）。
+ * 主题个性化：两组入口列表（主题与布局/显示效果），点一项进
+ * 独立页；底栏启停与排序在「底部导航栏」子页。
  */
 @Composable
 private fun StudioHub(nav: StudioNav) {
@@ -128,21 +121,21 @@ private fun StudioHub(nav: StudioNav) {
                 SettingsValueRow("字号 · 玻璃 · 防剧透", "全 App 字号 · 液态玻璃 · 评分盲开",
                     "${(state.fontScale * 100).roundToInt()}%", icon = "font-size") { nav.select(4) }
                 SettingsDivider()
-                SettingsValueRow("底部导航栏", "样式 · 图标文字 · 选中效果",
-                    when (state.bottomBarStyle) {
-                        "frosted" -> "磨砂玻璃"; "minimal" -> "实色极简"; else -> "液态玻璃"
-                    }, icon = "layers") { nav.select(5) }
+                SettingsValueRow("底部导航栏", "样式 · 图标文字 · 功能启用与排序",
+                    "${NavTabs.HIDEABLE.count { it !in state.hiddenNav }}/" +
+                        "${NavTabs.HIDEABLE.size} 启用",
+                    icon = "layers") { nav.select(5) }
             }
-            StudioNote("底栏固定六键：主页、阅读、直播、音乐、导入源、设置。")
+            StudioNote("主页恒在最左、设置恒在最右；中间五键可在「底部导航栏」里启停与排序。")
         }
     }
 }
 
 @Composable
-private fun StudioSubPage(nav: StudioNav, content: @Composable (SnackbarHostState) -> Unit) {
+private fun StudioSubPage(nav: StudioNav, scroll: Boolean = true, content: @Composable (SnackbarHostState) -> Unit) {
     val snack = remember { SnackbarHostState() }
     StudioFrame(nav, snack) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+        Column(Modifier.fillMaxSize().then(if (scroll) Modifier.verticalScroll(rememberScrollState()) else Modifier)
             .padding(horizontal = dev.yingzhou.app.ui.YzSpace.page)
             .padding(top = SettingsVisualRules.PAGE_TOP_DP.dp,
                 bottom = 16.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current),
@@ -156,38 +149,7 @@ private fun themeModeLabel(mode: String) = when (mode) {
     "light" -> "浅色"; "dark" -> "深色"; "schedule" -> "定时日夜"; else -> "跟随系统"
 }
 
-/** 分组标题：心智分组名 + 一句说明里面有什么，不用猜。 */
-@Composable
-private fun StudioGroupTitle(title: String, summary: String) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(title, style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-        Text(summary, style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
 
-/** 子页入口行：当前值 + 里面有什么写在脸上，整行可点。 */
-@Composable
-private fun StudioEntryCard(title: String, subtitle: String, icon: ImageVector,
-    modifier: Modifier = Modifier, onClick: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    Row(modifier.yzGlassCard()
-        .clickable(role = Role.Button, onClick = onClick)
-        .heightIn(min = SettingsInnerPageRules.ROW_MIN_DP.dp).padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = SettingsVisualRules.ROW_PAD_V_DP.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Icon(icon, null, Modifier.size(20.dp), tint = colors.primary)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(title, style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold, color = colors.onSurface, maxLines = 1)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall,
-                color = colors.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        }
-        Icon(dev.yingzhou.app.ui.appGlyph("chevron"), null, Modifier.size(16.dp),
-            tint = colors.onSurfaceVariant.copy(alpha = .6f))
-    }
-}
 
 /**
  * 外观页框：页头与全 App 同一 ZoneSubHeader（强调线+眉题+大标题+返回胶囊），

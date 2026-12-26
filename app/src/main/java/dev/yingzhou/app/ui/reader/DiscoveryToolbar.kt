@@ -137,14 +137,15 @@ internal fun SourceFilterStrip(filters: DiscoveryFilters, values: Map<String,Str
         }
         var layoutOpen by remember { mutableStateOf(false) }
         Box {
-            Text("布局: ${if (twoColumns) "双列" else "紧凑"}",
+            // 标签报实际显示：双列偏好被窄屏/大字体压住时显示紧凑，不报假双列。
+            Text("布局: ${if (twoColumns && gridAllowed) "双列" else "紧凑"}",
                 Modifier.clip(RoundedCornerShape(8.dp))
                     .heightIn(min = 48.dp).selectable(false, true, Role.Button) { layoutOpen = true }
                     .padding(vertical = 12.dp),
                 style = MaterialTheme.typography.bodyMedium, color = c.onSurface, maxLines = 1)
             DropdownMenu(layoutOpen, { layoutOpen = false }) {
-                DropdownMenuItem(text = { Text(readerChoiceLabel("紧凑", !twoColumns)) }, onClick = { layoutOpen = false; onLayout(false) })
-                DropdownMenuItem(text = { Text(readerChoiceLabel("双列", twoColumns)) }, enabled = gridAllowed || twoColumns,
+                DropdownMenuItem(text = { Text(readerChoiceLabel("紧凑", !(twoColumns && gridAllowed))) }, onClick = { layoutOpen = false; onLayout(false) })
+                DropdownMenuItem(text = { Text(readerChoiceLabel("双列", twoColumns && gridAllowed)) }, enabled = gridAllowed,
                     onClick = { layoutOpen = false; onLayout(true) })
             }
         }

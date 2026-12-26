@@ -111,11 +111,10 @@ object AllEpisodesRules {
     fun toggleSynopsis(overrides: Set<Int>, index: Int): Set<Int> =
         if (index in overrides) overrides - index else overrides + index
 
-    /** 宫格列数：格最小约 72dp + 8dp 间距，3–6 列（宽屏多列不拉大格）。 */
-    fun gridColumns(availableWidthDp: Float): Int {
-        if (availableWidthDp <= 0f) return 4
-        return ((availableWidthDp + 8f) / 80f).toInt().coerceIn(3, 6)
-    }
+    /** 宫格列数：宫格是宽剧照卡（与选集卡同一 EpisodeStillCard，
+     *  带剧照+简介），竖屏 2 列、宽屏至多 4 列，不再小集号格。 */
+    fun gridColumns(availableWidthDp: Float): Int =
+        EpisodeCardRules.gridColumns(availableWidthDp)
 
     /**
      * 页头副标题：片名 · 共N集 · 更新备注 · 线路名，只拼真实

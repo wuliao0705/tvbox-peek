@@ -132,7 +132,8 @@ object PlayerReferenceChromeRules {
 
     /** 左右侧键与底部扩展键只在全屏摆，内嵌小窗保持紧凑不挤画面。 */
     fun showSideKeys(fullscreen: Boolean): Boolean = fullscreen
-    fun showSeekStepKeys(fullscreen: Boolean): Boolean = fullscreen
+    // -10/+10 竖横屏都摆左下（哥哥 2026-12-26：左下不能空）。
+    fun showSeekStepKeys(fullscreen: Boolean): Boolean = true
     fun showTimerKey(fullscreen: Boolean, timerActive: Boolean): Boolean =
         fullscreen || timerActive
 }
