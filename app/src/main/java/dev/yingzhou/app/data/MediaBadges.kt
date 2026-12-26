@@ -15,29 +15,40 @@ object MediaBadges {
     private val rules: List<Pair<BadgeKind, Regex>> = listOf(
         BadgeKind.K8 to Regex("(?i)(8k|4320p)"),
         BadgeKind.K4 to Regex("(?i)(4k|2160p|uhd)"),
+        BadgeKind.K2 to Regex("(?i)(\\b2k\\b|1440p)"),
         // 蓝光按既有口径归 1080P（站点蓝光多为 1080P 源，不另编一枚）。
         BadgeKind.P1080 to Regex("(?i)(1080p|fhd|蓝光)"),
         BadgeKind.P720 to Regex("(?i)720p"),
         BadgeKind.P480 to Regex("(?i)480p"),
         BadgeKind.HD to Regex("(?i)(高清|\\bhd\\b)"),
+        BadgeKind.SD to Regex("(?i)(标清|\\b360p\\b)"),
         BadgeKind.DOLBY_VISION to Regex("(?i)(杜比视界|dolby\\s*vision|\\bdovi\\b)"),
         BadgeKind.HDR10_PLUS to Regex("(?i)hdr10\\+"),
         BadgeKind.HDR10 to Regex("(?i)hdr10(?!\\+)"),
         BadgeKind.HDR to Regex("(?i)\\bhdr\\b(?!10)"),
         BadgeKind.HLG to Regex("(?i)\\bhlg\\b"),
+        BadgeKind.HDR_VIVID to Regex("(?i)(hdr\\s*vivid|菁彩)"),
         BadgeKind.H265 to Regex("(?i)(h\\.?265|hevc|x265)"),
         BadgeKind.H264 to Regex("(?i)(h\\.?264|avc|x264)"),
         BadgeKind.AV1 to Regex("(?i)\\bav1\\b"),
         BadgeKind.VP9 to Regex("(?i)\\bvp9\\b"),
+        BadgeKind.MKV to Regex("(?i)\\bmkv\\b"),
         BadgeKind.ATMOS to Regex("(?i)(atmos|杜比全景声)"),
         // Dolby 通用：杜比视界/全景声已单独成枚，不再重复出一枚 Dolby。
-        BadgeKind.DOLBY to Regex("(?i)(dolby(?!\\s*(vision|atmos))|杜比(?!视界|全景声))"),
-        BadgeKind.DTS to Regex("(?i)\\bdts(-hd|-x)?\\b"),
+        BadgeKind.DOLBY to Regex("(?i)(dolby(?!\\s*(vision|atmos|digital))|杜比(?!视界|全景声|数字))"),
+        BadgeKind.DTSX to Regex("(?i)\\bdts[:\\- ]?x\\b"),
+        BadgeKind.DTS to Regex("(?i)\\bdts(-hd)?\\b(?![:\\- ]?x)"),
+        BadgeKind.EAC3 to Regex("(?i)(e-?ac-?3|\\bddp\\b|杜比数字\\+|dolby\\s*digital\\s*plus)"),
+        BadgeKind.AC3 to Regex("(?i)((?<!e)(?<!e-)\\bac-?3\\b|杜比数字(?!\\+)|dolby\\s*digital(?!\\s*plus))"),
+        BadgeKind.MP3 to Regex("(?i)\\bmp3\\b"),
+        BadgeKind.OPUS to Regex("(?i)\\bopus\\b"),
         BadgeKind.TRUEHD to Regex("(?i)true\\s?hd"),
         BadgeKind.AAC to Regex("(?i)\\baac\\b"),
         BadgeKind.FLAC to Regex("(?i)\\bflac\\b"),
         BadgeKind.CH_7_1 to Regex("(?i)7\\.1\\s*(声道|ch|channel)"),
         BadgeKind.CH_5_1 to Regex("(?i)5\\.1\\s*(声道|ch|channel)"),
+        BadgeKind.CH_2_0 to Regex("(?i)2\\.0\\s*(声道|ch|channel)"),
+        BadgeKind.STEREO to Regex("(?i)(立体声|\\bstereo\\b)"),
         BadgeKind.ZH_SUB to Regex("(中字|简繁|繁中|简中|中文字幕)"),
         BadgeKind.EN_SUB to Regex("(英字|英文字幕)"),
         BadgeKind.BILINGUAL to Regex("(双语|中英双字|双字)"),
@@ -46,6 +57,11 @@ object MediaBadges {
         BadgeKind.JAPANESE to Regex("(日语|日配)"),
         BadgeKind.KOREAN to Regex("(韩语|韩配)"),
         BadgeKind.ENGLISH to Regex("(英语|英文配音)"),
+        BadgeKind.THAI to Regex("(泰语|泰配)"),
+        BadgeKind.FRENCH to Regex("(法语|法配)"),
+        BadgeKind.NO_SUB to Regex("(无字幕|生肉)"),
+        BadgeKind.EMBEDDED_SUB to Regex("(内嵌字幕|内封字幕)"),
+        BadgeKind.HARD_SUB to Regex("(?<!内嵌)(?<!内封)硬字幕"),
         BadgeKind.FINISHED to Regex("(完结|全集)"),
         BadgeKind.UPDATING to Regex("(更新至|连载中)"),
         BadgeKind.REMUX to Regex("(?i)(原盘|remux|\\biso\\b)"),
@@ -54,6 +70,18 @@ object MediaBadges {
         BadgeKind.HFR to Regex("(?i)(60\\s*fps|60帧|120\\s*fps|120帧|高帧率|\\bhfr\\b)"),
         BadgeKind.BIT10 to Regex("(?i)(10\\s*-?\\s*bit|10位)"),
         BadgeKind.IMAX to Regex("(?i)\\bimax\\b"),
+        // 版本/状态：站源备注明写才认，不从片名猜剧情属性。
+        BadgeKind.PREVIEW to Regex("(预告片|先导预告)"),
+        BadgeKind.EARLY to Regex("(抢先版|抢先观看)"),
+        BadgeKind.CAM to Regex("(?i)(枪版|hdtc|\\btc版|\\bts版|\\bcam\\b)"),
+        BadgeKind.UNCUT to Regex("(未删减|无删减)"),
+        BadgeKind.DIRECTORS_CUT to Regex("(导演剪辑|导剪版)"),
+        BadgeKind.EXTENDED to Regex("加长版"),
+        BadgeKind.RESTORED to Regex("(修复版|重制版)"),
+        BadgeKind.THREE_D to Regex("(?i)((?<![0-9a-z])3d(?![0-9a-z])|三维版)"),
+        BadgeKind.EXCLUSIVE to Regex("独家"),
+        BadgeKind.PREMIERE to Regex("首播"),
+        BadgeKind.SHORT_DRAMA to Regex("(微短剧|短剧)"),
     )
 
     // 台湾分级：明写级名，或「分级 12+」式年龄标；不从片名数字猜。
@@ -138,22 +166,39 @@ object MediaBadges {
         return MediaBadge(BadgeKind.ORIGIN, first)
     }
 
-    /** 平台徽章：只认明写的流媒体平台名（Netflix/Disney+/HBO/Apple TV+/Prime Video）。 */
+    /** 平台徽章（多平台）：只认明写的平台名，写了几个显几个（同平台去重）。 */
+    fun platformBadges(
+        vararg texts: String,
+        settings: BadgeSettings = BadgeSettingsState.current,
+    ): List<MediaBadge> {
+        if (!settings.normalized().isKindEnabled(BadgeKind.PLATFORM)) return emptyList()
+        val joined = texts.joinToString(" ")
+        if (joined.isBlank()) return emptyList()
+        return listOf(
+            Regex("优酷|youku", RegexOption.IGNORE_CASE) to "优酷",
+            Regex("腾讯视频") to "腾讯视频",
+            Regex("爱奇艺|iqiyi", RegexOption.IGNORE_CASE) to "爱奇艺",
+            Regex("芒果\\s*tv|芒果tv", RegexOption.IGNORE_CASE) to "芒果TV",
+            Regex("哔哩哔哩|bilibili|\\bb站", RegexOption.IGNORE_CASE) to "哔哩哔哩",
+            Regex("(?i)netflix") to "Netflix",
+            Regex("(?i)disney\\s*\\+") to "Disney+",
+            Regex("(?i)hbo\\s*max") to "Max",
+            Regex("(?i)\\bhbo\\b(?!\\s*max)") to "HBO",
+            Regex("(?i)apple\\s*tv\\s*\\+") to "Apple TV+",
+            Regex("(?i)prime\\s*video") to "Prime Video",
+            Regex("(?i)\\byoutube\\b") to "YouTube",
+            Regex("(?i)\\bhulu\\b") to "Hulu",
+            Regex("(?i)paramount\\s*\\+") to "Paramount+",
+            Regex("(?i)\\bpeacock\\b") to "Peacock",
+        ).filter { it.first.containsMatchIn(joined) }
+            .map { MediaBadge(BadgeKind.PLATFORM, it.second) }
+    }
+
+    /** 平台徽章（单枚兼容入口）：多平台时取首枚。 */
     fun platformBadge(
         vararg texts: String,
         settings: BadgeSettings = BadgeSettingsState.current,
-    ): MediaBadge? {
-        val joined = texts.joinToString(" ")
-        val label = listOf(
-            Regex("(?i)netflix") to "Netflix",
-            Regex("(?i)disney\\s*\\+") to "Disney+",
-            Regex("(?i)\\bhbo\\b") to "HBO",
-            Regex("(?i)apple\\s*tv\\s*\\+") to "Apple TV+",
-            Regex("(?i)prime\\s*video") to "Prime Video",
-        ).firstOrNull { it.first.containsMatchIn(joined) }?.second ?: return null
-        if (!settings.normalized().isKindEnabled(BadgeKind.PLATFORM)) return null
-        return MediaBadge(BadgeKind.PLATFORM, label)
-    }
+    ): MediaBadge? = platformBadges(*texts, settings = settings).firstOrNull()
 
     /** 年份徽章：只认 vod_year 明写的四位年份（1900–2099）。 */
     fun yearBadge(
@@ -177,6 +222,12 @@ object MediaBadges {
                 raw.replace(Regex("(?i)\\s*(分钟|min)$"), "") + "分钟"
             Regex("^\\d+\\s*小时(\\d+\\s*分?)?$").matches(raw) ->
                 raw.replace(" ", "")
+            Regex("^\\d{1,2}:\\d{2}(:\\d{2})?$").matches(raw) -> {
+                val parts = raw.split(":").map { it.toInt() }
+                val mins = if (parts.size == 3) parts[0] * 60 + parts[1]
+                    else parts[0]
+                if (mins in 1..600) mins.toString() + "分钟" else return null
+            }
             Regex("^\\d{1,3}$").matches(raw) &&
                 (raw.toIntOrNull() ?: 0) in 1..600 -> raw + "分钟"
             else -> return null
@@ -203,8 +254,8 @@ object MediaBadges {
         settings: BadgeSettings = BadgeSettingsState.current,
     ): MediaBadge? {
         val label = listOf(
-            Regex("更新至第?\\s*\\d+\\s*集"), Regex("全\\s*\\d+\\s*集"),
-            Regex("第\\s*\\d+\\s*集"),
+            Regex("更新至第?\\s*\\d+\\s*[集话]"), Regex("全\\s*\\d+\\s*[集话]"),
+            Regex("第\\s*\\d+\\s*[集话]"),
         ).firstNotNullOfOrNull { it.find(remarks)?.value?.replace(" ", "") }
             ?: return null
         if (!settings.normalized().isKindEnabled(BadgeKind.EPISODES)) return null
@@ -226,13 +277,13 @@ object MediaBadges {
         scoreBadge("douban", vod.vodDoubanScore, s)?.let { all += it }
         scoreBadge("site", vod.vodScore, s)?.let { all += it }
         all += detect(vod.vodName, vod.vodRemarks, vod.vodPlayFrom,
-            vod.vodLang, settings = s)
+            vod.vodLang, vod.vodClass, vod.typeName, settings = s)
         originBadge(vod.vodArea, s)?.let { all += it }
         yearBadge(vod.vodYear, s)?.let { all += it }
         durationBadge(vod.vodDuration, s)?.let { all += it }
         genreBadge(vod.vodClass, s)?.let { all += it }
-        platformBadge(vod.vodName, vod.vodRemarks, vod.vodPlayFrom,
-            settings = s)?.let { all += it }
+        all += platformBadges(vod.vodName, vod.vodRemarks, vod.vodPlayFrom,
+            vod.vodClass, vod.typeName, settings = s)
         val episode = episodeBadge(vod.vodRemarks, s)
         if (episode != null) {
             all.removeAll { it.kind == BadgeKind.UPDATING }

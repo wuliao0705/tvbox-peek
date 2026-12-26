@@ -2,8 +2,9 @@ package dev.yingzhou.app.plugin
 
 // 作者：无聊
 // 2026-12-25 删插件模式：阅读/直播/音乐/导入源是随包原生区块，
-// 与主页/设置组成底栏固定六键（序同 NavTabs.ALL），原生直达、
-// 不可停用、不可隐藏；存量 hidden_nav/disabledBuiltin 一律忽略。
+// 与主页/设置组成底栏七键（序同 NavTabs.ALL），原生直达。
+// 2026-12-26 哥哥定底栏功能启用开关：四专区可停用摘键
+// （hidden_nav 停用集），主页/设置恒在。
 // 本注册表只作区块声明登记（入口/权限/版本/区块内底栏），
 // 不再决定根底栏显隐。外来插件区块仍登记于此（启停口径不变）。
 //
@@ -41,7 +42,7 @@ data class ZoneModuleDecl(
     val capabilities: Set<String>,
     /** 区块内底栏页签（不含末位「返回主页」，宿主统一补）。 */
     val bottomTabs: List<ZoneBottomTab>,
-    /** 可否停用摘入口；内置六键（主页/阅读/直播/音乐/导入源/设置）恒 false。 */
+    /** 可否停用摘入口；四专区 true（底栏功能启用开关），主页/设置 false。 */
     val canDisable: Boolean,
     /** 停用是否保留数据：内置与插件停用均保留（插件卸载才删 KV）。 */
     val dataRetainedOnDisable: Boolean = true,
@@ -60,8 +61,8 @@ object ZoneModules {
 
     /**
      * 内置区块清单（以现有代码为准）：主页/设置为宿主核心，
-     * 阅读/直播/音乐/导入源为原生区块；六者即底栏固定六键，
-     * 顺序与 NavTabs.ALL 一致，全部不可停用、不可隐藏。
+     * 阅读/直播/音乐/导入源/海阔为原生区块；七者即底栏七键，
+     * 顺序与 NavTabs.ALL 一致，五专区可停用、主页/设置恒在。
      * bottomTabs 与各区块实际 GlassBottomBar 页签一致，单测钉死防漂移。
      * 版本随 App（调用方传 BuildConfig.VERSION_NAME）。
      */
@@ -79,7 +80,7 @@ object ZoneModules {
             version = appVersion, permissions = setOf("network", "storage", "reading"),
             capabilities = setOf("browse", "chapters", "content"),
             bottomTabs = listOf(tab("书架", "bookmark"), tab("发现", "compass"), tab("书源", "source")),
-            canDisable = false,
+            canDisable = true,
         ),
         ZoneModuleDecl(
             zoneId = "live", ownerId = "builtin:live", title = "直播", icon = "live",
@@ -90,7 +91,7 @@ object ZoneModules {
                 tab("频道", "live"), tab("收藏", "heart"),
                 tab("最近", "history"), tab("源管理", "source"),
             ),
-            canDisable = false,
+            canDisable = true,
         ),
         ZoneModuleDecl(
             zoneId = "music", ownerId = "builtin:music", title = "音乐", icon = "headphones",
@@ -101,7 +102,7 @@ object ZoneModules {
                 tab("发现", "compass"), tab("榜单", "chart"),
                 tab("歌单", "list"), tab("我的", "user"),
             ),
-            canDisable = false,
+            canDisable = true,
         ),
         ZoneModuleDecl(
             zoneId = "drama", ownerId = "builtin:drama", title = "导入源", icon = "film",
@@ -109,7 +110,15 @@ object ZoneModules {
             version = appVersion, permissions = setOf("network", "storage", "playback"),
             capabilities = setOf("browse", "detail", "play"),
             bottomTabs = listOf(tab("精选", "compass"), tab("浏览", "film"), tab("收藏", "bookmark")),
-            canDisable = false,
+            canDisable = true,
+        ),
+        ZoneModuleDecl(
+            zoneId = "haikuo", ownerId = "builtin:haikuo", title = "海阔", icon = "grid",
+            order = 45, kind = ZoneModuleKind.BUILTIN, form = ZoneModuleForm.NATIVE_BUNDLED,
+            version = appVersion, permissions = setOf("network", "storage", "playback"),
+            capabilities = setOf("browse", "search", "detail", "play"),
+            bottomTabs = listOf(tab("小程序", "grid"), tab("最近", "history"), tab("导入", "download")),
+            canDisable = true,
         ),
         ZoneModuleDecl(
             zoneId = "settings", ownerId = "builtin:settings", title = "设置", icon = "settings",
@@ -148,9 +157,10 @@ object ZoneModules {
     }
 
     /**
-     * 同一注册表：内置固定六键 + 外来插件区块，按 order→标题排序。
-     * disabledBuiltin 为存量 hidden_nav 兼容参数：内置 canDisable
-     * 恒 false，停用集一律不生效，六键恒启用、不可摘。
+     * 同一注册表：内置七键 + 外来插件区块，按 order→标题排序。
+     * disabledBuiltin 为底栏功能启用开关的停用集（hidden_nav）：
+     * 阅读/直播/音乐/导入源/海阔 canDisable=true，停用即摘根底栏键；
+     * 主页/设置恒启用。
      */
     fun registry(
         appVersion: String,
@@ -167,7 +177,7 @@ object ZoneModules {
             compareBy({ it.decl.order }, { it.decl.title }, { it.decl.zoneId }))
     }
 
-    /** 根底栏固定六键（序同 NavTabs.ALL）；插件区块走附加项限额。 */
+    /** 根底栏可见键（序同 NavTabs.ALL，停用摘键）；插件区块走附加项限额。 */
     fun rootBarKeys(states: List<ZoneModuleState>): List<String> =
         states.filter { it.enabled && it.decl.kind != ZoneModuleKind.PLUGIN }
             .sortedBy { it.decl.order }
@@ -200,7 +210,7 @@ object ZoneModules {
     fun disableNote(decl: ZoneModuleDecl): String = when (decl.kind) {
         ZoneModuleKind.HOST_CORE -> "宿主核心常驻，停用会把自己锁在外面，故不可停用"
         ZoneModuleKind.BUILTIN ->
-            "原生区块固定底栏直达，不可停用、不可隐藏；代码随包"
+            "原生区块可在底栏功能启用开关停用摘键，数据保留；代码随包"
         ZoneModuleKind.PLUGIN ->
             "停用摘入口，脚本与数据保留、再启用装回；卸载才删脚本与私有数据"
     }

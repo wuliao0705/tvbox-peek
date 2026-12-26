@@ -45,7 +45,8 @@ object YzGlassSpec {
 
 /** 玻璃金选中面：亮金受光→主色→深金收尾，带透明度梯度透出底光。 */
 fun yzLiquidGoldBrush(colors: ColorScheme, panelAlpha: Float = 1f): Brush {
-    val a = (panelAlpha + .10f).coerceAtMost(1f)
+    // 选中金面保底 .55，与 yzSelectedBrush 同口径防字看不见。
+    val a = (panelAlpha + .10f).coerceIn(.55f, 1f)
     return Brush.linearGradient(
         listOf(
             lerp(colors.primary, Color.White, .38f).copy(alpha = .96f * a),
@@ -79,22 +80,29 @@ fun yzLiquidPanelBrush(colors: ColorScheme, panelAlpha: Float = 1f): Brush =
     )
 
 /** 左上斜向受光层。 */
-fun yzLiquidSheenBrush(strong: Boolean = false): Brush = Brush.linearGradient(
-    listOf(
-        Color.White.copy(alpha = if (strong) .20f else .13f),
-        Color.White.copy(alpha = .04f),
-        Color.Transparent,
-    ),
-)
+fun yzLiquidSheenBrush(strong: Boolean = false): Brush {
+    // 高光层随区块清晰度缩放：区块调透时不留一层奶白雾遮壁纸。
+    val a = dev.yingzhou.app.ui.appearance.BlockAlphaState.floatValue
+    return Brush.linearGradient(
+        listOf(
+            Color.White.copy(alpha = (if (strong) .20f else .13f) * a),
+            Color.White.copy(alpha = .04f * a),
+            Color.Transparent,
+        ),
+    )
+}
 
 /** 底缘主色微光层。 */
-fun yzLiquidGlowBrush(colors: ColorScheme): Brush = Brush.verticalGradient(
-    listOf(
-        Color.Transparent,
-        colors.primary.copy(alpha = .05f),
-        colors.primary.copy(alpha = .12f),
-    ),
-)
+fun yzLiquidGlowBrush(colors: ColorScheme): Brush {
+    val a = dev.yingzhou.app.ui.appearance.BlockAlphaState.floatValue
+    return Brush.verticalGradient(
+        listOf(
+            Color.Transparent,
+            colors.primary.copy(alpha = .05f * a),
+            colors.primary.copy(alpha = .12f * a),
+        ),
+    )
+}
 
 /** 渐变高光描边：顶缘白→侧缘主色发丝→底缘主色。 */
 fun yzLiquidEdgeBrush(colors: ColorScheme, selected: Boolean = false): Brush {

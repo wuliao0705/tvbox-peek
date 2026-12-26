@@ -909,22 +909,26 @@ class PlaybackService : MediaSessionService() {
         val preferred = KernelOptionsStore(this).read().preferredKernel
         // 回退链候选=可用且启用（停用的内核插件不进链）。
         val available = KernelRegistry.usableIds(this)
-        val next = KernelFallbackRules.decide(error.errorCodeName, kernel.id,
-            preferred, viaFallback, fallbackTried, available) ?: return false
-        fallbackTried += kernel.id; fallbackTried += next
-        trace("内核自动回退", text = "${kernel.id}->$next ${error.errorCodeName}", level = "WARN")
-        return switchKernel(next, fromFallback = true).fold(
-            onSuccess = {
+        // 下一核创建/准备同步失败（如 native 库加载失败）不等于链
+        // 尽头：switchKernel 已恢复原核，这里把失败核记入 tried
+        // 继续试链上再下一核，不等原核重新报错绕一圈才轮到它。
+        while (true) {
+            val next = KernelFallbackRules.decide(error.errorCodeName, kernel.id,
+                preferred, viaFallback, fallbackTried, available) ?: return false
+            fallbackTried += kernel.id; fallbackTried += next
+            trace("内核自动回退", text = "${kernel.id}->$next ${error.errorCodeName}", level = "WARN")
+            val result = switchKernel(next, fromFallback = true)
+            if (result.isSuccess) {
                 viaFallback = true; fallbackAutoSwitched = true
                 toast("当前内核解不了这个编码，已自动切换 " +
                     "${KernelFallbackRules.displayName(next)} 内核")
-                true
-            },
-            onFailure = {
-                trace("内核自动回退失败", text = it.javaClass.simpleName, level = "WARN")
-                false
-            },
-        )
+                return true
+            }
+            trace("内核自动回退失败", text = result.exceptionOrNull()?.javaClass?.simpleName.orEmpty(),
+                level = "WARN")
+            // 原核恢复失败/服务状态已变时不再继续折腾，发布原错误。
+            if (destroyed || transitioning || current !== item) return false
+        }
     }
 
     /**

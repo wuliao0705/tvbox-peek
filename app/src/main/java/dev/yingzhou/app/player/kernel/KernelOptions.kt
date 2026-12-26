@@ -153,30 +153,66 @@ object KernelRegistry {
     // capabilities 被回退链/换核/设置页高频调用也不重复 load。
     @Volatile private var ijkNativeLoadable: Boolean? = null
 
-    private fun ijkAvailable(): Boolean {
+    private fun ijkAvailable(context: Context): Boolean {
         if (!classPresent("tv.danmaku.ijk.media.player.IjkMediaPlayer")) return false
         ijkNativeLoadable?.let { return it }
         return synchronized(this) {
-            ijkNativeLoadable ?: dev.yingzhou.app.player.IjkKernel.nativeLoadable()
-                .also { ijkNativeLoadable = it }
+            ijkNativeLoadable ?: run {
+                // 探测就是真 load .so：先落崩溃标记（软解口径，加载
+                // 崩溃直接整核隔离），否则加载期 SIGSEGV 无标记，
+                // 设置页/回退链每次进程启动都再探再崩。
+                val guard = dev.yingzhou.app.player.IjkCrashGuard(context)
+                val attempt = guard.beginAttemptIfIdle(hardwareDecoding = false)
+                try {
+                    dev.yingzhou.app.player.IjkKernel.nativeLoadable()
+                } finally {
+                    guard.clearAttempt(attempt)
+                }
+            }.also { ijkNativeLoadable = it }
         }
     }
 
     fun capabilities(context: Context): List<KernelCapability> {
-        val ijkOk = ijkAvailable()
+        // 原生崩溃隔离：软解也崩过则整核不可用，自动选核/回退链/
+        // 杜比自动切都不再选 IJK；硬解崩过仍可用但强制软解。
+        // 隔离判定必须在 native 探测之前：整核隔离时连 .so 都不许
+        // 再 load（旧版先探测，隔离拦不住加载期崩溃循环）。
+        val ijkGuardLevel = dev.yingzhou.app.player.IjkCrashGuard(context).level()
+        val mpvGuardLevel = dev.yingzhou.app.player.MpvCrashGuard(context).level()
+        val ijkOk = !dev.yingzhou.app.player.IjkCrashGuardRules
+            .kernelQuarantined(ijkGuardLevel) && ijkAvailable(context)
         val disabled = KernelOptionsStore(context).disabledKernels()
         return listOf(
             KernelCapability("exo", "Exo / Media3（默认）", true,
                 "系统硬件 / 软件解码 · HLS / DASH / 字幕 · 起播最快",
                 enabled = true),
-            KernelCapability("ijk", "IJKPlayer", true,
-                if (ijkOk) "FFmpeg 软解 + MediaCodec · 直播/老格式兼容 · 失败自动回退"
-                else "FFmpeg 软解 + MediaCodec · 点选后真尝试加载，失败自动回退",
+            KernelCapability("ijk", "IJKPlayer",
+                // 可用性必须含 native 真能加载：旧版只看隔离，.so 加载
+                // 失败仍报可用，回退链选中后 create 抛错、链被迫绕行；
+                // 设置页也对用户说谎。probe 是真 load，失败即不可用。
+                ijkOk &&
+                    !dev.yingzhou.app.player.IjkCrashGuardRules.kernelQuarantined(ijkGuardLevel),
+                when {
+                    dev.yingzhou.app.player.IjkCrashGuardRules.kernelQuarantined(ijkGuardLevel) ->
+                        "上次原生崩溃已隔离 · 自动使用其他内核 · 更新版本或 7 天后解除"
+                    !ijkOk -> "native 库无法加载（本机 ABI/页大小不兼容）· 自动使用其他内核"
+                    !dev.yingzhou.app.player.IjkCrashGuardRules.allowsHardware(ijkGuardLevel) ->
+                        "上次硬解原生崩溃 · 已强制软解 · 失败自动回退"
+                    else -> "FFmpeg 软解 + MediaCodec · 直播/老格式兼容 · 失败自动回退"
+                },
                 enabled = KernelPlugins.isEnabled("ijk", disabled)),
             KernelCapability("mpv", "MPV",
                 android.os.Build.VERSION.SDK_INT >= 26 &&
-                    classPresent("dev.jdtech.mpv.MPVLib"),
-                "libmpv + FFmpeg · gpu-next 修杜比视界/HDR 偏色 · MKV/ASS/多音轨最强 · 需 Android 8.0+ · 失败自动回退",
+                    classPresent("dev.jdtech.mpv.MPVLib") &&
+                    !dev.yingzhou.app.player.NativeCrashGuardRules.kernelQuarantined(mpvGuardLevel),
+                when {
+                    dev.yingzhou.app.player.NativeCrashGuardRules.kernelQuarantined(mpvGuardLevel) ->
+                        "上次原生崩溃已隔离 · 自动使用其他内核 · 更新版本或 7 天后解除"
+                    !dev.yingzhou.app.player.NativeCrashGuardRules.allowsHardware(mpvGuardLevel) ->
+                        "上次硬解原生崩溃 · 已强制软解 · 失败自动回退"
+                    else ->
+                        "libmpv + FFmpeg · gpu-next 修杜比视界/HDR 偏色 · MKV/ASS/多音轨最强 · 需 Android 8.0+ · 失败自动回退"
+                },
                 enabled = KernelPlugins.isEnabled("mpv", disabled)),
         )
     }
@@ -195,10 +231,16 @@ object KernelRegistry {
         }
         return when (target) {
             "ijk" -> {
-                check(ijkAvailable()) { "IJK native 库无法加载，已回退 Exo" }
+                check(!dev.yingzhou.app.player.IjkCrashGuard(context).kernelQuarantined()) {
+                    "IJK 上次原生崩溃已隔离，已回退 Exo"
+                }
+                check(ijkAvailable(context)) { "IJK native 库无法加载，已回退 Exo" }
                 dev.yingzhou.app.player.IjkKernel(context, options)
             }
             "mpv" -> {
+                check(!dev.yingzhou.app.player.MpvCrashGuard(context).kernelQuarantined()) {
+                    "MPV 上次原生崩溃已隔离，已回退 Exo"
+                }
                 require(android.os.Build.VERSION.SDK_INT >= 26) { "MPV 内核需 Android 8.0+" }
                 dev.yingzhou.app.player.MpvKernel(context, options)
             }

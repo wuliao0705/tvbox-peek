@@ -65,6 +65,18 @@ class SubscriptionRepository(private val context: Context, private val settings:
         }
     }
     suspend fun awaitLoaded() { loaded.await() }
+
+    /** 导入取消标记：editDocument 持 mutex 全程，标记在锁内清零、镜像循环
+     *  每跳检查。只掐在飞 call 不够——下一镜像的 download() 会复位传输层
+     *  取消标记继续转；猫源展开（libnode/bundle 下载）不在传输层，也要掐。 */
+    @Volatile private var importCancelRequested = false
+
+    /** 取消正在进行的接口导入下载（返回键/取消键真退出，不等镜像阶梯转完）。 */
+    fun cancelActiveDownloads() {
+        importCancelRequested = true
+        resources.cancelActiveDownloads()
+        dev.yingzhou.app.catnode.CatNodeRuntime.cancelActiveDownloads()
+    }
     fun all(): List<SubscriptionConfig> = _state.value.configs
 
     // 优化23：站点表/索引按 configs 列表引用缓存。旧版 sites() 每次
@@ -210,6 +222,12 @@ class SubscriptionRepository(private val context: Context, private val settings:
     private suspend fun editDocument(id: String, label: String, url: String, document: SubscriptionDownload?): SubscriptionConfig {
         awaitLoaded()
         return withContext(Dispatchers.IO) { mutex.withLock {
+            // 新一次导入/更新开始（已拿到锁，旧导入必已退出）：清取消标记。
+            importCancelRequested = false
+            // 猫源展开代次在导入开始时捕获：展开排队等猫源 mutex 期间
+            // 用户取消，catalog 拿到锁即抛取消，不把 90 秒展开跑完。
+            val catGeneration = dev.yingzhou.app.catnode.CatNodeRuntime
+                .currentCancelGeneration()
             var stage = "地址"
             try {
                 // 粘贴清洗（整段文字/全角/零宽/换行）+ 中文域名规范化后再校验与下载
@@ -221,7 +239,29 @@ class SubscriptionRepository(private val context: Context, private val settings:
                     throw SubscriptionFailure("重复", "DUPLICATE", "该地址已存在，请编辑或更新已有接口")
                 val name = checkedLabel(label)
                 stage = "下载"
-                val downloaded = document ?: resources.download(target, emptyMap(), SubscriptionDocument.MAX_BYTES)
+                val downloaded = document ?: run {
+                    // 猫源地址导入即走镜像阶梯：9280 TLS 被掐、raw 国内断连时
+                    // 逐镜像重试（kstore 双域名/jsDelivr/gh 代理），原链优先。
+                    var last: Exception? = null; var got: SubscriptionDownload? = null
+                    for (candidate in CatNodeSource.mirrorUrls(target)) {
+                        // 取消必须真停：旧版 catch(Exception) 把 CancellationException
+                        // 也吞了继续试下一个镜像，导入一直转、返回键没反应。
+                        // 标记与协程双查：只掐 call 时下一镜像会复位传输层标记。
+                        if (importCancelRequested) throw CancellationException("导入已取消")
+                        currentCoroutineContext().ensureActive()
+                        try { got = resources.download(candidate, emptyMap(),
+                            SubscriptionDocument.MAX_BYTES, useMirrors = false); break }
+                        catch (e: CancellationException) { throw e }
+                        catch (e: Exception) {
+                            last = e
+                            // 超限换镜像还是同一份文件，不再逐个试满阶梯。
+                            if ((e as? SubscriptionFailure)?.code == "TOO_LARGE") break
+                        }
+                    }
+                    if (importCancelRequested) throw CancellationException("导入已取消")
+                    currentCoroutineContext().ensureActive()
+                    got ?: throw (last ?: SubscriptionFailure("下载", "CONNECTION", "下载失败"))
+                }
                 val bytes = downloaded.bytes
                 stage = "格式"
                 val parsed = SubscriptionParser.parse(downloaded.url, downloaded.text(), name).copy(
@@ -248,6 +288,9 @@ class SubscriptionRepository(private val context: Context, private val settings:
                 val catPlaceholders = parsed.sites.filter {
                     it.kind == AdapterKind.CAT_NODE && it.raw.optString("yzCatBundle").isBlank() }
                 if (catPlaceholders.isNotEmpty()) {
+                    // 解析期间按了取消就别再启动 Node 展开。
+                    if (importCancelRequested) throw CancellationException("导入已取消")
+                    currentCoroutineContext().ensureActive()
                     val catResult = runCatching {
                         val expandedSites = org.json.JSONArray()
                         parsed.sites.filter { it.kind != AdapterKind.CAT_NODE }
@@ -257,7 +300,7 @@ class SubscriptionRepository(private val context: Context, private val settings:
                             val md5 = placeholder.raw.optString("yzCatMd5")
                                 .ifBlank { parsed.raw.optString("yzCatNodeMd5") }
                             val (base, catalog) = dev.yingzhou.app.catnode.CatNodeRuntime
-                                .catalog(context, jsUrl, md5)
+                                .catalog(context, jsUrl, md5, catGeneration)
                             val doc = CatNodeSource.expandedDocument(base, jsUrl, md5, catalog)
                             val arr = doc.getJSONArray("sites")
                             for (i in 0 until arr.length()) expandedSites.put(arr.getJSONObject(i))
@@ -269,6 +312,10 @@ class SubscriptionRepository(private val context: Context, private val settings:
                     }
                     // 展开失败不再静默：原因落盘到配置与占位站，导入摘要可见，
                     // 占位站保留，打开时 align 重试展开。
+                    if (catResult.exceptionOrNull() is CancellationException)
+                        throw catResult.exceptionOrNull() as CancellationException
+                    if (importCancelRequested) throw CancellationException("导入已取消")
+                    currentCoroutineContext().ensureActive()
                     catResult.exceptionOrNull()?.let { failure ->
                         val reason = (failure as? dev.yingzhou.app.data.YingzhouException)?.message
                             ?: failure.message ?: "未知错误"
@@ -298,6 +345,10 @@ class SubscriptionRepository(private val context: Context, private val settings:
                 val next = effective.copy(id = stable, sites = effective.sites.map { child ->
                     child.copy(id = "sub:$stable:${SubscriptionParser.hash(child.key).take(20)}", groupId = stable)
                 })
+                // 提交前最后一查：取消落在解析/预检期间时绝不落盘，
+                // 否则 UI 已报「已取消导入」配置却悄悄进来了。
+                if (importCancelRequested) throw CancellationException("导入已取消")
+                currentCoroutineContext().ensureActive()
                 // Content-addressed payload is staged before the single index commit; old bytes stay intact.
                 stage = "保存"
                 // 猫源展开后的目录须落盘，否则重启又变回占位站没数据。
@@ -639,6 +690,39 @@ class ResourceCache(private val dir: File) {
         if (spec.algorithm.isNotBlank()) require(SubscriptionParser.digest(bytes, spec.algorithm.replace("sha", "SHA-")) == spec.digest) { "资源完整性校验失败（${spec.algorithm}）" }
     }
     fun fetch(url: String, headers: Map<String, String>, limit: Int): ByteArray = download(url, headers, limit).bytes
-    fun download(url: String, headers: Map<String, String>, limit: Int): SubscriptionDownload =
-        transport.download(url, headers, limit)
+
+    /**
+     * 资源下载镜像兜底：spider jar/py/js、直播列表、EPG 此前直连原链，
+     * github/raw/kstore 在国内被掐时整站不可用（只有配置导入有镜像阶梯）。
+     * 只对 mirrorUrls 认得的域名生效；换镜像时凭据 header 按跨源规则剥离，
+     * 地址里的 user:pass@ 已在 mirrorUrls 里对第三方镜像剥掉。
+     * 配置导入自己逐镜像试（useMirrors=false），避免两层阶梯叠乘。
+     */
+    fun download(url: String, headers: Map<String, String>, limit: Int,
+        useMirrors: Boolean = true): SubscriptionDownload {
+        val candidates = if (useMirrors) CatNodeSource.mirrorUrls(url) else listOf(url)
+        if (candidates.size == 1) return transport.download(url, headers, limit)
+        var last: Exception? = null
+        for ((index, candidate) in candidates.withIndex()) {
+            // 取消落在上一镜像失败与下一镜像开始之间时停下：下一镜像的
+            // download() 会复位传输层取消标记把取消吞掉。
+            if (index > 0 && transport.isCancelRequested())
+                throw kotlinx.coroutines.CancellationException("下载已取消")
+            try {
+                // 跨源镜像连自定义凭据头一并剥（与重定向同一口径），
+                // 不能把 x-api-key 之类送给 gh 代理站。
+                val scoped = SubscriptionParser.scopedHeaders(url, candidate, headers)
+                    .filterKeys { candidate == url || it.lowercase() !in setOf(
+                        "host", "referer", "cookie2", "origin", "x-api-key",
+                        "api-key", "x-auth-token", "x-access-token", "token") }
+                return transport.download(candidate, scoped, limit)
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) {
+                last = e
+                if ((e as? SubscriptionFailure)?.code == "TOO_LARGE") break
+            }
+        }
+        throw last ?: SubscriptionFailure("下载", "CONNECTION", "下载失败")
+    }
+    fun cancelActiveDownloads() = transport.cancelActiveDownloads()
 }

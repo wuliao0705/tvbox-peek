@@ -7,7 +7,7 @@ package dev.yingzhou.app.music
  * - MusicFree 插件（CommonJS，module.exports {platform,search,getMediaSource,getLyric...}）
  * - 洛雪 LX 音源脚本（注释头 @name/@author/@version，lx.on('request') 协议）
  * 及洛雪 musicSdk 平台模块（kw/kg/tx/wy/mg/bd/xm）。
- * 只导入用户自备脚本、只播公开免费内容，不内置侵权音源、不绕付费。
+ * 内置只接公开免费实时源（Audius/Openverse），不内置侵权音源、不绕付费。
  */
 data class MusicSong(
     val id: String,

@@ -50,6 +50,7 @@ enum class YzZone(val label: String, val iconSeed: String) {
     LIVE("直播专区", "live"),
     MUSIC("音乐专区", "music-note"),
     IMPORT("导入源专区", "film"),
+    HAIKUO("海阔专区", "grid"),
 }
 
 object YzZoneSpec {

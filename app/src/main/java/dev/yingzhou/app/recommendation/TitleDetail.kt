@@ -19,6 +19,8 @@ data class RatingInfo(
     val score: Double,
     /** 评分人数；0 表示未知。 */
     val count: Int = 0,
+    /** 星级分布百分比（5 星→1 星，0..100）；空表示来源未给，不编造。 */
+    val starDistribution: List<Double> = emptyList(),
 )
 
 data class CastMember(
@@ -160,6 +162,8 @@ data class ExternalDetail(
     /** TMDB 状态/播出平台（如「Returning Series · Netflix」原文拼接）。 */
     val statusText: String = "",
     val imdbId: String = "",
+    /** 完整上映/首播日期 yyyy-MM-dd（TMDB 真字段，无则空）。 */
+    val releaseDate: String = "",
 )
 
 /** 合并后的详情展示模型。所有列表为空即隐藏对应分区。 */
@@ -179,6 +183,8 @@ data class EnrichedTitleDetail(
     val comments: List<CommentInfo> = emptyList(),
     val reviews: List<ReviewInfo> = emptyList(),
     val commentTotal: Int = 0,
+    /** 豆瓣评分（含人数/分布），不受评分来源设置过滤，评论区汇总专用。 */
+    val doubanRating: RatingInfo? = null,
     val doubanId: String = "",
     val doubanType: String = "",
     val related: List<DiscoverTitle> = emptyList(),
@@ -203,6 +209,7 @@ data class EnrichedTitleDetail(
     val nextEpisodeAir: String = "",
     val statusText: String = "",
     val imdbId: String = "",
+    val releaseDate: String = "",
 )
 
 /** 豆瓣搜索候选（search/movie 同时返回电影与剧集，target_type 区分）。 */
@@ -328,6 +335,29 @@ object TitleDetailRules {
      * 站点已有字段不被外部覆盖（海报、年份、地区、简介、演员、导演以站点为准），
      * 外部只补空缺与站点没有的分区（评分人数、剧照、预告、短评、演员头像/角色）。
      */
+
+    /**
+     * 站点文本明写的平台评分解析：IMDb/烂番茄/Metacritic/Bangumi
+     * 后跟数字才认（如「IMDb 8.5」「烂番茄 92%」→9.2），
+     * 没明写绝不编造。10 分制归一，% 除以 10。
+     */
+    fun explicitPlatformRatings(text: String): List<RatingInfo> {
+        if (text.isBlank()) return emptyList()
+        val specs = listOf(
+            "IMDb" to Regex("""(?i)imdb\s*[:：]?\s*(\d+(?:\.\d+)?)\s*(%|/\s*10)?"""),
+            "烂番茄" to Regex("""(?:烂番茄|rotten\s*tomatoes)\s*[:：]?\s*(\d+(?:\.\d+)?)\s*(%|/\s*10)?""", RegexOption.IGNORE_CASE),
+            "Metacritic" to Regex("""(?i)metacritic\s*[:：]?\s*(\d+(?:\.\d+)?)\s*(%|/\s*100|/\s*10)?"""),
+            "Bangumi" to Regex("""(?i)bangumi\s*[:：]?\s*(\d+(?:\.\d+)?)\s*(/\s*10)?"""),
+        )
+        return specs.mapNotNull { (source, regex) ->
+            val m = regex.find(text) ?: return@mapNotNull null
+            var score = m.groupValues[1].toDoubleOrNull() ?: return@mapNotNull null
+            val suffix = m.groupValues.getOrNull(2).orEmpty()
+            if (suffix.contains('%') || suffix.contains("100") || score > 10.0) score /= 10.0
+            score.takeIf { it in 0.1..10.0 }?.let { RatingInfo(source, it) }
+        }
+    }
+
     fun merge(
         vod: Vod, douban: ExternalDetail?, tmdb: ExternalDetail?,
         ratingSource: RatingSource = RatingSource.BOTH,
@@ -348,8 +378,15 @@ object TitleDetailRules {
         // 评分来源真生效：按设置选展示哪边，缺边回落另一边/站点，不编分。
         val siteRating = parseScore(vod.vodDoubanScore)?.let { RatingInfo("豆瓣", it) }
             ?: parseScore(vod.vodScore)?.let { RatingInfo("站点", it) }
+        // 九门口径：评分平台徽章多点——真实有的都上（TMDB/豆瓣/站点
+        // 分开标来源不混分）；站点文本里明写的 IMDb/烂番茄等平台分
+        // 一并解析（只认明写数字，不编造）。
+        val explicit = explicitPlatformRatings(
+            listOf(vod.vodRemarks, vod.vodContent, vod.vodScore).joinToString(" "))
         val ratings = when (ratingSource) {
-            RatingSource.BOTH -> listOfNotNull(douban?.rating, tmdb?.rating)
+            RatingSource.BOTH -> (listOfNotNull(douban?.rating, tmdb?.rating) +
+                listOfNotNull(parseScore(vod.vodScore)?.let { RatingInfo("站点", it) }) +
+                explicit).distinctBy { it.source.lowercase() }
                 .ifEmpty { listOfNotNull(siteRating) }
             RatingSource.DOUBAN_FIRST ->
                 listOfNotNull(douban?.rating ?: tmdb?.rating ?: siteRating)
@@ -395,6 +432,7 @@ object TitleDetailRules {
             comments = douban?.comments.orEmpty(),
             reviews = douban?.reviews.orEmpty(),
             commentTotal = douban?.commentTotal ?: 0,
+            doubanRating = douban?.rating,
             doubanId = douban?.doubanId.orEmpty(),
             doubanType = douban?.doubanType.orEmpty(),
             related = tmdb?.related.orEmpty(),
@@ -415,6 +453,7 @@ object TitleDetailRules {
             nextEpisodeAir = tmdb?.nextEpisodeAir.orEmpty(),
             statusText = tmdb?.statusText.orEmpty(),
             imdbId = tmdb?.imdbId.orEmpty(),
+            releaseDate = tmdb?.releaseDate.orEmpty(),
         )
     }
 

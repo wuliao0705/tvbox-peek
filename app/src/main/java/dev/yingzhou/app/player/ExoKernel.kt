@@ -68,8 +68,8 @@ class ExoKernel(context: Context, private val options: dev.yingzhou.app.player.k
                     dev.yingzhou.app.player.kernel.DecoderMode.SOFTWARE -> codecs.sortedByDescending { it.softwareOnly }
                 }
             })
-        // 带宽估计持久化：上次测得的网速作本次 ABR 起点，
-        // 不再每集从保守低估重新爬码率（首帧慢、开头糊的来源之一）。
+        // 带宽估计：Builder(context) 按当前网络类型给初始估计，
+        // ABR 起点不从零爬；实测估计供播放数据页显真实网速。
         .setBandwidthMeter(bandwidthMeter)
         // seek 增量与双击手势 10 秒对齐：媒体键/通知栏/耳机线控快进快退同口径。
         .setSeekBackIncrementMs(10_000)
@@ -113,6 +113,11 @@ class ExoKernel(context: Context, private val options: dev.yingzhou.app.player.k
         // 交 DSP 省电；不支持自动不卸载，不挡播放。默认关。
         runCatching {
             trackSelectionParameters = trackSelectionParameters.buildUpon()
+                // 首帧码率封顶：多码率 HLS/DASH 首个分片先取低码率
+                // 快速出画，ABR 随后按实测带宽爬升；不封顶时初始
+                // 估计偏高会先拉大分片，首帧被单个分片下载拖住。
+                // 单码率源不受影响（无更低档可选）。直播封得更低追边缘。
+                .setMaxInitialBitrate(if (options.live) 1_500_000 else 2_500_000)
                 .setAudioOffloadPreferences(
                     androidx.media3.common.TrackSelectionParameters.AudioOffloadPreferences.DEFAULT
                         .buildUpon()
@@ -214,7 +219,17 @@ class ExoKernel(context: Context, private val options: dev.yingzhou.app.player.k
                 .setSelectionFlags(androidx.media3.common.C.SELECTION_FLAG_DEFAULT).build()
             mediaItem.setSubtitleConfigurations(listOf(subtitle))
         }
-        val mediaSource = DefaultMediaSourceFactory(factory).createMediaSource(mediaItem.build())
+        val mediaSource = DefaultMediaSourceFactory(factory)
+            // 清单重试收紧：死 CDN 的 m3u8 默认重试 3 次带退避，
+            // 错误迟迟不上抛，换线/换核恢复被拖住；清单只重试 2 次
+            // 快速失败。媒体分片保持默认 3 次，弱网抖动不误杀。
+            .setLoadErrorHandlingPolicy(object :
+                androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy() {
+                override fun getMinimumLoadableRetryCount(dataType: Int): Int =
+                    if (dataType == androidx.media3.common.C.DATA_TYPE_MANIFEST) 2
+                    else super.getMinimumLoadableRetryCount(dataType)
+            })
+            .createMediaSource(mediaItem.build())
         // 首帧窗口让路：取消在飞的头部预载，带宽全给当前集。
         PlaybackDiskCache.cancelPreloads()
         // 直播不套历史续播位：TIME_UNSET = 默认位置（直播边缘附近起播）。

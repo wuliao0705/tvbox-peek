@@ -356,14 +356,14 @@ class TitleDetailRepository internal constructor(
             .map { video ->
                 TrailerInfo(
                     title = video.text("name").ifBlank { "预告片" },
-                    cover = "https://i.ytimg.com/vi/${video.text("key")}/hqdefault.jpg",
+                    cover = "https://i.ytimg.com/vi/${video.text("key")}/maxresdefault.jpg",
                     url = "https://www.youtube.com/watch?v=${video.text("key")}",
                     source = "TMDB",
                 )
             }
         val stills = data.objectOrNull("images")?.rows("backdrops").orEmpty().take(12).mapNotNull { row ->
             val path = row.text("file_path")
-            if (path.isBlank()) null else StillImage(image(path, "w500"), image(path, "w1280"))
+            if (path.isBlank()) null else StillImage(image(path, "w780"), image(path, "w1280"))
         }
         val runtime = data.number("runtime").takeIf { it > 0 }?.let { "$it 分钟" }
             ?: (data.get("episode_run_time") as? JsonArray)?.firstOrNull()
@@ -430,6 +430,8 @@ class TitleDetailRepository internal constructor(
                 .filter { it.isNotBlank() }.joinToString(" · "),
             imdbId = data.objectOrNull("external_ids")?.text("imdb_id").orEmpty()
                 .ifBlank { data.text("imdb_id") },
+            releaseDate = data.text("release_date")
+                .ifBlank { data.text("first_air_date") },
         )
     }
 
@@ -775,7 +777,7 @@ class TitleDetailRepository internal constructor(
             TmdbEpisodeInfo(
                 episodeNumber = row.number("episode_number"),
                 name = row.text("name"),
-                still = image(row.text("still_path"), "w500"),
+                still = image(row.text("still_path"), "w780"),
                 overview = row.text("overview"),
                 airDate = row.text("air_date"),
                 runtime = row.number("runtime"),
@@ -923,7 +925,8 @@ class TitleDetailRepository internal constructor(
                 directors = directors,
                 cast = cast,
                 rating = ratingValue?.takeIf { it > 0 }?.let {
-                    RatingInfo("豆瓣", it, ratingObj?.number("count") ?: 0)
+                    RatingInfo("豆瓣", it, ratingObj?.number("count") ?: 0,
+                        parseStarDistribution(ratingObj))
                 },
                 stills = stills,
                 trailers = d.rows("trailers").mapNotNull { trailer ->
@@ -941,6 +944,36 @@ class TitleDetailRepository internal constructor(
             )
         }
 
+        /**
+         * 星级分布防御解析：接口若给 distribution/star_distribution
+         * （数组 5→1 或 1→5 无法分辨时只认带星级键的对象形态），
+         * 百分比或人数都归一成百分比；没给返回空，UI 退样本统计并标注。
+         */
+        internal fun parseStarDistribution(ratingObj: com.google.gson.JsonObject?): List<Double> {
+            if (ratingObj == null) return emptyList()
+            for (key in listOf("star_distribution", "distribution", "rating_distribution")) {
+                val node = ratingObj.get(key) ?: continue
+                val raw: List<Double> = when {
+                    node.isJsonObject -> {
+                        val o = node.asJsonObject
+                        (5 downTo 1).map { star ->
+                            listOf("$star", "${star}star", "star$star", "s$star")
+                                .firstNotNullOfOrNull { k ->
+                                    o.get(k)?.let { runCatching { it.asDouble }.getOrNull() }
+                                } ?: 0.0
+                        }
+                    }
+                    node.isJsonArray && node.asJsonArray.size() == 5 ->
+                        // 数组形态约定 5 星→1 星（豆瓣网页顺序）；值全零视为没给。
+                        node.asJsonArray.map { runCatching { it.asDouble }.getOrNull() ?: 0.0 }
+                    else -> emptyList()
+                }
+                val sum = raw.sum()
+                if (raw.size == 5 && sum > 0) return raw.map { it * 100.0 / sum }
+            }
+            return emptyList()
+        }
+
         internal fun parseDoubanComments(interestsText: String?): List<CommentInfo> =
             interestsText?.let { text ->
                 runCatching {
@@ -952,7 +985,7 @@ class TitleDetailRepository internal constructor(
                             avatar = interest.objectOrNull("user")?.text("avatar").orEmpty(),
                             stars = interest.objectOrNull("rating")?.number("value")?.coerceIn(0, 5) ?: 0,
                             text = comment,
-                            time = interest.text("create_time").take(10),
+                            time = interest.text("create_time").take(16),
                             votes = interest.number("vote_count"),
                         )
                     }
@@ -975,7 +1008,7 @@ class TitleDetailRepository internal constructor(
                             avatar = user?.text("avatar").orEmpty(),
                             stars = review.objectOrNull("rating")?.number("value")?.coerceIn(0, 5) ?: 0,
                             summary = summary,
-                            time = review.text("create_time").take(10),
+                            time = review.text("create_time").take(16),
                             votes = review.number("useful_count").takeIf { it > 0 }
                                 ?: review.number("vote_count"),
                             url = review.text("sharing_url").ifBlank { review.text("url") },

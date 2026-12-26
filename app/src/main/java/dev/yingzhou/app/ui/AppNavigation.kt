@@ -46,13 +46,13 @@ private enum class RootTab(val key: String) {
     // （自有底栏含返回主页），根底栏只在主页/设置两页渲染，
     // 不与专区底栏叠双栏。
     HOME("home"), READING("reading"), LIVE("live"), MUSIC("music"),
-    DRAMA("drama"), SETTINGS("settings");
+    DRAMA("drama"), HAIKUO("haikuo"), SETTINGS("settings");
     // 根六键只在主页/设置渲染，进专区由专区底栏接替（NavTabs 单源判定）。
     val hasRootBar get() = NavTabs.rootBarVisible(key)
 }
 private sealed interface UiRoute {
     /** 影片详情预览（介绍+选集）：次入口（播放页钮/收藏历史/深链），点卡不再先经这里。 */
-    data class Detail(val id: String, val target: SourceSearchResult? = null) : UiRoute
+    data class Detail(val id: String, val target: SourceSearchResult? = null, val listing: Vod? = null) : UiRoute
     /** 文件夹型条目（vod_tag=folder）：带条目快照开列表页，跨源时带 origin。 */
     data class Folder(val vod: Vod, val target: SourceSearchResult? = null) : UiRoute
     /** 播放页：进页即起播。target 为跨源快照，供「详情预览」入口带原源进详情。 */
@@ -170,7 +170,7 @@ fun RefinedNavHost() {
             dev.yingzhou.app.ui.upgrade20261224.SkeletonWiring.TapDestination.FOLDER ->
                 push(UiRoute.Folder(vod, target))
             dev.yingzhou.app.ui.upgrade20261224.SkeletonWiring.TapDestination.DETAIL ->
-                push(UiRoute.Detail(vod.vodId, target))
+                push(UiRoute.Detail(vod.vodId, target, listing = vod))
             dev.yingzhou.app.ui.upgrade20261224.SkeletonWiring.TapDestination.PLAYER -> {
                 // 跨源条目先交接原源快照，播放器认原站源不起播错站；
                 // group/episode=-1 由播放器按续播/首个可播集决策。
@@ -325,9 +325,26 @@ fun RefinedNavHost() {
         // 壁纸禁区（2026-12-26 哥哥定）：主界面沉浸与播放界面（含选择/
         // 详情界面）不受个人壁纸影响——不铺图、轮播氛围背景照常跟随、
         // 面板不透明、配色字影回无壁纸档；其余页面壁纸只作背景。
+        val appearanceStore = remember(context) { AppearanceStore.get(context) }
+        val homeUsesWallpaper by remember(appearanceStore) {
+            appearanceStore.state.map { it.homeBackgroundMode == "wallpaper" }
+                .distinctUntilChanged()
+        }.collectAsState(initial = appearanceStore.state.value.homeBackgroundMode == "wallpaper")
+        // 底栏功能启用开关（2026-12-26）：停用的专区摘底栏键；
+        // 正在停用集里的专区页被关掉时回主页，不留无栏孤岛。
+        val hiddenNav by remember(appearanceStore) {
+            appearanceStore.state.map { it.hiddenNav }.distinctUntilChanged()
+        }.collectAsState(initial = appearanceStore.state.value.hiddenNav)
+        val navOrder by remember(appearanceStore) {
+            appearanceStore.state.map { it.navOrder }.distinctUntilChanged()
+        }.collectAsState(initial = appearanceStore.state.value.navOrder)
+        LaunchedEffect(hiddenNav, tab) {
+            if (tab.key in hiddenNav && route == null) tab = RootTab.HOME
+        }
         val wallpaperFree = !wallpaperAppliesToZone(
             isHome = route == null && tab == RootTab.HOME,
-            isPlayback = route is UiRoute.Player || route is UiRoute.Detail)
+            isPlayback = route is UiRoute.Player || route is UiRoute.Detail,
+            homeUsesWallpaper = homeUsesWallpaper)
         HomePresentation(activeTheme, allowPersonal = allowPersonal,
             wallpaperExcluded = wallpaperFree) {
         // 根表面：壁纸启用时全屏铺图，否则主题氛围背景（见 PageAppearanceSurface）。
@@ -380,6 +397,12 @@ fun RefinedNavHost() {
                     dev.yingzhou.app.ui.music.MusicZoneScreen(musicRepository, musicPlayer,
                         onExit = { navMotion = YzNavMotion.FADE_THROUGH; navInteracted = true; tab = RootTab.HOME })
                 }
+                // 海阔小程序单独区块：导入/运行/管理全在区块内闭环，
+                // onExit 回主界面，与直播/音乐专区同口径。
+                if (route == null && tab == RootTab.HAIKUO) holder.SaveableStateProvider("haikuo") {
+                    dev.yingzhou.app.ui.haikuo.HaikuoZoneScreen(onExit = {
+                        navMotion = YzNavMotion.FADE_THROUGH; navInteracted = true; tab = RootTab.HOME })
+                }
                 if (route == null && tab == RootTab.SETTINGS) YzPageEnter(navMotion, navInteracted) {
                     // 22轮35：设置根页补状态保持，与首页/短剧/直播/音乐同口径
                     // （旧版切走再回，设置页滚动/展开态全丢）。
@@ -410,12 +433,13 @@ fun RefinedNavHost() {
                                         push(UiRoute.Player(vodId, group, episode, current.target))
                                     },
                                     searchTarget = current.target,
+                                    listing = current.listing,
                                     onSearchTitle = { title ->
                                         // push(Search) 内已 beginSession 刷新目录；
                                         // 此前先调一次再 push 又调一次，目录连抓两遍。
                                         // beginSession 不动表单，关键词先写后进页不丢。
-                                        searchVm.updateForm(searchVm.form.value.copy(keyword = title))
                                         push(UiRoute.Search)
+                                        searchVm.updateForm(searchVm.form.value.copy(keyword = title))
                                     },
                                 )
                                 is UiRoute.Folder -> FolderScreen(
@@ -503,13 +527,14 @@ fun RefinedNavHost() {
         // 听歌/听书退出专区后的悬浮小圆框宿主在底栏之后绘制（见下方），
         // 专区内仍用各自的迷你条/听书面板，不重复出现。
         if (route == null && tab.hasRootBar) {
-            // 固定六键底栏：主页/阅读/直播/音乐/导入源/设置。
-            // 阅读走 Archive 本体，其余切根页签进原生页。
+            // 六键底栏：主页/阅读/直播/音乐/导入源/设置，停用的摘键
+            // （底栏功能启用开关）；阅读走 Archive 本体，其余切根页签。
+            val visibleKeys = NavTabs.visible(hiddenNav, navOrder)
             GlassBottomBar(
-                NavTabs.selectedIndex(tab.key),
+                NavTabs.selectedIndex(tab.key, hiddenNav, navOrder),
                 { index ->
                     val next = RootTab.entries
-                        .firstOrNull { it.key == NavTabs.ALL.getOrNull(index) }
+                        .firstOrNull { it.key == visibleKeys.getOrNull(index) }
                         ?: RootTab.HOME
                     // 六键去向单源走 openZone（阅读 Archive/专区新界面/
                     // 根页），底栏不再自维护一份分发与选中逻辑。
@@ -522,7 +547,7 @@ fun RefinedNavHost() {
                 },
                 Modifier.align(androidx.compose.ui.Alignment.BottomCenter)
                     .navigationBarsPadding(),
-                navigationStyle, rootFive = true)
+                navigationStyle, rootFive = true, hiddenRoot = hiddenNav, rootKeys = visibleKeys)
         }
         // 优化17：悬浮圆框隔离为子组合（见 FloatingOrbs）。音乐进度每
         // 250ms 发射全量状态，此前在导航根 collect，当前页（首页网格/

@@ -392,7 +392,8 @@ fun yzEdgeBrush(dark: Boolean, primary: Color, outline: Color): Brush =
 /** 玻璃斜向光泽层：左上亮面斜切到中段消失，模拟玻璃反光而非平涂。 */
 fun yzSheenBrush(dark: Boolean): Brush = Brush.linearGradient(
     listOf(
-        Color.White.copy(alpha = if (dark) YzAlpha.sheenDark else YzAlpha.sheenLight),
+        Color.White.copy(alpha = (if (dark) YzAlpha.sheenDark else YzAlpha.sheenLight) *
+            dev.yingzhou.app.ui.appearance.BlockAlphaState.floatValue),
         Color.White.copy(alpha = 0f),
     ),
 )

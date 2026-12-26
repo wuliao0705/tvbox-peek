@@ -328,12 +328,7 @@ fun YingzhouTheme(
             appearance.bottomBarLabelMode, appearance.bottomBarIconSize,
             appearance.bottomBarSelectedTile),
         // 根层只给默认值，根表面按真壁纸参数覆盖（PageAppearanceSurface）。
-        LocalPanelAlpha provides if (wallpaper)
-            dev.yingzhou.app.ui.appearance.wallpaperTreatment(surfaceDark,
-                dev.yingzhou.app.ui.appearance.DEFAULT_WALLPAPER_OPACITY,
-                dev.yingzhou.app.ui.appearance.DEFAULT_WALLPAPER_SCRIM,
-                dev.yingzhou.app.ui.appearance.DEFAULT_WALLPAPER_BLUR).panelAlpha
-            else 1f,
+        LocalPanelAlpha provides if (wallpaper) appearance.blockOpacity else 1f,
         LocalWallpaperActive provides wallpaper) {
         CompositionLocalProvider(LocalTextStyle provides type.bodyMedium) {
         // 优化17：shapes 缓存。此前每次主题根重组都新建 Shapes 实例，

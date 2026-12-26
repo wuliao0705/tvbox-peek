@@ -373,12 +373,14 @@ fun YzGlassIconTile(
         !enabled -> baseSaturation * .35f
         active -> (baseSaturation + .08f).coerceAtMost(.92f)
         dark -> baseSaturation * .94f
-        else -> baseSaturation
+        // 浅色主题（奶油纸页等）饱和略提、明度压一档：旧版亮顶
+        // 渐变到 .68 明度，白图形在黄绿/青块上发白看不清。
+        else -> (baseSaturation + .04f).coerceAtMost(.92f)
     }
     val lightness = when {
-        !enabled -> if (dark) .38f else .68f
+        !enabled -> if (dark) .38f else .62f
         dark -> baseLightness - .03f
-        else -> baseLightness
+        else -> baseLightness - .07f
     }
     val start = Color.hsl(pair.startHue % 360f, saturation, lightness)
     val end = Color.hsl(pair.endHue % 360f, saturation, (lightness - .09f).coerceAtLeast(.05f))
@@ -526,7 +528,8 @@ fun YzFunctionKey(
     val labelInk = when {
         !enabled -> c.onSurfaceVariant.copy(alpha = .38f)
         selected -> c.primary
-        else -> c.onSurfaceVariant
+        // 标签走主文字色：次级色压玻璃/壁纸/轮播底时发淡（浅色主题尤甚）。
+        else -> c.onSurface
     }
     Column(
         modifier.heightIn(min = 52.dp)
@@ -550,8 +553,8 @@ fun YzFunctionKey(
         )
         Spacer(Modifier.height(3.dp))
         Text(
-            label, fontSize = 10.5.sp, lineHeight = 13.sp, color = labelInk,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            label, fontSize = 11.sp, lineHeight = 13.sp, color = labelInk,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
             maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
         )
     }

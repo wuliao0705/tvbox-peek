@@ -60,27 +60,38 @@ enum class BadgeKind(val group: BadgeGroup, val title: String) {
     SITE_SCORE(BadgeGroup.SCORE, "站内评分"),
     K8(BadgeGroup.RESOLUTION, "8K"),
     K4(BadgeGroup.RESOLUTION, "4K"),
+    K2(BadgeGroup.RESOLUTION, "2K"),
     P1080(BadgeGroup.RESOLUTION, "1080P"),
     P720(BadgeGroup.RESOLUTION, "720P"),
     P480(BadgeGroup.RESOLUTION, "480P"),
     HD(BadgeGroup.RESOLUTION, "高清"),
+    SD(BadgeGroup.RESOLUTION, "标清"),
     DOLBY_VISION(BadgeGroup.HDR, "杜比视界"),
     HDR10_PLUS(BadgeGroup.HDR, "HDR10+"),
     HDR10(BadgeGroup.HDR, "HDR10"),
     HDR(BadgeGroup.HDR, "HDR"),
     HLG(BadgeGroup.HDR, "HLG"),
+    HDR_VIVID(BadgeGroup.HDR, "HDR Vivid"),
     H265(BadgeGroup.CODEC, "H.265"),
     H264(BadgeGroup.CODEC, "H.264"),
     AV1(BadgeGroup.CODEC, "AV1"),
     VP9(BadgeGroup.CODEC, "VP9"),
+    MKV(BadgeGroup.CODEC, "MKV"),
     ATMOS(BadgeGroup.AUDIO, "杜比全景声"),
     DOLBY(BadgeGroup.AUDIO, "Dolby"),
+    DTSX(BadgeGroup.AUDIO, "DTS:X"),
     DTS(BadgeGroup.AUDIO, "DTS"),
+    EAC3(BadgeGroup.AUDIO, "DDP"),
+    AC3(BadgeGroup.AUDIO, "AC3"),
+    MP3(BadgeGroup.AUDIO, "MP3"),
+    OPUS(BadgeGroup.AUDIO, "Opus"),
     TRUEHD(BadgeGroup.AUDIO, "TrueHD"),
     AAC(BadgeGroup.AUDIO, "AAC"),
     FLAC(BadgeGroup.AUDIO, "FLAC"),
     CH_7_1(BadgeGroup.AUDIO, "7.1声道"),
     CH_5_1(BadgeGroup.AUDIO, "5.1声道"),
+    CH_2_0(BadgeGroup.AUDIO, "2.0声道"),
+    STEREO(BadgeGroup.AUDIO, "立体声"),
     ZH_SUB(BadgeGroup.SUBTITLE, "中字"),
     EN_SUB(BadgeGroup.SUBTITLE, "英字"),
     BILINGUAL(BadgeGroup.SUBTITLE, "双语"),
@@ -89,6 +100,11 @@ enum class BadgeKind(val group: BadgeGroup, val title: String) {
     JAPANESE(BadgeGroup.SUBTITLE, "日语"),
     KOREAN(BadgeGroup.SUBTITLE, "韩语"),
     ENGLISH(BadgeGroup.SUBTITLE, "英语"),
+    THAI(BadgeGroup.SUBTITLE, "泰语"),
+    FRENCH(BadgeGroup.SUBTITLE, "法语"),
+    NO_SUB(BadgeGroup.SUBTITLE, "无字幕"),
+    EMBEDDED_SUB(BadgeGroup.SUBTITLE, "内嵌字幕"),
+    HARD_SUB(BadgeGroup.SUBTITLE, "硬字幕"),
     ORIGIN(BadgeGroup.ORIGIN, "产地"),
     YEAR(BadgeGroup.INFO, "年份"),
     DURATION(BadgeGroup.INFO, "时长"),
@@ -103,7 +119,18 @@ enum class BadgeKind(val group: BadgeGroup, val title: String) {
     FINISHED(BadgeGroup.STATUS, "完结"),
     UPDATING(BadgeGroup.STATUS, "更新中"),
     REMUX(BadgeGroup.STATUS, "原盘"),
-    WEB(BadgeGroup.STATUS, "Web");
+    WEB(BadgeGroup.STATUS, "Web"),
+    PREVIEW(BadgeGroup.STATUS, "预告"),
+    EARLY(BadgeGroup.STATUS, "抢先版"),
+    CAM(BadgeGroup.STATUS, "枪版"),
+    UNCUT(BadgeGroup.STATUS, "未删减"),
+    DIRECTORS_CUT(BadgeGroup.STATUS, "导演剪辑版"),
+    EXTENDED(BadgeGroup.STATUS, "加长版"),
+    RESTORED(BadgeGroup.STATUS, "修复版"),
+    THREE_D(BadgeGroup.STATUS, "3D"),
+    EXCLUSIVE(BadgeGroup.STATUS, "独家"),
+    PREMIERE(BadgeGroup.STATUS, "首播"),
+    SHORT_DRAMA(BadgeGroup.STATUS, "短剧");
 
     companion object {
         fun of(name: String): BadgeKind? = entries.firstOrNull { it.name == name }
@@ -150,11 +177,11 @@ data class BadgeSettings(
     /**
      * 过滤+排序一列已识别徽章：关组/关单枚/分级体系不符真隐藏；
      * 多组关时只留优先级最高组；置顶按 pinnedKinds 顺序排最前，
-     * 其余按分组→种类默认序。同种类只留第一枚（动态文案防重复）。
+     * 其余按分组→种类默认序。同种类同文案只留一枚（多平台等动态文案可多枚）。
      */
     fun arrange(badges: List<MediaBadge>): List<MediaBadge> {
         var kept = badges.filter { isKindEnabled(it.kind) }
-            .distinctBy { it.kind }
+            .distinctBy { it.kind to it.label }
         if (!multiPack && kept.isNotEmpty()) {
             val top = kept.minOf { it.kind.group.ordinal }
             kept = kept.filter { it.kind.group.ordinal == top }

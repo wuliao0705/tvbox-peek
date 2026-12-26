@@ -118,7 +118,7 @@ internal fun AppearanceDisplaySection(snack: SnackbarHostState) {
                         dev.yingzhou.app.ui.YzShape.prowControl)
                     .toggleable(value = state.glassEnabled, role = Role.Switch,
                         onValueChange = { enabled -> tapHaptic(); save { it.copy(glassEnabled = enabled) } })
-                    .heightIn(min = 62.dp)
+                    .heightIn(min = 56.dp)
                     .padding(horizontal = 12.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
@@ -186,7 +186,7 @@ internal fun AppearanceDisplaySection(snack: SnackbarHostState) {
                     .toggleable(value = state.blindRatingEnabled, role = Role.Switch,
                         onValueChange = { enabled -> tapHaptic()
                             save { it.copy(blindRatingEnabled = enabled) } })
-                    .heightIn(min = 62.dp)
+                    .heightIn(min = 56.dp)
                     .padding(horizontal = 14.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
@@ -228,12 +228,12 @@ internal fun DisplayRow(index: Int, title: String, summary: String,
     val colors = MaterialTheme.colorScheme
     val dark = dev.yingzhou.app.ui.LocalThemeDark.current
     Column(Modifier.fillMaxWidth().yzGlassCard()
-        .padding(horizontal = dev.yingzhou.app.ui.YzSpace.cardPadding, vertical = 11.dp)) {
+        .padding(horizontal = dev.yingzhou.app.ui.YzSpace.cardPadding, vertical = 9.dp)) {
         Row(Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             // 图标座：船头形 + 主色渐变面 + 玻璃光泽 + 渐变描边，与全 App 座同源。
-            Box(Modifier.size(38.dp)
+            Box(Modifier.size(34.dp)
                 .shadow(dev.yingzhou.app.ui.YzElevation.selected,
                     dev.yingzhou.app.ui.YzShape.prowControl, clip = false,
                     ambientColor = colors.primary.copy(alpha = dev.yingzhou.app.ui.YzAlpha.glow),
@@ -261,9 +261,9 @@ internal fun DisplayRow(index: Int, title: String, summary: String,
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             }
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(6.dp))
         dev.yingzhou.app.ui.YzHairline()
-        Spacer(Modifier.height(9.dp))
+        Spacer(Modifier.height(7.dp))
         Column(Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
     }
@@ -357,7 +357,81 @@ internal fun AppearanceBottomBarSection(snack: SnackbarHostState) {
                 if (state.bottomBarSelectedTile) 0 else 1) { i ->
                 save { it.copy(bottomBarSelectedTile = i == 0) }
             }
-            StudioNote("主页、阅读、直播、音乐、导入源、设置六键同口径，专区底栏一起生效。")
+            StudioNote("主页与设置加中间五键同口径，专区底栏一起生效。")
+        }
+        // 底栏功能启用开关（哥哥 2026-12-26）：中间五键
+        // 逐个启用/停用，停用即摘底栏键（下方底栏当场变），功能与
+        // 数据保留、重新启用即恢复；主页与设置恒在不可停用。
+        val navTabs = dev.yingzhou.app.ui.NavTabs
+        val enabledCount = navTabs.HIDEABLE.count { it !in state.hiddenNav }
+        DisplayRow(4, "底栏功能启用与排序",
+            if (enabledCount == navTabs.HIDEABLE.size) "全部启用 · 七键都在"
+            else "已启用 $enabledCount/${navTabs.HIDEABLE.size} · 停用的不在底栏",
+            dev.yingzhou.app.ui.appGlyph("grid")) {
+            val colors = MaterialTheme.colorScheme
+            val orderedKeys = navTabs.normalizeOrder(state.navOrder)
+            orderedKeys.forEachIndexed { index, key ->
+                val enabled = key !in state.hiddenNav
+                Row(Modifier.fillMaxWidth()
+                    .clip(dev.yingzhou.app.ui.YzShape.prowControl)
+                    .background(dev.yingzhou.app.ui.yzQuietBrush(
+                        colors.surfaceContainerHigh, colors.surfaceContainer))
+                    .border(1.dp, dev.yingzhou.app.ui.yzEdgeBrush(
+                        dev.yingzhou.app.ui.LocalThemeDark.current,
+                        colors.primary, colors.outlineVariant),
+                        dev.yingzhou.app.ui.YzShape.prowControl)
+                    .toggleable(value = enabled, role = Role.Switch,
+                        onValueChange = { on ->
+                            save { it.copy(hiddenNav =
+                                if (on) it.hiddenNav - key else it.hiddenNav + key) }
+                        })
+                    .heightIn(min = 56.dp)
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    dev.yingzhou.app.ui.YzGlassIconTile(
+                        glyph = navTabs.ICONS[key], seed = key, active = enabled)
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(navTabs.LABELS[key].orEmpty(),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (enabled) colors.onSurface
+                                else colors.onSurfaceVariant, maxLines = 1)
+                        Text("中间第 ${index + 1} 位 · " + navTabs.DESCRIPTIONS[key].orEmpty(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant.copy(
+                                alpha = if (enabled) 1f else .65f),
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    }
+                    // 中间键自由排序：40x28 触控座（两座叠满行高），
+                    // 首/末位对应方向禁用置灰，不摆点了没反应的箭头；
+                    // 主页恒首、设置恒尾不在此列。状态只靠开关表达，
+                    // 不再叠启用/停用 pill 与开关重复。
+                    Column {
+                        listOf(-1 to "▲", 1 to "▼").forEach { (delta, glyph) ->
+                            val canMove = index + delta in orderedKeys.indices
+                            Box(Modifier.size(width = 40.dp, height = 28.dp)
+                                .clip(dev.yingzhou.app.ui.YzShape.prowBadge)
+                                .clickable(enabled = canMove, role = Role.Button,
+                                    onClickLabel = navTabs.LABELS[key].orEmpty() +
+                                        if (delta < 0) "上移" else "下移") {
+                                    save { it.copy(navOrder =
+                                        navTabs.move(it.navOrder, key, delta)) }
+                                },
+                                contentAlignment = Alignment.Center) {
+                                Text(glyph, style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = colors.onSurfaceVariant.copy(
+                                        alpha = if (canMove) 1f else .3f))
+                            }
+                        }
+                    }
+                    Spacer(Modifier.width(6.dp))
+                    YzSwitch(checked = enabled, onCheckedChange = null)
+                }
+            }
+            StudioNote("停用只摘底栏键，功能和数据都保留；主页恒在最左、设置恒在最右，中间键点 ▲▼ 自由排序，下方底栏当场变。")
         }
     }
 }

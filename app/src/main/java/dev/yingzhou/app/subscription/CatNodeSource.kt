@@ -23,8 +23,11 @@ object CatNodeSource {
 
     /** index.js.md5 -> index.js；index.js 原样；其它地址返回空。查询串保留（签名地址）。 */
     fun jsUrlOf(url: String): String {
-        val clean = url.substringBefore('?').substringBefore('#')
-        val query = url.substringAfter('?', "").substringBefore('#')
+        // 先剥 fragment 再取 query：index.js#说明?x 旧版会把碎片里的
+        // ?x 当签名查询拼回去，下载地址被污染。
+        val noFragment = url.substringBefore('#')
+        val clean = noFragment.substringBefore('?')
+        val query = noFragment.substringAfter('?', "")
             .takeIf { it.isNotBlank() }?.let { "?$it" }.orEmpty()
         return when {
             // endsWith 忽略大小写、removeSuffix 不忽略：.Md5 混合大小写
@@ -101,8 +104,11 @@ object CatNodeSource {
                 collect(node.optJSONObject(key))
         }
         collect(config)
+        // 去重键带 name/ext：同一 spider key 配不同 ext 是两个真站
+        // （如不同网盘配置），只按 api|key 去重会静默吞掉后一个。
         return out.filter { it.optString("api").startsWith("/spider/") || it.optString("key").isNotBlank() }
-            .distinctBy { it.optString("api") + "|" + it.optString("key") }
+            .distinctBy { it.optString("api") + "|" + it.optString("key") + "|" +
+                it.optString("name") + "|" + it.opt("ext")?.toString().orEmpty() }
     }
 
     /** /config 展开为可运行站点：api 对齐本机 Node 服务，bundle 信息存 raw 供重启对齐。 */
@@ -111,11 +117,16 @@ object CatNodeSource {
         val sites = org.json.JSONArray()
         catalog.forEach { entry ->
             val apiPath = entry.optString("api").ifBlank {
-                "/spider/" + entry.optString("key") + "/" + entry.optInt("type", 3)
+                "/spider/" + SubscriptionUrls.encodeLoose(entry.optString("key")) +
+                    "/" + entry.optInt("type", 3)
             }
             val site = JSONObject(entry.toString())
             site.put("type", 4)
-            site.put("api", base.trimEnd('/') + if (apiPath.startsWith("/")) apiPath else "/$apiPath")
+            // 目录里 api 已是完整 http(s) 地址（个别 bundle 直接给远程端点）时
+            // 原样用，拼本机基址会变成 127.0.0.1/https://… 必挂。
+            site.put("api", if (apiPath.startsWith("http://", true) ||
+                apiPath.startsWith("https://", true)) apiPath
+                else base.trimEnd('/') + if (apiPath.startsWith("/")) apiPath else "/$apiPath")
             site.put("yzCatBundle", jsUrl)
             site.put("yzCatMd5", expectedMd5)
             site.put("yzCatApi", apiPath)
@@ -127,32 +138,129 @@ object CatNodeSource {
 
     fun encode(value: String): String = URLEncoder.encode(value, "UTF-8")
 
+    /** bundle 兄弟配置 index.config.js 地址：保留签名查询串、大小写不敏感；
+     *  不是 index.js 结尾返回空（不猜）。 */
+    fun configJsUrl(jsUrl: String): String {
+        val noFragment = jsUrl.substringBefore('#')
+        val clean = noFragment.substringBefore('?')
+        if (!clean.endsWith("/index.js", true) && !clean.endsWith("index.js", true)) return ""
+        val query = noFragment.substringAfter('?', "")
+            .takeIf { it.isNotBlank() }?.let { "?$it" }.orEmpty()
+        return clean.dropLast("index.js".length) + "index.config.js" + query
+    }
+
     /** GitHub 系地址的镜像兜底（原链优先）：国内直连 github/raw 常慢或断，
-     *  运行时 zip 有双哈希钉死、bundle 有 MD5 可验，镜像只影响可达性不影响可信度。 */
+     *  运行时 zip 有双哈希钉死、bundle 有 MD5 可验，镜像只影响可达性不影响可信度。
+     *  凭据只留在原链（与同服务的 kstore 双域名）：gh 代理/jsDelivr 是第三方，
+     *  带 user:pass@ 的地址拼进镜像等于把账号密码送给代理站，必须剥掉。 */
     fun mirrorUrls(url: String): List<String> {
         // 已是镜像前缀地址（ghfast.top/https://raw...）：先剥回原链再生成镜像，
         // 否则镜像套镜像（ghfast 套 ghfast）必失败，国内免翻版反而导入不了。
         val inner = listOf("https://ghfast.top/", "https://gh-proxy.org/", "https://gh-proxy.com/")
             .firstOrNull { url.startsWith(it) }?.let { url.removePrefix(it) } ?: url
-        val github = inner.contains("://github.com/") || inner.contains("://raw.githubusercontent.com/")
+        val host = runCatching { java.net.URI(
+            SubscriptionUrls.normalize(inner) ?: inner).host?.lowercase() }.getOrNull()
+            ?: return listOf(url)
+        // kstore 双域名互备：9280.kstore.vip 真机 TLS 被掐时换 kstore.space
+        // 同路径（服务端实测同文件同 MD5），反之亦然。按 host 换，不碰路径/查询
+        // 里恰好出现的同名字符串；双域名同属一个服务，凭据保留。
+        val kstore = when {
+            host.endsWith(".kstore.vip") -> replaceHost(inner, host.removeSuffix(".kstore.vip") + ".kstore.space")
+            host.endsWith(".kstore.space") -> replaceHost(inner, host.removeSuffix(".kstore.space") + ".kstore.vip")
+            else -> null
+        }
+        if (kstore != null) return listOf(url, kstore).distinct()
+        val github = host in setOf("github.com", "www.github.com",
+            "raw.githubusercontent.com", "gist.githubusercontent.com",
+            "objects.githubusercontent.com", "codeload.github.com")
         if (!github) return listOf(url)
-        return listOf(url, inner,
-            "https://gh-proxy.org/$inner",
-            "https://ghfast.top/$inner",
-            "https://gh-proxy.com/$inner").distinct()
+        val publicInner = splitUserInfo(inner).first
+        // jsDelivr 镜像：raw.githubusercontent.com/u/r/refs/heads/b/path
+        // -> cdn.jsdelivr.net/gh/u/r@b/path（国内可达性通常好于 raw）。
+        val jsdelivr = runCatching {
+            val uri = java.net.URI(publicInner)
+            if (uri.host != "raw.githubusercontent.com") null else {
+                val parts = uri.path.trim('/').split('/')
+                // refs/heads 形须 u/r/refs/heads/分支/文件 共 ≥6 段，
+                // 普通形须 u/r/分支/文件 ≥4 段；残缺路径拼出的
+                // jsDelivr 地址指向目录只会白试一轮。
+                val rest = when {
+                    parts.size >= 6 && parts[2] == "refs" && parts[3] == "heads" ->
+                        parts[4] to parts.drop(5)
+                    parts.size >= 4 && parts[2] != "refs" ->
+                        parts[2] to parts.drop(3)
+                    else -> null
+                }
+                // 不带原查询串：raw 的签名 token 送给 jsDelivr 既泄漏
+                // 又无用（公开仓文件免签），gh 代理候选仍保留完整原链。
+                rest?.let { "https://cdn.jsdelivr.net/gh/${parts[0]}/${parts[1]}@${it.first}/" +
+                    it.second.joinToString("/") }
+            }
+        }.getOrNull()
+        return listOfNotNull(url, inner, jsdelivr,
+            "https://gh-proxy.org/$publicInner",
+            "https://ghfast.top/$publicInner",
+            "https://gh-proxy.com/$publicInner").distinct()
     }
 
-    /** 带账号密码的猫源地址（user:pass@host 形）：拆出凭据供 Basic 鉴权，
-     *  返回去凭据地址 + "user:pass"（无凭据时第二项为空）。凭据不进日志。 */
+    /** 只换 authority 里的 host（保留凭据/端口/路径），换不了返回原样。 */
+    private fun replaceHost(url: String, newHost: String): String {
+        val schemeEnd = url.indexOf("://")
+        if (schemeEnd < 0) return url
+        val rest = url.substring(schemeEnd + 3)
+        val authorityEnd = rest.indexOfFirst { it in "/?#" }.takeIf { it >= 0 } ?: rest.length
+        val authority = rest.substring(0, authorityEnd)
+        val at = authority.lastIndexOf('@')
+        val hostPort = authority.substring(at + 1)
+        val colon = hostPort.lastIndexOf(':')
+        val port = if (colon >= 0 && hostPort.substring(colon + 1).all { it.isDigit() })
+            hostPort.substring(colon) else ""
+        return url.substring(0, schemeEnd + 3) +
+            authority.substring(0, at + 1) + newHost + port + rest.substring(authorityEnd)
+    }
+
+    /** 带账号密码的地址（user:pass@host 形）：拆出凭据供 Basic 鉴权，
+     *  返回去凭据地址 + 原始 userinfo（无凭据时第二项为空）。凭据不进日志。
+     *  authority 以 /?# 为界（查询里的 @ 不是凭据分隔符）；密码里未编码的 @
+     *  以最后一个 @ 为界（RFC 3986 的 host 从最后一个 @ 后算）；只有用户名
+     *  没有密码（token@host 形）同样算凭据，Basic 时密码为空。 */
     fun splitUserInfo(url: String): Pair<String, String> {
         val schemeEnd = url.indexOf("://")
         if (schemeEnd < 0) return url to ""
         val rest = url.substring(schemeEnd + 3)
-        val at = rest.indexOf('@')
-        val slash = rest.indexOf('/')
-        if (at <= 0 || (slash >= 0 && at > slash)) return url to ""
-        val userInfo = rest.substring(0, at)
-        if (!userInfo.contains(':')) return url to ""
-        return url.substring(0, schemeEnd + 3) + rest.substring(at + 1) to userInfo
+        val authorityEnd = rest.indexOfFirst { it in "/?#" }.takeIf { it >= 0 } ?: rest.length
+        val authority = rest.substring(0, authorityEnd)
+        val at = authority.lastIndexOf('@')
+        if (at <= 0 || at == authority.length - 1) return url to ""
+        return url.substring(0, schemeEnd + 3) + rest.substring(at + 1) to authority.substring(0, at)
+    }
+
+    /** userinfo 百分号解码：+ 是字面加号不是空格（URLDecoder 的表单语义在这里
+     *  会把密码里的 + 改成空格导致 401），非法 % 序列原样保留。 */
+    fun percentDecode(value: String): String {
+        if ('%' !in value) return value
+        val bytes = java.io.ByteArrayOutputStream(value.length)
+        var i = 0
+        while (i < value.length) {
+            val hex = if (value[i] == '%' && i + 2 < value.length)
+                value.substring(i + 1, i + 3).toIntOrNull(16) else null
+            if (hex != null) { bytes.write(hex); i += 3 }
+            else {
+                val cp = Character.codePointAt(value, i)
+                bytes.write(String(Character.toChars(cp)).toByteArray(Charsets.UTF_8))
+                i += Character.charCount(cp)
+            }
+        }
+        return String(bytes.toByteArray(), Charsets.UTF_8)
+    }
+
+    /** userinfo -> Authorization Basic 头值（解码后 UTF-8 编码）。
+     *  只有用户名时补空密码（token@host 形）；空 userinfo 返回空串。 */
+    fun basicAuthHeader(userInfo: String): String {
+        if (userInfo.isBlank()) return ""
+        val decoded = percentDecode(userInfo)
+        val credential = if (':' in decoded) decoded else "$decoded:"
+        return "Basic " + dev.yingzhou.app.subscription.drpy.Base64Codec
+            .encode(credential.toByteArray(Charsets.UTF_8))
     }
 }

@@ -283,11 +283,57 @@ class MusicRepository(context: Context) {
             .getOrElse { "不可用：${it.message ?: "检测失败"}" }
     }
 
-    /** 跨全部启用 MusicFree 音源并行搜索。无内置音源：洛雪只取链，
-     * 搜索必须由用户导入的 MusicFree 音源提供。单源失败不拖垮其他源。 */
+    /** 搜索：MusicFree 并行搜；只有洛雪取链源时走酷我公开搜索
+     * （洛雪 musicSdk 同款，旧版行为，0.16.43 误删致搜不了），
+     * 结果 source=kw 再由已导入洛雪源取链。 */
+    /** 内置实时源并行搜索（Audius + Openverse），一家挂不拖垮另一家。 */
+    private suspend fun builtinSearch(
+        query: String, page: Int,
+    ): List<MusicSong> = coroutineScope {
+        val audius = async {
+            runCatching {
+                val json = kotlinx.coroutines.withContext(
+                    kotlinx.coroutines.Dispatchers.IO) {
+                    dev.yingzhou.app.plugin.PluginRuntime.httpGet(
+                        BuiltinMusicSources.audiusSearchUrl(query, page))
+                }
+                BuiltinMusicSources.parseAudius(json)
+            }.getOrDefault(emptyList())
+        }
+        val openverse = async {
+            runCatching {
+                val json = kotlinx.coroutines.withContext(
+                    kotlinx.coroutines.Dispatchers.IO) {
+                    dev.yingzhou.app.plugin.PluginRuntime.httpGet(
+                        BuiltinMusicSources.openverseSearchUrl(query, page))
+                }
+                BuiltinMusicSources.parseOpenverse(json)
+            }.getOrDefault(emptyList())
+        }
+        (audius.await() + openverse.await()).distinctBy { it.key }
+    }
+
     suspend fun search(query: String, page: Int = 1): Pair<List<MusicSong>, List<String>> {
         val sources = musicFreePlugins().filter { "search" in it.meta.capabilities }
-        if (sources.isEmpty()) return emptyList<MusicSong>() to listOf(noSourceHint())
+        if (sources.isEmpty()) {
+            // 无 MusicFree：酷我公开搜索（有洛雪才可播）+ 内置实时源
+            // （Audius/Openverse 直接可播），没导入任何音源也能搜能播。
+            val builtin = builtinSearch(query, page)
+            if (lxPlugins().isEmpty()) {
+                return builtin to if (builtin.isEmpty())
+                    listOf("内置音源暂时没搜到，换个关键词或导入音源再试")
+                else emptyList()
+            }
+            val kuwo = runCatching {
+                val json = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    dev.yingzhou.app.plugin.PluginRuntime.httpGet(KuwoSearch.searchUrl(query, page))
+                }
+                KuwoSearch.parse(json)
+            }.getOrDefault(emptyList())
+            val merged = (kuwo + builtin).distinctBy { it.key }
+            return merged to if (merged.isEmpty())
+                listOf("搜索失败：网络异常或无结果") else emptyList()
+        }
         val errors = ArrayList<String>()
         val results = coroutineScope {
             sources.map { plugin ->
@@ -311,13 +357,26 @@ class MusicRepository(context: Context) {
             results.forEach { if (index < it.size) merged += it[index] }
             index++
         }
-        return merged to errors
+        // 内置实时源排在导入源之后补充，不抢中文曲库结果；分页同样
+        // 补（旧版只补第一页，导入源挂时第二页假报没有更多）。
+        val builtin = builtinSearch(query, page)
+        return (merged + builtin).distinctBy { it.key } to errors
     }
 
-    /** 榜单只来自用户导入的 MusicFree 音源，无内置榜单兜底。 */
+    /** 内置榜单组：有洛雪取链源时酷我官方榜在前，Audius 热门榜恒在。 */
+    private fun builtinTopGroups(): List<MusicTopGroup> {
+        val groups = ArrayList<MusicTopGroup>()
+        if (lxPlugins().isNotEmpty()) groups += KuwoSearch.builtinTopGroups()
+        groups += MusicTopGroup(
+            "内置实时榜单", listOf(BuiltinMusicSources.audiusTrendingSheet()))
+        return groups
+    }
+
+    /** 榜单：MusicFree 优先；无 MusicFree 或其榜单全失败/为空时
+     *  回退酷我官方榜（有洛雪）+ Audius 热门榜，不让榜单页空着。 */
     suspend fun topLists(): Pair<List<MusicTopGroup>, String> {
         val sources = musicFreePlugins().filter { "getTopLists" in it.meta.capabilities }
-        if (sources.isEmpty()) return emptyList<MusicTopGroup>() to noSourceHint()
+        if (sources.isEmpty()) return builtinTopGroups() to "" 
         var lastError = ""
         for (plugin in sources) {
             runCatching {
@@ -327,14 +386,17 @@ class MusicRepository(context: Context) {
                 lastError = "${plugin.meta.name} 榜单为空"
             }.onFailure { lastError = "${plugin.meta.name}：${it.message ?: "榜单失败"}" }
         }
-        return emptyList<MusicTopGroup>() to lastError
+        // 导入源榜单全挂：回退内置榜，错误串保留给 UI 说明来源。
+        return builtinTopGroups() to
+            if (lastError.isBlank()) "" else "$lastError，已回退内置榜单"
     }
 
     /** 推荐歌单：getRecommendSheetsByTag(tag,page)，tag 空为全部。 */
     suspend fun recommendSheets(page: Int = 1): Pair<List<MusicPlaylist>, String> {
         val sources = musicFreePlugins()
             .filter { "getRecommendSheetsByTag" in it.meta.capabilities }
-        if (sources.isEmpty()) return emptyList<MusicPlaylist>() to noSourceHint()
+        if (sources.isEmpty()) return listOf(
+            BuiltinMusicSources.audiusTrendingSheet()) to ""
         var lastError = ""
         for (plugin in sources) {
             runCatching {
@@ -345,11 +407,28 @@ class MusicRepository(context: Context) {
                 lastError = "${plugin.meta.name} 推荐歌单为空"
             }.onFailure { lastError = "${plugin.meta.name}：${it.message ?: "推荐歌单失败"}" }
         }
-        return emptyList<MusicPlaylist>() to lastError
+        // 同榜单口径：导入源推荐全挂回退 Audius 热门榜，不空页。
+        return listOf(BuiltinMusicSources.audiusTrendingSheet()) to lastError
     }
 
     /** 歌单/榜单详情歌曲，只调用导入该歌单的音源。 */
     suspend fun sheetSongs(sheet: MusicPlaylist, page: Int = 1): List<MusicSong> {
+        if (KuwoSearch.isBuiltinSheet(sheet)) {
+            val json = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                dev.yingzhou.app.plugin.PluginRuntime.httpGet(KuwoSearch.bangUrl(sheet.id, page))
+            }
+            return KuwoSearch.parseBang(json)
+        }
+        if (sheet.pluginId == BuiltinMusicSources.AUDIUS_ID) {
+            // 热门榜无分页：第二页回空，UI 正确报「没有更多」，
+            // 不再把同一榜重复拉回来假装加载更多。
+            if (page > 1) return emptyList()
+            val json = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                dev.yingzhou.app.plugin.PluginRuntime.httpGet(
+                    BuiltinMusicSources.audiusTrendingUrl())
+            }
+            return BuiltinMusicSources.parseAudius(json)
+        }
         val plugin = pluginById(sheet.pluginId)
             ?: throw IllegalStateException("歌单来源音源已被删除，请重新导入")
         val fn = if (sheet.isTopList) "getTopListDetail" else "getMusicSheetInfo"
@@ -374,6 +453,26 @@ class MusicRepository(context: Context) {
     ): MusicMedia {
         // NAS 歌曲现拼 stream 地址直播，不走音源插件/洛雪换源链。
         if (NasRules.isNasSong(song)) return nasClient.streamMedia(song)
+        // 内置实时源：直链播放；Audius 签名链先刷新，刷新失败用存量链，
+        // 已被播放器判死的链不再返回（逼出刷新后的新链）。
+        if (BuiltinMusicSources.isBuiltin(song.pluginId)) {
+            var url = BuiltinMusicSources.streamUrlOf(song)
+            if (song.pluginId == BuiltinMusicSources.AUDIUS_ID) {
+                val fresh = runCatching {
+                    val json = kotlinx.coroutines.withContext(
+                        kotlinx.coroutines.Dispatchers.IO) {
+                        dev.yingzhou.app.plugin.PluginRuntime.httpGet(
+                            BuiltinMusicSources.audiusTrackUrl(song.id))
+                    }
+                    BuiltinMusicSources.parseAudiusStream(json)
+                }.getOrDefault("")
+                if (fresh.isNotBlank()) url = fresh
+            }
+            if (url.isBlank() || url in excludeUrls) {
+                throw IllegalStateException("内置音源直链已失效，换一首或稍后再试")
+            }
+            return MusicMedia(url = url, quality = "320k")
+        }
         val chain = MusicQuality.downgradeChain(song.qualities, preferredQuality)
         val errors = ArrayList<String>()
         var attempts = 0
@@ -473,7 +572,7 @@ class MusicRepository(context: Context) {
             else MusicErrorHumanizer.summarize(errors.distinct()))
     }
 
-    /** 歌词（原文+翻译）：只来自原插件或洛雪 lyric 动作，无内置歌词源。 */
+    /** 歌词（原文+翻译）：原插件 -> 洛雪 lyric 动作 -> 酷我内置歌词兜底。 */
     suspend fun lyric(song: MusicSong): MusicLyric {
         pluginById(song.pluginId)?.takeIf { it.enabled && it.meta.kind == MusicPluginKind.MUSICFREE }
             ?.let { plugin ->
@@ -513,6 +612,20 @@ class MusicRepository(context: Context) {
                 }
             }
         }
+        // 酷我歌兜底（KuwoSearch.lyricUrl 此前零调用、注释承诺未接线）：
+        // 洛雪源大多只声明 musicUrl，酷我搜索/榜单歌的歌词靠内置接口。
+        if (lxSource == "kw" && song.id.isNotBlank()) {
+            val lrc = runCatching {
+                val json = kotlinx.coroutines.withContext(
+                    kotlinx.coroutines.Dispatchers.IO) {
+                    dev.yingzhou.app.plugin.PluginRuntime.httpGet(
+                        KuwoSearch.lyricUrl(song.id))
+                }
+                KuwoSearch.parseLyric(json)
+            }.getOrDefault("")
+            val full = MusicLyric(raw = lrc)
+            if (full.hasTimedLines) return full
+        }
         return MusicLyric()
     }
 
@@ -521,7 +634,7 @@ class MusicRepository(context: Context) {
 
     /**
      * 封面候选链（真显示兜底）：自带封面/raw 里的 picUrl -> 洛雪 pic
-     * 动作 -> 空（UI 占位），不使用内置封面源。
+     * 动作 -> 酷我 rid_pic（kw 歌）-> 空（UI 占位）。
      * 自带封面也照样备一条兜底：自带图是死链/防盗链时 UI 加载失败
      * 自动切下一候选，而不是一片空白。已有两条候选就不再多问。
      */
@@ -560,6 +673,19 @@ class MusicRepository(context: Context) {
                 if (caps.isNullOrEmpty()) break
             }
         }
+        // 酷我 rid_pic 兜底（KuwoSearch.picUrl 此前零调用）：酷我
+        // 搜索/榜单歌自带封面恒空、洛雪 pic 又常不声明时靠它补图。
+        if (lxSource == "kw" && song.id.isNotBlank() && out.size < 3) {
+            val pic = runCatching {
+                val text = kotlinx.coroutines.withContext(
+                    kotlinx.coroutines.Dispatchers.IO) {
+                    dev.yingzhou.app.plugin.PluginRuntime.httpGet(
+                        KuwoSearch.picUrl(song.id))
+                }
+                KuwoSearch.parsePicUrl(text)
+            }.getOrDefault("")
+            if (pic.isNotBlank()) add(pic)
+        }
         val result = out.toList()
         // 空结果不缓存：网络抖动时下次播放还能再问一轮兜底。
         if (result.isNotEmpty()) synchronized(coverCache) {
@@ -584,9 +710,9 @@ class MusicRepository(context: Context) {
 
     fun noSourceHint(): String = when {
         store.list().isEmpty() ->
-            "还没有音源：到「我的 → 音源专区」导入 MusicFree / 洛雪音源脚本后即可搜索播放"
+            "内置音源可直接搜索播放；导入 MusicFree / 洛雪可听中文曲库"
         musicFreePlugins().isEmpty() && lxPlugins().isNotEmpty() ->
-            "当前只有洛雪音源：它只负责取链；搜索/榜单请再导入 MusicFree 音源"
+            "当前只有洛雪音源：搜索/榜单走酷我公开接口，取链走洛雪源"
         else -> "已导入的音源都被禁用，请到「我的 → 音源专区」启用"
     }
 

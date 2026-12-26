@@ -48,7 +48,7 @@ private val NAV_FREQUENCY_WEIGHT = mapOf(
     "drama" to 1.14f, "yz-short-drama" to 1.14f, "yz-drama" to 1.14f,
     "reading" to 1.14f, "yz-reading" to 1.14f,
     "music" to 1.04f, "yz-music" to 1.04f,
-    "live" to .98f, "yz-live" to .98f,
+    "live" to .98f, "yz-live" to .98f, "haikuo" to .98f,
     "settings" to .94f,
     "书架" to 1.18f, "发现" to 1.10f, "书源" to .98f,
     "剧场" to 1.20f, "追剧" to 1.06f, "推荐" to 1.06f,
@@ -86,11 +86,11 @@ fun GlassBottomBar(selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifi
     // 停用消失，本组件只渲染不推导。
     dynamicRootItems: List<Triple<String, String, String>>? = null,
     dynamicActionIds: Set<String> = emptySet()) {
-    // 固定六键（删插件模式）：主页/阅读/直播/音乐/导入源/设置。
+    // 固定七键（删插件模式）：主页/阅读/直播/音乐/导入源/设置。
     val rootItems = listOf(
         "home" to ("主页" to "home"), "reading" to ("阅读" to "book"),
         "live" to ("直播" to "live"), "music" to ("音乐" to "headphones"),
-        "drama" to ("导入源" to "film"),
+        "drama" to ("导入源" to "film"), "haikuo" to ("海阔" to "grid"),
         "settings" to ("设置" to "settings"))
     // 优化36：根底栏插件附加项套总键封顶（ZoneDockRules.ROOT_MAX_KEYS），
     // 格宽不被附加项压到与区块底栏明显不一致；标签截 4 字同区块口径。
@@ -140,7 +140,8 @@ fun GlassBottomBar(selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifi
         else -> listOf(
             Triple("home", "主页", "home"), Triple("reading", "阅读", "book"),
             Triple("live", "直播", "live"), Triple("music", "音乐", "headphones"),
-            Triple("drama", "导入源", "film"), Triple("settings", "设置", "settings"))
+            Triple("drama", "导入源", "film"), Triple("haikuo", "海阔", "grid"),
+            Triple("settings", "设置", "settings"))
     } + cappedExtras.mapIndexed { i, (title, icon) ->
         Triple("plugin:$i", title, icon)
     }
@@ -167,8 +168,11 @@ fun GlassBottomBar(selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifi
     // 透度封顶在可读线内，靠底部暗角 + 描边 + 高光兜底）；minimal 仍实色平贴。
     val glassAlpha = when (style) {
         "minimal" -> treat.baseAlpha
-        "frosted" -> if (dark) YzAlpha.frostedDark else YzAlpha.frostedLight
-        else -> if (dark) YzAlpha.glassDark else YzAlpha.glassLight
+        // 底栏区块跟随用户清晰度滑杆（保底 .35），壁纸透得出来。
+        "frosted" -> minOf(if (dark) YzAlpha.frostedDark else YzAlpha.frostedLight,
+            dev.yingzhou.app.ui.appearance.BlockAlphaState.floatValue.coerceAtLeast(.35f))
+        else -> minOf(if (dark) YzAlpha.glassDark else YzAlpha.glassLight,
+            dev.yingzhou.app.ui.appearance.BlockAlphaState.floatValue.coerceAtLeast(.35f))
     }
     val glass = yzGlassBrush(baseColor, c.primary, dark, glassAlpha)
     BoxWithConstraints(modifier.fillMaxWidth()

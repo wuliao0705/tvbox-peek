@@ -23,6 +23,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import dev.yingzhou.app.ui.appearance.BlockAlphaState
 
 /**
  * 全局沉浸层（作者：无聊）：不用壁纸图片，靠主题色本身营造环境氛围。
@@ -262,14 +263,18 @@ fun yzAccentBrush(primary: Color, secondary: Color): Brush =
  * 选中面渐变（chip/分段/主按钮/快捷键共用）：主色横向由亮到深，
  * 选中态全 App 同一种「发光」质感，不再各页自配渐变停点。
  */
-fun yzSelectedBrush(primary: Color): Brush = Brush.linearGradient(
-    listOf(
-        lerp(primary, Color.White, .38f).copy(alpha = .96f),
-        primary.copy(alpha = .92f),
-        lerp(primary, Color.Black, .08f).copy(alpha = .90f),
-        lerp(primary, Color.Black, .18f).copy(alpha = .94f),
-    ),
-)
+fun yzSelectedBrush(primary: Color): Brush {
+    // 选中面跟随区块清晰度，但保底 .55 防白字落在壁纸上看不见。
+    val a = BlockAlphaState.floatValue.coerceIn(.55f, 1f)
+    return Brush.linearGradient(
+        listOf(
+            lerp(primary, Color.White, .38f).copy(alpha = .96f * a),
+            primary.copy(alpha = .92f * a),
+            lerp(primary, Color.Black, .08f).copy(alpha = .90f * a),
+            lerp(primary, Color.Black, .18f).copy(alpha = .94f * a),
+        ),
+    )
+}
 
 /**
  * 静默玻璃面（未选中 chip/图标座/状态卡共用）：容器高档→容器档纵向渐变。
@@ -277,22 +282,29 @@ fun yzSelectedBrush(primary: Color): Brush = Brush.linearGradient(
  * 无法被遮挡剔除，滚动时底+卡+内容全层合成；观感靠渐变本身与描边，
  * 不再靠透出光晕（浮层/dock 的 yzGlassBrush 仍保留半透）。
  */
-fun yzQuietBrush(high: Color, container: Color): Brush = Brush.verticalGradient(
-    listOf(
-        lerp(high, Color.White, .10f).copy(alpha = .96f),
-        high.copy(alpha = .94f),
-        container.copy(alpha = .97f),
-    ),
-)
+fun yzQuietBrush(high: Color, container: Color): Brush {
+    // 区块清晰度：全 App 静默玻璃面统一乘用户不透明度，透出壁纸。
+    val a = BlockAlphaState.floatValue
+    return Brush.verticalGradient(
+        listOf(
+            lerp(high, Color.White, .10f).copy(alpha = .96f * a),
+            high.copy(alpha = .94f * a),
+            container.copy(alpha = .97f * a),
+        ),
+    )
+}
 
 /**
  * 玻璃卡面：顶边受光、底部回落容器色，实色（alpha=1，理由同上）。
  * 日夜都取当前主题容器色，换主题/强调色自动跟随。
  */
-fun yzCardBrush(high: Color, container: Color): Brush = Brush.verticalGradient(
-    listOf(
-        lerp(high, Color.White, .08f).copy(alpha = .97f),
-        high.copy(alpha = .95f),
-        container.copy(alpha = .98f),
-    ),
-)
+fun yzCardBrush(high: Color, container: Color): Brush {
+    val a = BlockAlphaState.floatValue
+    return Brush.verticalGradient(
+        listOf(
+            lerp(high, Color.White, .08f).copy(alpha = .97f * a),
+            high.copy(alpha = .95f * a),
+            container.copy(alpha = .98f * a),
+        ),
+    )
+}
