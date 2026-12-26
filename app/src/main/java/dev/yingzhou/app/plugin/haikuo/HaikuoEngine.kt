@@ -247,7 +247,7 @@ object HaikuoClickRules {
         return resolve(host, u)
     }
 
-    /** 安全整数表达式求值（只认数字/fypage/+-*/括号），不执行任意代码。 */
+    /** 安全整数表达式求值（只认数字、fypage 与加减乘除括号），不执行任意代码。 */
     fun evalPageExpr(expr: String, page: Int): Int? {
         val s = expr.replace("fypage", page.toString()).replace(" ", "")
         if (s.isBlank() || !s.all { it.isDigit() || it in "+-*/()" }) return null
