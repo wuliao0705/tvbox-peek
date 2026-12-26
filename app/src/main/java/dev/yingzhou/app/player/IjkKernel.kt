@@ -138,44 +138,44 @@ class IjkKernel(context: Context, private val options: KernelOptions) : VideoKer
     private fun applyOptions(player: IjkMediaPlayer) {
         // 硬解开关跟随解码策略；软解优先或软解重试档关 MediaCodec。
         val hw = hardwareDecoding
-        player.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "mediacodec", if (hw) 1L else 0L)
+        player.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "mediacodec", if (hw) "1" else "0")
         // 硬解范围（ijkplayer ff_ffplay_options）：全部视频 /
         // H.264+HEVC / 仅 H.264，范围外编码走 FFmpeg 软解。
         val scope = options.ijkHwScope
         player.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "mediacodec-all-videos",
-            if (hw && scope == dev.yingzhou.app.player.kernel.IjkHwScope.ALL) 1L else 0L)
-        player.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "mediacodec-avc", if (hw) 1L else 0L)
+            if (hw && scope == dev.yingzhou.app.player.kernel.IjkHwScope.ALL) "1" else "0")
+        player.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "mediacodec-avc", if (hw) "1" else "0")
         player.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "mediacodec-hevc",
-            if (hw && scope != dev.yingzhou.app.player.kernel.IjkHwScope.AVC) 1L else 0L)
-        player.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "mediacodec-auto-rotate", if (hw) 1L else 0L)
+            if (hw && scope != dev.yingzhou.app.player.kernel.IjkHwScope.AVC) "1" else "0")
+        player.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "mediacodec-auto-rotate", if (hw) "1" else "0")
         // 音频输出：OpenSL ES 低延迟 / AudioTrack 兼容（默认）。
-        player.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "opensles", if (options.ijkOpenSles) 1L else 0L)
+        player.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "opensles", if (options.ijkOpenSles) "1" else "0")
         // 环路过滤（codec skip_loop_filter）：48=关过滤软解更流畅画质略降，0=画质优先。
         player.setOption(IjkMediaPlayer.OPT_CATEGORY_CODEC, "skip_loop_filter",
-            if (options.ijkSkipLoopFilter) 48L else 0L)
-        player.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "overlay-format", IjkMediaPlayer.SDL_FCC_RV32.toLong())
-        player.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "framedrop", options.ijkFrameDrop.value.toLong())
-        player.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "enable-accurate-seek", if (options.ijkAccurateSeek) 1L else 0L)
-        player.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "start-on-prepared", 0L)
+            if (options.ijkSkipLoopFilter) "48" else "0")
+        player.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "overlay-format", IjkMediaPlayer.SDL_FCC_RV32.toString())
+        player.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "framedrop", options.ijkFrameDrop.value.toString())
+        player.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "enable-accurate-seek", if (options.ijkAccurateSeek) "1" else "0")
+        player.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "start-on-prepared", "0")
         // 弱网/直播：探测与缓冲收紧，边下边播不整集下载。
-        player.setOption(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "probesize", options.ijkProbe.bytes.toLong())
-        player.setOption(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "analyzeduration", options.ijkProbe.micros.toLong())
+        player.setOption(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "probesize", options.ijkProbe.bytes.toString())
+        player.setOption(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "analyzeduration", options.ijkProbe.micros.toString())
         // 直播关 packet-buffering 等待：有数据就出画追边缘（对齐 Exo 直播档
         // 约 500ms 起播）；点播保留 1 防起播即卡。
         // 优化56-路D：max-buffer-size 按预设分档（旧版固定 15MB，弱网档
         // 攒不够、直播/低内存机又偏大），低内存机减半。
-        player.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "packet-buffering", if (options.live) 0L else 1L)
+        player.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "packet-buffering", if (options.live) "0" else "1")
         player.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "max-buffer-size",
             BufferMemoryRules.ijkMaxBufferBytes(options.buffer, options.live,
-                PlaybackDiskCache.isLowRamDevice(appContext)).toLong())
-        player.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "min-frames", 2L)
-        player.setOption(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "reconnect", 1L)
-        player.setOption(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "timeout", 10_000_000L)
+                PlaybackDiskCache.isLowRamDevice(appContext)).toString())
+        player.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "min-frames", "2")
+        player.setOption(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "reconnect", "1")
+        player.setOption(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "timeout", "10000000")
         player.setWakeMode(appContext, android.os.PowerManager.PARTIAL_WAKE_LOCK)
         // 硬解分辨率变化（HLS 自适应切码率/切集分辨率不同）必须开：
         // 官方 demo 默认开启，缺失时 mediacodec 在分辨率变化点原生崩溃。
         player.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER,
-            "mediacodec-handle-resolution-change", if (hw) 1L else 0L)
+            "mediacodec-handle-resolution-change", if (hw) "1" else "0")
     }
 
     init {

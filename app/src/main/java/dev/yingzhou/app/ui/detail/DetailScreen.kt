@@ -192,8 +192,8 @@ fun DetailScreen(
         val resolution = DetailStyleRules.resolveSkeleton(
             discoverConfig.detailStyle.name)
         if (resolution.needsMigration) {
-            discoverPrefs.writeDetailStyle(
-                dev.yingzhou.app.recommendation.DetailStyle.IMMERSIVE)
+            discoverPrefs.write(discoverConfig.copy(
+                detailStyle = dev.yingzhou.app.recommendation.DetailStyle.IMMERSIVE))
         }
     }
 
