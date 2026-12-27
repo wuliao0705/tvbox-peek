@@ -9,8 +9,8 @@ object LogRedaction {
     private val localPaths = Regex("(?:file://)?/(?:data|storage|sdcard|var|home|tmp)/[^\\s\"'<>]*", RegexOption.IGNORE_CASE)
     private val headers = Regex("(?im)([\"']?(?:authorization|proxy-authorization|cookie|set-cookie)[\"']?\\s*[:=]\\s*)([^\\r\\n]*)")
     // 裸 JWT（TMDB Read Access Token 形态）与长十六进制令牌：无字段名也脱敏。
-    private val jwt = Regex("eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{5,}")
-    private val longHex = Regex("(?i)\b[0-9a-f]{40,}\b")
+    private val jwt = Regex("eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{5,}")
+    private val longHex = Regex("(?i)\\b[0-9a-f]{40,}\\b")
     private val fields = Regex("(?i)([\"']?(?:$sensitive)[\"']?\\s*[:=]\\s*)(?:\"(?:\\\\.|[^\"\\\\])*\"|'[^']*'|[^\\s,;}]+)")
     fun address(value: String): String {
         if (value.isBlank()) return "本地资源"

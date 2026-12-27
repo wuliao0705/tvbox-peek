@@ -212,9 +212,10 @@ private fun YzRowIconSeat(icon: String, active: Boolean) {
     Box(
         Modifier.size(YzInnerSpec.rowIconSeat)
             .clip(YzShape.prowControl)
-            .background(
-                if (active) c.primaryContainer.copy(alpha = .85f)
-                else yzQuietBrush(c.surfaceContainerHigh, c.surfaceContainer),
+            .then(
+                if (active) Modifier.background(c.primaryContainer.copy(alpha = .85f))
+                else Modifier.background(
+                    yzQuietBrush(c.surfaceContainerHigh, c.surfaceContainer)),
             )
             .border(
                 1.dp,

@@ -767,13 +767,13 @@
             android:exported="true"
             tools:ignore="ExportedContentProvider" />
         <provider
-            android:name="androidx.core.content.FileProvider"
+            android:name=".api.LegadoFileProvider"
             android:authorities="${applicationId}.fileProvider"
             android:exported="false"
             android:grantUriPermissions="true">
             <meta-data
                 android:name="android.support.FILE_PROVIDER_PATHS"
-                android:resource="@xml/file_paths" />
+                android:resource="@xml/archive_file_paths" />
         </provider>
 
         <meta-data

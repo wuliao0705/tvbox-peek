@@ -286,6 +286,7 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
         PlayerControlsRules.accentLightenFraction(primary.luminance()))
     val density = androidx.compose.ui.platform.LocalDensity.current.density
     BoxWithConstraints(modifier.fillMaxSize()) {
+        val controlsMaxWidth = maxWidth
         val safePadding = WindowInsets.safeDrawing.asPaddingValues()
         val available = maxHeight - safePadding.calculateTopPadding() - safePadding.calculateBottomPadding()
         val mode = PlayerControlsRules.mode(fullscreen, available.value)
@@ -491,7 +492,7 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
         if (seekHint.isNotBlank()) Box(
             Modifier.align(if (seekHintSide < 0) Alignment.CenterStart
                 else Alignment.CenterEnd)
-                .fillMaxHeight().width(maxWidth / 3)
+                .fillMaxHeight().width(controlsMaxWidth / 3)
                 .background(Brush.horizontalGradient(
                     if (seekHintSide < 0)
                         listOf(Color.Black.copy(alpha = .34f), Color.Transparent)
@@ -581,16 +582,16 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
                     // 徽章行在场时压暗带顺延一截，徽章不压在亮画面上。
                     .height((m.scrimTop +
                         if (PlayerControlsRules.showBadgeRow(mode) && (immersiveBadges.isNotEmpty() || codecBadges.isNotEmpty())) 34 else 0).dp)
-                    .background(Brush.verticalGradient(listOf(
+                    .background(Brush.verticalGradient(
                         0f to Color.Black.copy(alpha = .48f),
                         .55f to Color.Black.copy(alpha = .22f),
-                        1f to Color.Transparent))))
+                        1f to Color.Transparent)))
                 Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                     .height(m.scrimBottom.dp)
-                    .background(Brush.verticalGradient(listOf(
+                    .background(Brush.verticalGradient(
                         0f to Color.Transparent,
                         .45f to Color.Black.copy(alpha = .28f),
-                        1f to Color.Black.copy(alpha = .60f)))))
+                        1f to Color.Black.copy(alpha = .60f))))
                 // 底边玻璃条左右下三边贴边：列不再统一横向内缩，
                 // 顶栏/进度行各自贴边边距，行动行通栏贴底。
                 Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
@@ -819,7 +820,7 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
                             label = if (isLive) "线路"
                             else if (PlayerControlsRules
                                     .compactEpisodeDockLabel(
-                                        maxWidth.value, fullscreen)) "选集"
+                                        controlsMaxWidth.value, fullscreen)) "选集"
                             else PlayerLayoutRules.episodeDockLabel(
                                 item?.episodeName.orEmpty(),
                                 item?.groups?.getOrNull(item.groupIndex)
@@ -925,7 +926,7 @@ fun PlayerVideoControls(player: Player, item: PlaybackItem?, fullscreen: Boolean
                         modifier = Modifier.align(Alignment.BottomStart)
                             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
                             .padding(
-                                start = (maxWidth *
+                                start = (controlsMaxWidth *
                                     PlayerControlsRules.previewBubbleCenterFraction(seek!!) -
                                     84.dp).coerceAtLeast(8.dp),
                                 bottom = (m.progressRowHeight + m.actionRowHeight +

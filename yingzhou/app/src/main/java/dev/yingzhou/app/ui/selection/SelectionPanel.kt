@@ -129,6 +129,7 @@ fun SelectionPanel(
     LaunchedEffect(searchOpen) { if (searchOpen) searchFocus.requestFocus() }
     BackHandler(searchOpen) { keyboard.clearFocus(); query = ""; searchOpen = false }
     BoxWithConstraints(modifier.background(mediaReadingColor())) {
+        val panelMaxWidth = maxWidth
         val fontScale = density.fontScale
         val compact = SelectionPresentation.compactHeight(maxHeight.value, fontScale)
         val imeVisible = WindowInsets.ime.getBottom(density) > 0
@@ -302,7 +303,7 @@ fun SelectionPanel(
             } else LazyVerticalGrid(
                 // 章节/话数目录固定三列等高（宽屏四列防格子过宽）；影视集号仍自适应多列。
                 columns = if (displayUnit == "章" || displayUnit == "话")
-                    GridCells.Fixed(if (maxWidth.value > 640f) 4 else SelectionPresentation.CHAPTER_GRID_COLUMNS)
+                    GridCells.Fixed(if (panelMaxWidth.value > 640f) 4 else SelectionPresentation.CHAPTER_GRID_COLUMNS)
                 else GridCells.Adaptive((SelectionPresentation.GRID_CELL_DP * fontScale.coerceAtLeast(1f)).dp),
                 modifier = Modifier.fillMaxWidth().weight(1f), state = grid,
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),

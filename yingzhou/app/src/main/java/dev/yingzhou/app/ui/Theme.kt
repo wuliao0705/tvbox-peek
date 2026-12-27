@@ -70,6 +70,8 @@ private data class ThemeAppearanceInputs(
     // 壁纸开关/路径变化必须触发根重算配色与 LocalWallpaperActive，
     // 只投影「是否生效」布尔，opacity/blur/scrim 由根表面自己订阅。
     val wallpaperActive: Boolean,
+    // 区块清晰度：根层 LocalPanelAlpha 默认值要用，变化须触发根重算。
+    val blockOpacity: Float,
 )
 
 private fun dev.yingzhou.app.ui.appearance.AppearanceState.toThemeInputs() =
@@ -80,6 +82,7 @@ private fun dev.yingzhou.app.ui.appearance.AppearanceState.toThemeInputs() =
         bottomBarLabelMode = bottomBarLabelMode, bottomBarIconSize = bottomBarIconSize,
         bottomBarSelectedTile = bottomBarSelectedTile,
         wallpaperActive = activeWallpaperPath != null,
+        blockOpacity = blockOpacity,
     )
 
 /** Selected package supplies colors only; personal wallpaper, font and day/night remain user-owned. */

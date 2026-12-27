@@ -146,7 +146,7 @@ description = "影视资料与榜单补齐；公开榜单无需密钥。",
                 }
             }
         }
-        TmdbGroupTitle("集成", Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
+        TmdbGroupTitle("集成", modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
         Text("开关与样式点选即生效；Token/代理填完点底部保存。",
             Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
             style = MaterialTheme.typography.labelMedium,

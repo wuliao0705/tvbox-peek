@@ -113,11 +113,9 @@ class ExoKernel(context: Context, private val options: dev.yingzhou.app.player.k
         // 交 DSP 省电；不支持自动不卸载，不挡播放。默认关。
         runCatching {
             trackSelectionParameters = trackSelectionParameters.buildUpon()
-                // 首帧码率封顶：多码率 HLS/DASH 首个分片先取低码率
-                // 快速出画，ABR 随后按实测带宽爬升；不封顶时初始
-                // 估计偏高会先拉大分片，首帧被单个分片下载拖住。
-                // 单码率源不受影响（无更低档可选）。直播封得更低追边缘。
-                .setMaxInitialBitrate(if (options.live) 1_500_000 else 2_500_000)
+                // 注：本版 Media3 TrackSelectionParameters 无首帧码率封顶
+                // API（setMaxInitialBitrate 不存在），不拿 setMaxVideoBitrate
+                // 冒充——那会整程封顶画质。首帧靠回退缓冲与 ABR 估计。
                 .setAudioOffloadPreferences(
                     androidx.media3.common.TrackSelectionParameters.AudioOffloadPreferences.DEFAULT
                         .buildUpon()

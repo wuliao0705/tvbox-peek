@@ -211,7 +211,8 @@ internal fun DramaBrowse(catalog: DramaCatalog, site: DramaSite, shelf: Boolean,
             // 底栏避让由 DramaWorkspace 的 contentInset(=bottomBarClearance) 给足，这里再留 28dp，末行标题不贴 dock 阴影。
             contentPadding = PaddingValues(top = 10.dp, bottom = 28.dp)) {
             if (panel) item(span = { GridItemSpan(maxLineSpan) }) {
-                VideoFilterPanel(data.filters, data.picks, catalog::filter) { catalog.category(data.category) }
+                VideoFilterPanel(data.filters, data.picks, catalog::filter,
+                    reset = { catalog.category(data.category) })
             }
             if (!shelf && data.folderTitle.isNotBlank()) item(span = { GridItemSpan(maxLineSpan) }) {
                 Row(verticalAlignment = Alignment.CenterVertically) {

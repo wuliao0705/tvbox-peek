@@ -872,6 +872,7 @@ internal fun EpisodeRow(
  * 横屏走右侧抽屉 Dialog（宽走统一面板规则、不退全屏、不盖中央）；
  * 两处遮罩/表面/圆角/高度不再各一份。内容恒为 PlayerEpisodePanel。
  */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun EpisodeSheetHost(
     onDismiss: () -> Unit,

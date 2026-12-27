@@ -220,7 +220,7 @@ fun PlaybackFunctionPanel(options: PlaybackDisplayOptions, onOptions: (PlaybackD
                         }
                     }
                     Column(Modifier.fillMaxWidth().weight(1f)
-                        .verticalScroll(rememberScrollState(tab))
+                        .verticalScroll(rememberScrollState(tab.ordinal))
                         .padding(horizontal = pm.horizontalPadding.dp, vertical = 2.dp)
                         .padding(bottom = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(pm.sectionGap.dp)) {
