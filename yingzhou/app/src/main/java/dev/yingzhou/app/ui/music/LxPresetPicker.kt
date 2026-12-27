@@ -54,7 +54,7 @@ fun LxPresetPicker(
                             runCatching {
                                 val script = PluginRuntime.httpGet(target)
                                     ?: error("下载失败")
-                                store.import(script, target.substringAfterLast('/').ifBlank { "latest.js" })
+                                store.import(script, target.substringAfterLast('/').ifBlank { "latest.js" }).getOrThrow()
                             }
                         }
                         busy = false
