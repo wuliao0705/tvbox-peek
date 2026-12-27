@@ -150,8 +150,10 @@ class ACache private constructor(cacheDir: File, max_size: Long, max_count: Int)
                 } else {
                     removeFile = true
                 }
-            } catch (e: IOException) {
+            } catch (e: Exception) {
+                // 损坏/不可读的缓存条目删掉重建，绝不让缓存读崩溃调用方
                 e.printOnDebug()
+                removeFile = true
             } finally {
                 if (removeFile)
                     remove(key)
@@ -195,6 +197,7 @@ class ACache private constructor(cacheDir: File, max_size: Long, max_count: Int)
         return try {
             JSONObject(json)
         } catch (e: Exception) {
+            remove(key)
             null
         }
     }
@@ -230,10 +233,11 @@ class ACache private constructor(cacheDir: File, max_size: Long, max_count: Int)
      * @return JSONArray数据
      */
     fun getAsJSONArray(key: String): JSONArray? {
-        val json = getAsString(key)
+        val json = getAsString(key) ?: return null
         return try {
             JSONArray(json)
         } catch (e: Exception) {
+            remove(key)
             null
         }
 
@@ -251,9 +255,13 @@ class ACache private constructor(cacheDir: File, max_size: Long, max_count: Int)
      */
     fun put(key: String, value: ByteArray) {
         mCache?.let { mCache ->
-            val file = mCache.newFile(key)
-            file.writeBytes(value)
-            mCache.put(file)
+            try {
+                val file = mCache.newFile(key)
+                file.writeBytes(value)
+                mCache.put(file)
+            } catch (e: Exception) {
+                e.printOnDebug()
+            }
         }
     }
 
@@ -339,7 +347,9 @@ class ACache private constructor(cacheDir: File, max_size: Long, max_count: Int)
                 ois = ObjectInputStream(bis)
                 return ois.readObject()
             } catch (e: Exception) {
+                // 旧版序列化结构不兼容/损坏：删条目重建，不崩
                 e.printOnDebug()
+                remove(key)
             } finally {
                 try {
                     bis?.close()
@@ -390,9 +400,15 @@ class ACache private constructor(cacheDir: File, max_size: Long, max_count: Int)
      * @return bitmap 数据
      */
     fun getAsBitmap(key: String): Bitmap? {
-        return if (getAsBinary(key) == null) {
+        val bytes = getAsBinary(key) ?: return null
+        val bitmap = try {
+            Utils.bytes2Bitmap(bytes)
+        } catch (e: Exception) {
+            e.printOnDebug()
             null
-        } else Utils.bytes2Bitmap(getAsBinary(key)!!)
+        }
+        if (bitmap == null) remove(key)
+        return bitmap
     }
 
     // =======================================
@@ -426,13 +442,14 @@ class ACache private constructor(cacheDir: File, max_size: Long, max_count: Int)
      * @return Drawable 数据
      */
     fun getAsDrawable(key: String): Drawable? {
-        return if (getAsBinary(key) == null) {
+        val bitmap = getAsBitmap(key) ?: return null
+        return try {
+            Utils.bitmap2Drawable(bitmap)
+        } catch (e: Exception) {
+            e.printOnDebug()
+            remove(key)
             null
-        } else Utils.bitmap2Drawable(
-            Utils.bytes2Bitmap(
-                getAsBinary(key)!!
-            )
-        )
+        }
     }
 
     /**

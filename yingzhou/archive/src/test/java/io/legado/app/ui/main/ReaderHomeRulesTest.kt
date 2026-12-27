@@ -83,4 +83,18 @@ class ReaderHomeRulesTest {
         assertTrue(ReaderHomeRules.loginButtonVisible(hasLoginUrl = true))
         assertFalse(ReaderHomeRules.loginButtonVisible(hasLoginUrl = false))
     }
+
+    @Test
+    fun `bottom design matches main interface`() {
+        assertEquals(24f, ReaderHomeRules.bottomBarRadiusDp("glass"), 0.01f)
+        assertEquals(18f, ReaderHomeRules.bottomBarRadiusDp("frosted"), 0.01f)
+        assertEquals(14f, ReaderHomeRules.bottomBarRadiusDp("solid"), 0.01f)
+        assertEquals(24, ReaderHomeRules.bottomBarIconSlotDp("small"))
+        assertEquals(30, ReaderHomeRules.bottomBarIconSlotDp("normal"))
+        assertEquals(34, ReaderHomeRules.bottomBarIconSlotDp("large"))
+        assertEquals(24, ReaderHomeRules.bottomBarGlyphDp("normal"))
+        assertTrue(ReaderHomeRules.bottomIndicatorPersistent("glass"))
+        assertTrue(ReaderHomeRules.bottomIndicatorIsLine("solid"))
+        assertFalse(ReaderHomeRules.bottomIndicatorIsLine("glass"))
+    }
 }

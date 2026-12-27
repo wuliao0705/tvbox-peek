@@ -10,26 +10,9 @@
         app:showAsAction="never" />
 
     <item
-        android:id="@+id/menu_cloud_entry_mode"
-        android:icon="@drawable/ic_outline_cloud_24"
-        android:title="@string/book_cloud_entry_mode"
-        app:showAsAction="never" />
-
-    <item
         android:id="@+id/menu_edit"
         android:icon="@drawable/ic_edit"
         android:title="@string/edit"
-        app:showAsAction="never" />
-
-    <item
-        android:id="@+id/menu_share_it"
-        android:icon="@drawable/ic_share"
-        android:title="@string/share"
-        app:showAsAction="never" />
-
-    <item
-        android:id="@+id/menu_upload"
-        android:title="@string/upload_to_remote"
         app:showAsAction="never" />
 
     <item
@@ -44,11 +27,6 @@
         android:title="@string/login"
         app:showAsAction="never" />
 
-    <item
-        android:id="@+id/menu_top"
-        android:title="@string/to_top"
-        app:showAsAction="never" />
-
 
 
 
@@ -56,12 +34,6 @@
     <item
         android:id="@+id/menu_can_update"
         android:title="@string/allow_update"
-        android:checkable="true"
-        app:showAsAction="never" />
-
-    <item
-        android:id="@+id/menu_split_long_chapter"
-        android:title="@string/split_long_chapter"
         android:checkable="true"
         app:showAsAction="never" />
 

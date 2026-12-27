@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 书架菜单：只留核心功能。日志/搜索不在此重复（页头有搜索，日志在正文等处）。
-     网址加书/远程书籍/分组管理/书架管理/离线缓存为大改造审计恢复的核心入口。 -->
+<!-- 书架三点菜单（哥哥 2026-12-26 删冗余）：只留真用六项。
+     网址加书/远程书籍/导出导入书架已删（备份走设置）；分组管理在书架管理页内。 -->
 <menu xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
@@ -18,23 +18,8 @@
         android:title="@string/book_local"
         app:showAsAction="never" />
 
-    <item
-        android:id="@+id/menu_add_url"
-        android:icon="@drawable/ic_web_outline"
-        android:title="@string/add_book_url"
-        app:showAsAction="never" />
 
-    <item
-        android:id="@+id/menu_remote"
-        android:icon="@drawable/ic_web_service_noti"
-        android:title="@string/remote_book"
-        app:showAsAction="never" />
 
-    <item
-        android:id="@+id/menu_group_manage"
-        android:icon="@drawable/ic_folder_outline"
-        android:title="@string/group_manage"
-        app:showAsAction="never" />
 
     <item
         android:id="@+id/menu_book_tag_manage"
@@ -60,16 +45,6 @@
         android:title="@string/bookshelf_layout"
         app:showAsAction="never" />
 
-    <item
-        android:id="@+id/menu_export_bookshelf"
-        android:icon="@drawable/ic_export"
-        android:title="@string/export_bookshelf"
-        app:showAsAction="never" />
 
-    <item
-        android:id="@+id/menu_import_bookshelf"
-        android:icon="@drawable/ic_import"
-        android:title="@string/import_bookshelf"
-        app:showAsAction="never" />
 
 </menu>

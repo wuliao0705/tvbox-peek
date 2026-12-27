@@ -19,7 +19,6 @@ class YingzhouBookInfoLayoutTest {
                 MoreAction.CUSTOM_BUTTON,
                 MoreAction.EDIT_INFO,
                 MoreAction.GROUP,
-                MoreAction.CLOUD_ENTRY,
                 MoreAction.ALLOW_UPDATE,
                 MoreAction.CLEAR_CACHE
             ),
@@ -34,7 +33,6 @@ class YingzhouBookInfoLayoutTest {
             listOf(
                 MoreAction.EDIT_INFO,
                 MoreAction.GROUP,
-                MoreAction.CLOUD_ENTRY,
                 MoreAction.CLEAR_CACHE
             ),
             YingzhouBookInfoLayout.moreActions(

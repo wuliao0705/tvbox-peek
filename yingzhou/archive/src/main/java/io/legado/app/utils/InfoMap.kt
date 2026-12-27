@@ -14,7 +14,11 @@ class InfoMap(val sourceUrl: String): MutableMap<String, String> {
 
     init {
         val cache = CacheManager.get("infoMap_${sourceUrl}")
-        actualMap = GSON.fromJsonObject<MutableMap<String, String>>(cache).getOrNull() ?: mutableMapOf()
+        val parsed = GSON.fromJsonObject<MutableMap<String, String>>(cache).getOrNull()
+        if (parsed == null && !cache.isNullOrBlank()) {
+            CacheManager.delete("infoMap_${sourceUrl}")
+        }
+        actualMap = parsed ?: mutableMapOf()
     }
 
     /**

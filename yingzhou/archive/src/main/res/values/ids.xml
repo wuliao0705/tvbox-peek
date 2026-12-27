@@ -35,4 +35,8 @@
     <item name="book_info_useweb_source_binding" type="id" />
     <item name="book_info_rich_intro_image_getter" type="id" />
 
+    <!-- 书籍详情菜单已删（云端备份/上传）：仅保留 id 定义使 handler 继续编译 -->
+    <item name="menu_cloud_entry_mode" type="id" />
+    <item name="menu_upload" type="id" />
+
 </resources>

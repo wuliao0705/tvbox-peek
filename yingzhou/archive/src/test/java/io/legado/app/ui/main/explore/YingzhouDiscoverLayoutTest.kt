@@ -25,4 +25,14 @@ class YingzhouDiscoverLayoutTest {
         assertNull(empty.hero)
         assertEquals(0, empty.total)
     }
+
+    @Test
+    fun `layout modes list two cards three cards`() {
+        assertEquals(1, YingzhouDiscoverLayout.columnsForMode(1))
+        assertEquals(2, YingzhouDiscoverLayout.columnsForMode(2))
+        assertEquals(3, YingzhouDiscoverLayout.columnsForMode(3))
+        assertEquals(1, YingzhouDiscoverLayout.normalizeMode(99))
+        assertEquals(true, YingzhouDiscoverLayout.showIntroInGrid(2))
+        assertEquals(false, YingzhouDiscoverLayout.showIntroInGrid(3))
+    }
 }
