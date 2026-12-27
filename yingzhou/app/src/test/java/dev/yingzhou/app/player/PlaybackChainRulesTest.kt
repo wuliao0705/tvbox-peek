@@ -34,6 +34,8 @@ class PlaybackChainRulesTest {
         assertEquals(2, d.episodeIndex)
         assertTrue(d.continuing)
         assertEquals(754_000L, d.positionMs)
+        // 优化58 路3：总时长随决策带出，集卡续播条有真实分母。
+        assertEquals(2_700_000L, d.durationMs)
     }
 
     @Test fun resumeDecisionFinishedAdvances() {

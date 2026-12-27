@@ -22,6 +22,16 @@ class DramaZoneMotion55Test {
         assertFalse(dramaBottomBarVisible(hasDetail = true, clean = true))
     }
 
+    @Test fun tabDestinationIsolatedFromSourcePicker() {
+        // 页签与选源弹层状态隔离：有无源，浏览/收藏都真切页签，
+        // 无源在页签内显空态；选源只由换源键打开。返回主页恒退出。
+        for (hasSite in listOf(false, true)) {
+            for (index in 0..2)
+                assertEquals(DramaTabDestination.SWITCH_TAB, dramaTabDestination(index, hasSite))
+            assertEquals(DramaTabDestination.EXIT_HOME, dramaTabDestination(3, hasSite))
+        }
+    }
+
     @Test fun motionHierarchy() {
         assertTrue(DRAMA_TAB_ENTER_MS < DRAMA_PUSH_ENTER_MS)
         assertTrue(DRAMA_TAB_RISE_DP < DRAMA_PUSH_RISE_DP)

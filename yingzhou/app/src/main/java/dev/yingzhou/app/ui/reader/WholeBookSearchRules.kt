@@ -31,13 +31,29 @@ internal object WholeBookSearchRules {
      * 这样缓存结果秒出、网络加载先补当前章附近；总数超上限时截断，
      * 已缓存章优先保留（不占网络预算）。当前章恒在计划内。
      */
+    /**
+     * 搜索范围（2026-12-26 哥哥）：某一章 / 第X章到第Y章 / 全部章节。
+     * 输入为 1 起的章号，越界钳制、起止写反自动交换；无效返回 null。
+     */
+    fun resolveRange(fromChapter: Int, toChapter: Int, totalChapters: Int): IntRange? {
+        if (totalChapters <= 0) return null
+        val from = fromChapter.coerceIn(1, totalChapters)
+        val to = toChapter.coerceIn(1, totalChapters)
+        return (minOf(from, to) - 1)..(maxOf(from, to) - 1)
+    }
+
     fun scanPlan(totalChapters: Int, currentIndex: Int, cached: Set<Int>,
-                 maxChapters: Int = MAX_SCAN_CHAPTERS): List<Int> {
+                 maxChapters: Int = MAX_SCAN_CHAPTERS,
+                 range: IntRange? = null): List<Int> {
         if (totalChapters <= 0) return emptyList()
-        val current = currentIndex.coerceIn(0, totalChapters - 1)
+        val scope = range?.let {
+            it.first.coerceIn(0, totalChapters - 1)..it.last.coerceIn(0, totalChapters - 1)
+        } ?: (0 until totalChapters)
+        if (scope.isEmpty()) return emptyList()
+        val current = currentIndex.coerceIn(scope.first, scope.last)
         val cap = maxChapters.coerceAtLeast(1)
-        val cachedInRange = cached.filter { it in 0 until totalChapters }.sorted()
-        val rest = (0 until totalChapters).filter { it !in cached }
+        val cachedInRange = cached.filter { it in scope }.sorted()
+        val rest = scope.filter { it !in cached }
             .sortedWith(compareBy({ kotlin.math.abs(it - current) }, { it }))
         val ordered = cachedInRange + rest
         if (ordered.size <= cap) return ordered

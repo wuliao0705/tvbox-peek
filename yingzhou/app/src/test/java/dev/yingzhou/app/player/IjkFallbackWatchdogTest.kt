@@ -217,4 +217,41 @@ class IjkFallbackWatchdogTest {
         assertTrue(KernelWatchdogRules.surfaceWaitMs(live = true) <
             KernelWatchdogRules.surfaceWaitMs(live = false))
     }
+
+    // ---- 原生崩溃隔离（0.16.43 真机 reason=5） ----
+
+    @Test fun nativeCrashExitOnlyForNativeReasonOrFatalSignal() {
+        assertTrue(IjkCrashGuardRules.isNativeCrashExit(5, 7))
+        assertTrue(IjkCrashGuardRules.isNativeCrashExit(2, 11)) // SIGSEGV
+        assertTrue(IjkCrashGuardRules.isNativeCrashExit(2, 7)) // SIGBUS
+        // 用户杀进程/低内存回收/Java 崩溃不误判成 IJK 原生崩溃。
+        assertFalse(IjkCrashGuardRules.isNativeCrashExit(11, 0))
+        assertFalse(IjkCrashGuardRules.isNativeCrashExit(3, 0))
+        assertFalse(IjkCrashGuardRules.isNativeCrashExit(4, 0))
+        assertFalse(IjkCrashGuardRules.isNativeCrashExit(null, null))
+    }
+
+    @Test fun hardwareCrashQuarantinesHardwareSoftCrashQuarantinesKernel() {
+        val hw = IjkCrashGuardRules.promotedLevel(
+            IjkCrashGuardRules.LEVEL_NONE, crashedHardwareDecoding = true)
+        assertEquals(IjkCrashGuardRules.LEVEL_HARDWARE_QUARANTINE, hw)
+        assertFalse(IjkCrashGuardRules.allowsHardware(hw))
+        assertFalse(IjkCrashGuardRules.kernelQuarantined(hw))
+        val soft = IjkCrashGuardRules.promotedLevel(hw, crashedHardwareDecoding = false)
+        assertEquals(IjkCrashGuardRules.LEVEL_KERNEL_QUARANTINE, soft)
+        assertTrue(IjkCrashGuardRules.kernelQuarantined(soft))
+        // 已隔离不因后续硬解标记降级。
+        assertEquals(soft, IjkCrashGuardRules.promotedLevel(soft, true))
+    }
+
+    @Test fun quarantineExpiresOnVersionChangeOrAfterTtl() {
+        val now = 1_000_000_000L
+        assertEquals(IjkCrashGuardRules.LEVEL_KERNEL_QUARANTINE,
+            IjkCrashGuardRules.effectiveLevel(2, 77, now, 77, now + 1000))
+        assertEquals(IjkCrashGuardRules.LEVEL_NONE,
+            IjkCrashGuardRules.effectiveLevel(2, 77, now, 78, now + 1000))
+        assertEquals(IjkCrashGuardRules.LEVEL_NONE,
+            IjkCrashGuardRules.effectiveLevel(2, 77, now, 77,
+                now + IjkCrashGuardRules.QUARANTINE_TTL_MS + 1))
+    }
 }

@@ -94,7 +94,7 @@ internal fun RecommendSourceScopeBar(state: RecommendState, vm: RecommendViewMod
             }
         }
         val colors = MaterialTheme.colorScheme
-        Row(Modifier.fillMaxWidth().heightIn(min = 54.dp)
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
             .clip(YzShape.prowControl)
             .background(yzQuietBrush(colors.surfaceContainerHigh, colors.surfaceContainer))
             .border(1.dp, yzEdgeBrush(LocalThemeDark.current, colors.primary,
@@ -135,7 +135,7 @@ private fun RecommendSourcePickerSheet(state: RecommendState, vm: RecommendViewM
                 horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 YzWakeMark(height = 22.dp)
                 Column(Modifier.weight(1f)) {
-                    Text(state.sourceScope.label, style = MaterialTheme.typography.titleLarge,
+                    Text(state.sourceScope.label, style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold, maxLines = 1,
                         overflow = TextOverflow.Ellipsis)
                     Text(state.sourceScope.hint, style = MaterialTheme.typography.bodySmall,
@@ -197,7 +197,7 @@ private fun InterfacePicker(state: RecommendState, vm: RecommendViewModel, modif
         OutlinedTextField(filter, { filter = it.take(80) }, Modifier.fillMaxWidth(), singleLine = true,
             shape = YzShape.prowControl,
             leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("search"), null,
-                Modifier.size(19.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+                Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) },
             placeholder = { Text("筛选接口") })
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             YzGhostButton("全选接口", onClick = {
@@ -222,7 +222,7 @@ private fun InterfacePicker(state: RecommendState, vm: RecommendViewModel, modif
             items(interfaces, key = { it.groupId }) { info ->
                 val checked = info.groupId in state.selectedGroupIds
                 val colors = MaterialTheme.colorScheme
-                Row(Modifier.fillMaxWidth().heightIn(min = 60.dp)
+                Row(Modifier.fillMaxWidth().heightIn(min = 52.dp)
                     .then(if (checked) Modifier.shadow(YzElevation.selected,
                         YzShape.prowControl, clip = false,
                         ambientColor = colors.primary.copy(alpha = YzAlpha.glow),
@@ -288,7 +288,7 @@ private fun SingleSourcePicker(state: RecommendState, vm: RecommendViewModel, mo
         OutlinedTextField(filter, { filter = it.take(80) }, Modifier.fillMaxWidth(), singleLine = true,
             shape = YzShape.prowControl,
             leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("search"), null,
-                Modifier.size(19.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+                Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) },
             placeholder = { Text("筛选接口或站源") })
         LazyColumn(Modifier.fillMaxWidth(),
             contentPadding = PaddingValues(vertical = 8.dp),
@@ -317,7 +317,7 @@ private fun SingleSourcePicker(state: RecommendState, vm: RecommendViewModel, mo
                 items(entries, key = { it.id }) { source: SearchSource ->
                     val selected = source.id == picked
                     val colors = MaterialTheme.colorScheme
-                    Row(Modifier.fillMaxWidth().heightIn(min = 60.dp)
+                    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp)
                         .then(if (selected) Modifier.shadow(YzElevation.selected,
                             YzShape.prowControl, clip = false,
                             ambientColor = colors.primary.copy(alpha = YzAlpha.glow),
@@ -341,7 +341,7 @@ private fun SingleSourcePicker(state: RecommendState, vm: RecommendViewModel, mo
                             contentAlignment = Alignment.Center) {
                             Icon(dev.yingzhou.app.ui.appGlyph(
                                 if (selected) "check" else "source"), null,
-                                Modifier.size(17.dp),
+                                Modifier.size(18.dp),
                                 tint = if (selected) colors.onPrimary
                                     else colors.onSurfaceVariant)
                         }

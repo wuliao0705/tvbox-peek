@@ -20,7 +20,7 @@ internal fun StudioPanel(modifier: Modifier = Modifier, content: @Composable () 
 
 @Composable
 internal fun StudioNote(value: String) {
-    Text(value, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(value, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = SettingsVisualRules.DESCRIPTION_MAX_LINES, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
 }
 
 /** 分段选择：全 App 同一 YzSegmented（玻璃轨道+选中胶囊），触摸目标不缩水。 */
@@ -38,7 +38,7 @@ internal fun StudioSlider(
 ) {
     Column {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+            Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, maxLines = 1)
             Text(display, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontWeight = FontWeight.Medium)
         }

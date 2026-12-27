@@ -75,6 +75,26 @@ class SubscriptionUrlsTest {
         assertTrue(config.sites[0].api.contains("%E4%B8%AD%E6%96%87"))
     }
 
+    @Test fun bracketQueryAndUnderscoreHostAccepted() {
+        // ?a[]=1 此前 normalize 后 URI() 抛错被判无效；下划线主机 URI.host
+        // 为 null 此前被拒，OkHttp 实际能连。
+        assertEquals("https://example.com/api.json?a%5B%5D=1",
+            SubscriptionUrls.normalize("https://example.com/api.json?a[]=1"))
+        assertTrue(SubscriptionUrls.isHttp("https://example.com/api.json?a[]=1"))
+        assertTrue(SubscriptionUrls.isHttp("http://my_host.local:8080/config.json"))
+        assertFalse(SubscriptionUrls.isHttp("https://:8080/config.json"))
+    }
+
+    @Test fun bareHostWithCredentialsAndChinese() {
+        assertEquals("https://user:pass@中文.com/index.js.md5",
+            SubscriptionUrls.cleanInput("user:pass@中文.com/index.js.md5"))
+        // userinfo 里的 @ 编码后拆凭据不截断密码。
+        val normalized = SubscriptionUrls.normalize("http://user:p@ss@中文.com/index.js.md5")
+        assertEquals("http://xn--fiq228c.com/index.js.md5",
+            CatNodeSource.splitUserInfo(normalized!!).first)
+        assertEquals("user:p%40ss", CatNodeSource.splitUserInfo(normalized).second)
+    }
+
     @Test fun lineSelectionChineseUrls() {
         try {
             SubscriptionParser.parse("https://example.com/cfg.json",
@@ -83,5 +103,19 @@ class SubscriptionUrlsTest {
         } catch (e: SubscriptionLineSelection) {
             assertEquals("https://xn--fiq228c.com/%E9%85%8D%E7%BD%AE.json", e.lines[0].url)
         }
+    }
+
+    @Test fun emptyPortAndBareLocalHostsAccepted() {
+        // 配置生成器的空端口 https://host:/path 按无端口处理。
+        assertEquals("https://example.com/config.json",
+            SubscriptionUrls.normalize("https://example.com:/config.json"))
+        assertTrue(SubscriptionUrls.isHttp("https://example.com:/config.json"))
+        // 裸 localhost/下划线主机丢 scheme 也能导入（局域网接口）。
+        assertEquals("https://localhost:8080/config.json",
+            SubscriptionUrls.cleanInput("localhost:8080/config.json"))
+        assertEquals("https://my_host.example.com/config.json",
+            SubscriptionUrls.cleanInput("my_host.example.com/config.json"))
+        // 普通单词不误认成地址。
+        assertEquals("hello", SubscriptionUrls.cleanInput("hello"))
     }
 }

@@ -35,11 +35,30 @@ class HomeRulesTest {
     fun `海报徽章评分画质集数均为真实文本`() {
         val vod = Vod(vodName = "空枪", vodRemarks = "更新至第8集", vodScore = "6.7",
             vodPlayFrom = "4K HDR")
-        assertEquals(listOf("6.7分", "4K", "HDR"), HomeRules.posterBadges(vod))
+        assertEquals(listOf("评分 6.7", "4K", "HDR", "更新至第8集"), HomeRules.posterBadges(vod))
         assertEquals("更新至第8集", HomeRules.episodeLabel(vod))
         assertEquals(listOf("Web"), MediaBadges.of("Movie.2024.WEB-DL"))
         assertEquals(listOf("Dolby"), MediaBadges.of("Movie Dolby"))
         assertTrue(HomeRules.posterBadges(Vod(vodName = "普通片")).isEmpty())
+    }
+
+    @Test
+    fun `主视觉文字徽章全显真实有才显`() {
+        val vod = Vod(vodName = "云初令", vodRemarks = "已完结 4K 中字",
+            vodYear = "2026", vodArea = "中国大陆", typeName = "电视剧",
+            vodDoubanScore = "8.2", vodContent = "<p>真实简介两行。</p>")
+        assertEquals("已完结  ·  2026  ·  电视剧", HomeRules.heroStatusLine(vod))
+        val badges = HomeRules.heroBadges(vod)
+        assertTrue(badges.containsAll(listOf("豆瓣 8.2", "4K", "中字", "中国大陆", "完结")))
+        assertEquals("真实简介两行。", HomeRules.heroSynopsis(vod))
+        // 无数据不编造：状态/徽章/简介全空，UI 据此隐藏。
+        assertEquals("", HomeRules.heroStatusLine(Vod()))
+        assertTrue(HomeRules.heroBadges(Vod(vodName = "普通片")).isEmpty())
+        assertEquals("", HomeRules.heroSynopsis(Vod(vodContent = "暂无简介")))
+        // 参考视频层级：短片名大字 34，长片名逐档收小，竖版卡再收一档。
+        assertEquals(38f, HomeRules.heroTitleSp("云初令"), 0.001f)
+        assertEquals(30f, HomeRules.heroTitleSp("一二三四五六七八九十"), 0.001f)
+        assertEquals(28f, HomeRules.heroTitleSp("云初令", compact = true), 0.001f)
     }
 
     @Test
@@ -77,13 +96,12 @@ class HomeRulesTest {
 
     @Test
     fun `底部导航隐藏规则首页设置常驻`() {
-        assertEquals(listOf("home", "drama", "live", "reading", "music", "settings"),
+        assertEquals(listOf("home", "reading", "live", "music", "drama", "settings"),
             NavTabs.visible(emptySet()))
-        assertEquals(NavTabs.ALL, NavTabs.visible(setOf("home", "settings", "unknown")))
+        assertEquals(listOf("home", "settings"),
+            NavTabs.visible(setOf("reading", "live", "music", "drama")))
         assertEquals("home", NavTabs.resolveSelected("drama", setOf("drama")))
-        assertEquals("reading", NavTabs.resolveSelected("reading", setOf("drama")))
         assertEquals(setOf("reading"), NavTabs.parseHidden("reading,home,recommend"))
-        assertEquals("reading", NavTabs.encodeHidden(setOf("reading", "recommend")))
     }
 
     @Test

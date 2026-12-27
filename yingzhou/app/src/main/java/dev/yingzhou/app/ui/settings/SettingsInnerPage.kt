@@ -1,5 +1,7 @@
 package dev.yingzhou.app.ui.settings
 
+import dev.yingzhou.app.ui.yzLiquidGlassBackdrop
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -28,7 +30,7 @@ import dev.yingzhou.app.ui.YzShape
 
 /**
  * 内页重设53·路E：设置/导入源/插件/外观全部子页的统一层。
- * 设置主页已定列表流（单卡八行、行高70、右值/箭头），子页在此对齐：
+ * 设置主页已定列表流（单卡八行、行高62、右值/箭头），子页在此对齐：
  * 同一页头（眉题「设置」+标题+真值副题，插件中心保留自有眉题）、
  * 同一内容限宽、横屏双列、同一选中徽标、危险操作同一确认层级。
  * 纯规则与 Compose 分开，规则可单测（本机无 Java，单测写好未运行）。
@@ -38,9 +40,11 @@ internal object SettingsInnerPageRules {
     const val MAX_WIDTH_DP = 840
     /** 达到此宽（横屏/平板）分组改双列，单列不再横贯拉长。 */
     const val TWO_COLUMN_MIN_DP = 720
-    /** 列表流主行高：导航/开关/单选三行同高；不低于设置规格下限。 */
+    /** 列表流主行高：导航/开关/单选三行同高。2026-12-25 紧凑化
+     * 70→62（规格下限 60、触摸下限 48，标题+一行副题+34 图标座
+     * 在 62 内不挤；副题两行时行高随字生长）。 */
     val ROW_MIN_DP: Int = dev.yingzhou.app.ui.upgrade20261224.SkeletonWiring
-        .settingsRowMinDp(70)
+        .settingsRowMinDp(62)
     /** 次级行（区块开关/主题行）下限，不低于触摸目标。 */
     const val SECONDARY_ROW_MIN_DP = 56
     const val SELECTED_BADGE = "✓ 使用中"
@@ -110,7 +114,12 @@ internal fun SettingsInnerPageFrame(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
-    Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+    // 整页液态玻璃氛围底（哥哥 2026-12-26 整体升级）：此前只有配置管理
+    // 等少数页挂了，诊断/其余设置子页是平底。统一挂在子页框架上，
+    // 光晕半透明不遮壁纸，滚动时静止、玻璃卡滑过光面。
+    Box(modifier.fillMaxSize()
+        .yzLiquidGlassBackdrop(MaterialTheme.colorScheme),
+        contentAlignment = Alignment.TopCenter) {
         Box(Modifier.widthIn(max = SettingsInnerPageRules.MAX_WIDTH_DP.dp)
             .fillMaxSize()) { content() }
     }
@@ -128,16 +137,16 @@ internal fun SettingsTwoColumnSections(
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val columns = SettingsInnerPageRules.columnsForWidth(maxWidth.value.toInt())
         if (columns == 1) {
-            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(SettingsVisualRules.SECTION_GAP_DP.dp)) {
                 sections.forEach { it() }
             }
         } else {
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp),
+            Row(horizontalArrangement = Arrangement.spacedBy(SettingsVisualRules.SECTION_GAP_DP.dp),
                 verticalAlignment = Alignment.Top) {
                 SettingsInnerPageRules.splitColumns(sections, columns)
                     .forEach { column ->
                         Column(Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                            verticalArrangement = Arrangement.spacedBy(SettingsVisualRules.SECTION_GAP_DP.dp)) {
                             column.forEach { it() }
                         }
                     }
@@ -151,7 +160,7 @@ internal fun SettingsTwoColumnSections(
 internal fun SettingsSelectedBadge(label: String = SettingsInnerPageRules.SELECTED_BADGE) {
     val c = MaterialTheme.colorScheme
     Row(Modifier.clip(YzShape.prowBadge).background(c.primary)
-        .padding(horizontal = 9.dp, vertical = 3.dp)
+        .padding(horizontal = 8.dp, vertical = 2.dp)
         .semantics { stateDescription = "已选中" }) {
         Text(label, style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.Bold, color = c.onPrimary, maxLines = 1)
@@ -177,17 +186,20 @@ internal fun SettingsDangerRow(
             contentDescription = "$title。$subtitle。点按后需确认"
         }
         .heightIn(min = SettingsInnerPageRules.ROW_MIN_DP.dp)
-        .padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 11.dp),
+        .padding(horizontal = dev.yingzhou.app.ui.YzSpace.page,
+            vertical = SettingsVisualRules.ROW_PAD_V_DP.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.Medium,
                 color = if (enabled) c.error else c.onSurfaceVariant)
             if (subtitle.isNotBlank()) Text(subtitle,
-                style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+                style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant,
+                maxLines = SettingsVisualRules.SUBTITLE_MAX_LINES,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         }
-        Text("›", style = MaterialTheme.typography.titleMedium,
+        Text("›", style = MaterialTheme.typography.bodyLarge,
             color = if (enabled) c.error else c.onSurfaceVariant)
     }
 }

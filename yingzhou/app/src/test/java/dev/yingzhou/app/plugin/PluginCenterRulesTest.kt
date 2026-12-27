@@ -3,7 +3,7 @@ package dev.yingzhou.app.plugin
 import org.junit.Assert.*
 import org.junit.Test
 
-// 优化38 插件中心特色区块单测（只写不运行，随打包跑全量）：
+// 插件仓库页单测（只写不运行，随打包跑全量）：
 // 自有底栏页签与优化36 统一口径、索引映射、总览计数、更新候选、
 // 权限摘要、入口文案单源。
 class PluginCenterRulesTest {
@@ -21,10 +21,10 @@ class PluginCenterRulesTest {
         enabled, 0L, "")
 
     @Test fun bottomBarFollowsUnifiedZoneSpec() {
-        // 已装/导入/区块/更新 4 页签 + 返回主页 = 5 键，落 36 的 4–5 区间。
+        // 已安装/可安装/导入/更新 4 页签 + 返回主页 = 5 键，落 36 的 4–5 区间。
         assertEquals(
-            listOf("已装" to "plug", "导入" to "download",
-                "区块" to "layers", "更新" to "refresh"),
+            listOf("已安装" to "plug", "可安装" to "layers",
+                "导入" to "download", "更新" to "refresh"),
             PluginCenterRules.bottomTabs)
         assertEquals(5, PluginCenterRules.bottomKeyCount)
         assertTrue(PluginCenterRules.bottomBarCompliant())
@@ -35,8 +35,8 @@ class PluginCenterRulesTest {
 
     @Test fun indexMappingAndExit() {
         assertEquals(PluginCenterTab.INSTALLED, PluginCenterRules.tabForIndex(0))
-        assertEquals(PluginCenterTab.IMPORT, PluginCenterRules.tabForIndex(1))
-        assertEquals(PluginCenterTab.ZONES, PluginCenterRules.tabForIndex(2))
+        assertEquals(PluginCenterTab.AVAILABLE, PluginCenterRules.tabForIndex(1))
+        assertEquals(PluginCenterTab.IMPORT, PluginCenterRules.tabForIndex(2))
         assertEquals(PluginCenterTab.UPDATES, PluginCenterRules.tabForIndex(3))
         // 末位是返回主页退出动作，不是页签；越界不误选。
         assertNull(PluginCenterRules.tabForIndex(4))
@@ -91,11 +91,10 @@ class PluginCenterRulesTest {
     }
 
     @Test fun entryIdentityIsProminentAndStable() {
-        // 入口文案单源：船舱菜单首位与设置目录同一落点同一叫法。
+        // 入口文案单源：装中心插件后的底栏/船舱入口同一叫法。
         assertEquals("插件中心", PluginCenterRules.TITLE)
-        assertEquals("映舟特色区块", PluginCenterRules.EYEBROW)
+        assertEquals("设置 · 插件仓库", PluginCenterRules.EYEBROW)
         assertTrue(PluginCenterRules.ENTRY_LABEL.contains("插件中心"))
-        assertTrue(PluginCenterRules.ENTRY_LABEL.contains("特色区块"))
         assertEquals("plug", PluginCenterRules.ENTRY_ICON)
     }
 }

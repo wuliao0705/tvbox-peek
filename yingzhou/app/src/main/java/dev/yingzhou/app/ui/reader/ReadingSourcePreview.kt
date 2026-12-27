@@ -78,7 +78,7 @@ internal fun ReadingSourcePreview(
             }
             Spacer(Modifier.height(10.dp))
             Box(Modifier.weight(1f).fillMaxWidth()
-                .clip(RoundedCornerShape(20.dp))
+                .clip(RoundedCornerShape(14.dp))
                 .background(pageAppearanceColor(true, c.surface.copy(alpha = .8f)))
                 .padding(12.dp)) {
                 when {
@@ -119,7 +119,7 @@ internal fun ReadingSourcePreview(
                             Modifier.horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             firstFacet.entries.take(24).forEachIndexed { chipIndex, item ->
-                                Surface(shape = RoundedCornerShape(50),
+                                Surface(shape = RoundedCornerShape(999.dp),
                                     color = if (chipIndex == 0) c.primary else androidx.compose.ui.graphics.Color.Transparent) {
                                     Text(readerChoiceLabel(item.label, chipIndex == 0),
                                         Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
@@ -132,7 +132,7 @@ internal fun ReadingSourcePreview(
                         if (samples.isEmpty()) ReaderEmptyState("首页暂无书目",
                             "该源首页未直接给出书目，切换后按分类加载。")
                         samples.forEach { book ->
-                            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+                            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
                                 .background(pageAppearanceColor(true, c.surface.copy(alpha = .72f)))
                                 .padding(14.dp)) {
                                 ReadingCover(book.vodPic, book.vodName, Modifier.width(92.dp).height(123.dp)
@@ -151,7 +151,7 @@ internal fun ReadingSourcePreview(
                                         Modifier.horizontalScroll(rememberScrollState()),
                                         horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         tags.forEach { tag ->
-                                            Surface(shape = RoundedCornerShape(50),
+                                            Surface(shape = RoundedCornerShape(999.dp),
                                                 color = c.primaryContainer.copy(alpha = .55f)) {
                                                 Text(tag, Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                                                     style = MaterialTheme.typography.labelMedium,

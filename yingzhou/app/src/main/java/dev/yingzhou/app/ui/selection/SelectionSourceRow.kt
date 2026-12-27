@@ -52,7 +52,7 @@ fun SelectionSourceRow(groups: List<PlayGroup>, selected: Int, onSelect: (Int) -
     // 当前线路条：船头玻璃面 + 按压回弹 + 右侧展开座，整条是键一眼可辨
     // （旧版透明 Surface 与背景同色，看不出能点）。
     val rowSource = remember { MutableInteractionSource() }
-    Row(modifier.heightIn(min = 56.dp)
+    Row(modifier.heightIn(min = 48.dp)
         .alpha(if (groups.isNotEmpty()) 1f else .55f)
         .then(if (groups.isNotEmpty()) Modifier.yzPressScale(rowSource, .985f) else Modifier)
         .shadow(dev.yingzhou.app.ui.YzElevation.card, YzShape.prowControl, clip = false,
@@ -66,22 +66,23 @@ fun SelectionSourceRow(groups: List<PlayGroup>, selected: Int, onSelect: (Int) -
             interactionSource = rowSource,
             indication = androidx.compose.material3.ripple(), role = Role.Button,
             onClick = { query = ""; open = true }) else Modifier)
-        .padding(start = 14.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+        .padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        YzWakeMark(height = 26.dp)
-        Spacer(Modifier.width(10.dp))
+        YzWakeMark(height = 20.dp)
+        Spacer(Modifier.width(8.dp))
         Column(Modifier.weight(1f)) {
-            Text("$heading · ${active?.episodes?.size ?: 0} $unit", style = MaterialTheme.typography.labelMedium,
-                color = colors.primary, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+            Text("$heading · ${active?.episodes?.size ?: 0} $unit", style = MaterialTheme.typography.labelSmall,
+                color = colors.primary, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(active?.name?.ifBlank { "线路 / 卷册 ${selected + 1}" } ?: "暂无目录",
-                style = MaterialTheme.typography.bodyLarge, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
-                maxLines = 2, overflow = TextOverflow.Ellipsis)
+                style = MaterialTheme.typography.bodyMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Box(Modifier.size(40.dp).clip(YzShape.prowBadge)
+        Box(Modifier.size(32.dp).clip(YzShape.prowBadge)
             .background(colors.primaryContainer.copy(alpha = .75f)),
             contentAlignment = Alignment.Center) {
             Icon(dev.yingzhou.app.ui.appGlyph("unfold"), "选择线路或卷册",
-                Modifier.size(20.dp), tint = colors.primary)
+                Modifier.size(18.dp), tint = colors.primary)
         }
     }
     if (open) {

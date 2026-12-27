@@ -2,6 +2,7 @@ package dev.yingzhou.app.ui.detail
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** 优化03 沉浸版集卡映射：可信才播，不可信不盲播。 */
@@ -156,5 +157,13 @@ class DetailStyleRulesTest {
         assertEquals(10, DetailStyleRules.episodeCardScrollTarget(11, 40))
         assertEquals(0, DetailStyleRules.episodeCardScrollTarget(99, 40))
         assertEquals(0, DetailStyleRules.episodeCardScrollTarget(3, 0))
+    }
+
+    @Test fun `compact spec caps rating person and episode code sizes`() {
+        // 大字只留一处层级：评分 26、人物名 24、集占位集号 20。
+        assertEquals(26, DetailStyleRules.RATING_SCORE_SP)
+        assertEquals(24, DetailStyleRules.PERSON_NAME_SP)
+        assertEquals(20, DetailStyleRules.EPISODE_DIALOG_CODE_SP)
+        assertTrue(DetailStyleRules.RATING_SCORE_SP > DetailStyleRules.PERSON_NAME_SP)
     }
 }

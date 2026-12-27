@@ -43,7 +43,7 @@ internal fun ReadingSourcePicker(sources: List<SearchSource>, selected: String?,
                     Icon(dev.yingzhou.app.ui.appGlyph("close"), "关闭选源") }
             }
             OutlinedTextField(query, { query = it.take(120) }, Modifier.fillMaxWidth(), singleLine = true,
-                placeholder = { Text("搜索书源或分组") }, leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("search"), null) }, colors = yzOutlinedTextFieldColors(), shape = YzShape.prowControl)
+                placeholder = { Text("搜索书源或分组") }, leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("search"), null) }, colors = yzOutlinedTextFieldColors(), shape = RoundedCornerShape(12.dp))
             Text("轻按切换站点 · 长按完整预览该源发现页样式", Modifier.padding(top = 8.dp),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)

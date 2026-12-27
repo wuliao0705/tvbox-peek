@@ -75,7 +75,7 @@ fun AppCacheSection(modifier: Modifier = Modifier) {
                         else -> "${formatCacheBytes(size!!.bytes)} · 图片与网络请求"
                     }, onClick = { confirm = true }, enabled = !busy && !loading, icon = "storage")
         if (feedback != null || busy || loading || readFailed) Column(
-            Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+            Modifier.fillMaxWidth().padding(start = dev.yingzhou.app.ui.YzSpace.page, end = dev.yingzhou.app.ui.YzSpace.page, bottom = 10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             feedback?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall,
@@ -206,5 +206,5 @@ private fun MagnetCacheRow(refresh: Int) {
         onDismiss = { confirm = false })
     if (note.isNotBlank()) Text(note, style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp))
+        modifier = Modifier.padding(start = dev.yingzhou.app.ui.YzSpace.page, end = dev.yingzhou.app.ui.YzSpace.page, bottom = 8.dp))
 }

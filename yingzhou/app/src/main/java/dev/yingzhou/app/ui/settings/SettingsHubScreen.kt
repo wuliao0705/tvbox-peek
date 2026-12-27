@@ -1,5 +1,7 @@
 package dev.yingzhou.app.ui.settings
 
+import dev.yingzhou.app.ui.yzLiquidGlassBackdrop
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -10,6 +12,10 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.animation.core.animateFloatAsState
@@ -43,33 +49,26 @@ import kotlinx.coroutines.launch
  */
 internal val NightBowSmall = dev.yingzhou.app.ui.YzShape.prowControl
 /**
- * 设置首屏（2026-12-23 列表流定稿，预览一版）：标题+版本/当前接口副题、
- * 搜索框、单卡八行（接口管理/播放器/外观/弹幕/TMDB/插件中心/备份/关于），
- * 行内真实状态值，图标+标题+副题+右值/箭头、分隔线；其余入口（快捷导入/
- * 缓存/无痕/日志）按分组目录摊在单卡下方，搜索真过滤全量命中。直播/网盘/
- * TG/音乐/更多区块入口不在设置露出——直播/音乐走底栏，TG/网盘走外观页
- * 区块行「打开」，音乐音源走音乐专区。
+ * 设置首屏：标题+版本/当前接口副题、搜索框、四组目录
+ * （内容与播放/外观与显示/数据与隐私/系统维护，应用更新在
+ * 系统维护末行），行副题或右值报真实状态且只报一次；
+ * 搜索真过滤全量命中并按组呈现。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsHubScreen(onInterfaces: () -> Unit,
     onPlaybackSettings: () -> Unit = {}, onLogs: () -> Unit = {},
-    onHomeTheme: () -> Unit = {}, onPlugins: () -> Unit = {},
-    onOpenPlugin: (dev.yingzhou.app.plugin.PluginSlotEntry) -> Unit = {},
-    onQuickImportInterfaces: (String) -> Unit = {}) {
+    onHomeTheme: () -> Unit = {}) {
     val interfaces by AppGraph.content.subscriptions.state.collectAsState()
     val recording by AppLog.enabled.collectAsState()
     val incognito by dev.yingzhou.app.data.IncognitoMode.enabled.collectAsState()
     val context = LocalContext.current
-    // 路5 插件设置项宿主位：无启用插件声明 settings 时为空，设置页零变化。
-    val pluginSettingsEntries =
-        dev.yingzhou.app.ui.plugin.rememberPluginSlotEntries("settings")
     var query by rememberSaveable { mutableStateOf("") }
     var inline by rememberSaveable { mutableStateOf<String?>(null) }
     val appearanceStore = remember(context) {
         dev.yingzhou.app.ui.appearance.AppearanceStore.get(context) }
     val appearance by appearanceStore.state.collectAsState()
-    // 从播放器/插件中心等外页返回时刷新行内真值（内核/插件数/TMDB/弹幕），
+    // 从播放器等外页返回时刷新行内真值（内核/TMDB/弹幕），
     // 不摆进页那一刻的旧状态。inline 子页返回同样触发重读。
     var resumeTick by remember { mutableStateOf(0) }
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
@@ -83,14 +82,13 @@ fun SettingsHubScreen(onInterfaces: () -> Unit,
     val kernelName = remember(resumeTick) {
         when (dev.yingzhou.app.player.kernel.KernelOptionsStore(context)
             .read().preferredKernel) {
-            "ijk" -> "IJK"; "mpv" -> "MPV"; else -> "Exo"
+            "ijk" -> "IJK"; "mpv" -> "MPV"; "auto" -> "自动"; else -> "Media3"
         } }
-    val zoneStore = remember { dev.yingzhou.app.convenience.ZoneVisibilityStore(context) }
-    val hiddenZones = dev.yingzhou.app.ui.NavTabs.HIDEABLE.count { it in appearance.hiddenNav } +
-        listOf(dev.yingzhou.app.convenience.Zones.TELEGRAM,
-            dev.yingzhou.app.convenience.Zones.CLOUD_PAN).count { !zoneStore.visible(it) }
+    // 只数底栏停用集：旧 ZoneVisibility 的 TG/网盘显隐已无写入与
+    // 读取入口，旧存量会让这里永远报「已隐藏 N 个」且无处恢复。
+    val hiddenZones = dev.yingzhou.app.ui.NavTabs.HIDEABLE.count { it in appearance.hiddenNav }
     // 列表流：行内副题/右值即真实状态（当前接口/内核/日夜/弹幕/TMDB/
-    // 插件数/备份条数/版本）。弹幕与 TMDB 只报启用与是否已设服务/Token，
+    // 备份条数/版本）。弹幕与 TMDB 只报启用与是否已设服务/Token，
     // 不露地址与 Token 本身；读不到的回落功能说明，不假报数字。
     val currentInterfaceLabel =
         interfaces.configs.firstOrNull { it.id == interfaces.selectedConfigId }?.label
@@ -102,11 +100,6 @@ fun SettingsHubScreen(onInterfaces: () -> Unit,
     val tmdbConfig = remember(inline, resumeTick) {
         runCatching { dev.yingzhou.app.recommendation.DiscoverPreferences(context).read() }
             .getOrNull() }
-    val pluginCounts = remember(inline, resumeTick) {
-        runCatching {
-            val installed = dev.yingzhou.app.plugin.PluginStore(context).list()
-            installed.size to installed.count { it.enabled }
-        }.getOrNull() }
     val backupCounts = remember(inline, resumeTick) {
         runCatching {
             AppGraph.library.history().size to AppGraph.library.favorites().size
@@ -121,8 +114,6 @@ fun SettingsHubScreen(onInterfaces: () -> Unit,
             danmakuPrefs.enabled, danmakuHasService)
         "tmdb" -> tmdbConfig?.let {
             SettingsDashboardRules.tmdbStatus(it.tmdbEnabled, it.token.isNotBlank()) }
-        "plugins" -> SettingsDashboardRules.pluginStatus(
-            pluginCounts?.first, pluginCounts?.second ?: 0)
         "backup" -> SettingsDashboardRules.backupStatus(
             backupCounts?.first, backupCounts?.second)
         "update" -> "映舟 " + dev.yingzhou.app.BuildConfig.VERSION_NAME
@@ -130,23 +121,28 @@ fun SettingsHubScreen(onInterfaces: () -> Unit,
         "incognito" -> if (incognito) "已开启 · 不记历史与进度" else "已关闭"
         else -> null
     }
-    // 单卡八行副题（预览一版措辞 + 真值）：右值已报的（内核/日夜/版本）
+    // 主行副题（真值）：右值已报的（内核/日夜/版本）
     // 副题不重复，状态只出现一次。
+    // 四组行副题只报一次状态：右值已报的（内核/日夜/版本）副题只补
+    // 功能范围，其余行副题即真值，不再「状态 · 目录说明」拼两行重复。
     fun mainSubtitle(entry: SettingsEntry): String = when (entry.key) {
         "interfaces" -> statusOf("interfaces") ?: entry.subtitle
+        "player" -> "解码 · 缓冲 · 各内核专属设置"
         "appearance" -> SettingsDashboardRules.appearanceRowSubtitle(hiddenZones)
         "danmaku" -> (statusOf("danmaku") ?: entry.subtitle) + " · 密度与速度"
-        "tmdb" -> statusOf("tmdb")?.let { "$it · 资料开关、样式与代理" }
+        "tmdb" -> statusOf("tmdb")?.let { "$it · 资料开关与代理" }
             ?: entry.subtitle
-        "plugins" -> (statusOf("plugins") ?: entry.subtitle) + " · 导入与更新"
+        "incognito" -> statusOf("incognito") ?: entry.subtitle
+        "logs" -> (statusOf("logs") ?: entry.subtitle) + " · 诊断与导出"
         "backup" -> statusOf("backup") ?: entry.subtitle
-        "update" -> "版本 " + dev.yingzhou.app.BuildConfig.VERSION_NAME + " · 检查更新"
+        "update" -> "检查更新 · 软件内下载覆盖安装"
         else -> entry.subtitle
     }
     fun openEntry(key: String) {
         when (key) {
             "interfaces" -> onInterfaces(); "player" -> onPlaybackSettings()
-            "appearance" -> onHomeTheme(); "plugins" -> onPlugins(); "logs" -> onLogs()
+            "appearance" -> onHomeTheme(); "logs" -> onLogs()
+            // 未登记去向也进 inline，由下方明说不支持，不进错页。
             else -> inline = key
         }
     }
@@ -162,13 +158,15 @@ fun SettingsHubScreen(onInterfaces: () -> Unit,
     }
     val hubCollapse by animateFloatAsState(
         if (hubCollapsed) 1f else 0f, tween(220), label = "settings-header-collapse")
-    Scaffold(containerColor = Color.Transparent, topBar = {
+    Scaffold(
+        // 顶部只垫一次：页头/TopAppBar 自带状态栏安全区，Scaffold 不再叠一层空区（哥哥 2026-12-26）。
+        contentWindowInsets = WindowInsets.navigationBars.only(WindowInsetsSides.Bottom),containerColor = Color.Transparent, topBar = {
         dev.yingzhou.app.ui.YzPageHeader(
             inlineEntry?.title ?: "设置",
             inlineEntry?.subtitle ?: SettingsDashboardRules.headerSubtitle(
                 dev.yingzhou.app.BuildConfig.VERSION_NAME,
                 currentInterfaceLabel, interfaces.configs.size),
-            Modifier.statusBarsPadding(),
+            Modifier, // 页头自带安全区，不再叠 statusBarsPadding
             eyebrow = if (inlineEntry != null) "设置" else "",
             collapseFraction = hubCollapse,
             leading = {
@@ -189,16 +187,18 @@ fun SettingsHubScreen(onInterfaces: () -> Unit,
     }) { padding ->
         // 优化26-B 大屏适配：平板/折叠屏展开时设置行不再横贯全屏拉长，
         // 内容限宽 840dp 居中（手机宽度不受影响）；首页网格等宽屏受益页不动。
-        Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
+        Box(Modifier.fillMaxSize().padding(padding)
+            .yzLiquidGlassBackdrop(androidx.compose.material3.MaterialTheme.colorScheme),
+            contentAlignment = Alignment.TopCenter) {
         LazyColumn(Modifier.widthIn(max = 840.dp).fillMaxSize(), state = hubList,
             contentPadding = PaddingValues(start = dev.yingzhou.app.ui.YzSpace.page,
-                end = dev.yingzhou.app.ui.YzSpace.page, top = 14.dp,
-                bottom = 24.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current),
-            verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                end = dev.yingzhou.app.ui.YzSpace.page, top = SettingsVisualRules.PAGE_TOP_DP.dp,
+                bottom = 16.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current),
+            verticalArrangement = Arrangement.spacedBy(SettingsVisualRules.SECTION_GAP_DP.dp)) {
             if (inlineEntry == null) {
                 if (incognito) item(key = "incognito-banner") {
                     SettingsSection("无痕模式已开启",
-                        description = "不记历史与进度：视频、阅读、音乐都不会留下记录；关闭后恢复记录，已有历史不会被清除。App 重启后自动关闭。") {
+                        description = "不记历史与进度，重启后自动关闭；已有历史不会被清除。") {
                         SettingsSwitchRow("无痕模式", "已开启 · 不记历史与进度",
                             checked = true,
                             onCheckedChange = { dev.yingzhou.app.data.IncognitoMode.setEnabled(it) },
@@ -209,24 +209,6 @@ fun SettingsHubScreen(onInterfaces: () -> Unit,
                     SettingsSearchField(query) { query = it }
                 }
                 val searching = query.isNotBlank()
-                if (!searching) item(key = "main-list") {
-                    // 列表流定稿单卡八行：图标+标题+副题（真值）+右值/箭头，
-                    // 行间分隔线；顺序与预览一版一致（SettingsDashboardRules.MAIN_KEYS）。
-                    SettingsSection("") {
-                        SettingsDashboardRules.mainEntries()
-                            .forEachIndexed { index, entry ->
-                                if (index > 0) SettingsDivider()
-                                SettingsNavigationRow(entry.title,
-                                    mainSubtitle(entry),
-                                    onClick = { openEntry(entry.key) },
-                                    icon = entry.icon,
-                                    trailingValue = SettingsDashboardRules
-                                        .mainTrailingValue(entry.key, kernelName,
-                                            appearance.themeMode,
-                                            dev.yingzhou.app.BuildConfig.VERSION_NAME))
-                            }
-                    }
-                }
                 val shown = if (searching) SettingsCatalog.search(query) else SettingsCatalog.ENTRIES
                 if (searching && shown.isNotEmpty()) item(key = "search-count") {
                     Row(verticalAlignment = Alignment.CenterVertically,
@@ -256,40 +238,33 @@ fun SettingsHubScreen(onInterfaces: () -> Unit,
                     val entries = if (searching)
                         shown.filter { it.category == category.key }
                     else SettingsDashboardRules.groupEntries(category.key)
+                        .filter { it.key !in SettingsDashboardRules.MAIN_KEYS }
                     if (entries.isNotEmpty()) {
                         item(key = "group-" + category.key) {
-                            SettingsSection(category.title) {
+                            SettingsSection(category.title,
+                                trailing = "${entries.size} 项") {
                                 entries.forEachIndexed { index, entry ->
                                     if (index > 0) SettingsDivider()
-                                    val status = statusOf(entry.key)
                                     SettingsNavigationRow(entry.title,
-                                        if (status != null) "$status · ${entry.subtitle}"
-                                        else entry.subtitle,
-                                        onClick = { openEntry(entry.key) }, icon = entry.icon)
+                                        mainSubtitle(entry),
+                                        onClick = { openEntry(entry.key) },
+                                        icon = entry.icon,
+                                        trailingValue = SettingsDashboardRules
+                                            .mainTrailingValue(entry.key, kernelName,
+                                                appearance.themeMode,
+                                                dev.yingzhou.app.BuildConfig.VERSION_NAME))
                                 }
                             }
                         }
                     }
                 }
-                if (!searching && pluginSettingsEntries.isNotEmpty())
-                    item(key = "plugin-settings-entries") {
-                        dev.yingzhou.app.ui.plugin.PluginSettingsEntries(
-                            pluginSettingsEntries, onOpenPlugin)
-                    }
-                item(key = "version") {
-                    Text("映舟 " + dev.yingzhou.app.BuildConfig.VERSION_NAME +
-                        " · 直播/音乐在底栏，TG/网盘在外观页打开",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 12.dp),
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                }
             } else when (inlineEntry.key) {
                 "tmdb" -> item(key = "in-tmdb") { TmdbSettingsSection() }
+                "badge" -> item(key = "in-badge") { BadgeSettingsSection() }
                 "danmaku" -> item(key = "in-danmaku") {
                     var danmakuExpanded by rememberSaveable { mutableStateOf(true) }
                     var danmakuMessage by remember { mutableStateOf("") }
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(SettingsVisualRules.INNER_GAP_DP.dp)) {
                         if (danmakuMessage.isNotBlank()) Text(danmakuMessage,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.primary)
@@ -299,12 +274,9 @@ fun SettingsHubScreen(onInterfaces: () -> Unit,
                             onMessage = { message -> danmakuMessage = message })
                     }
                 }
-                "quickimport" -> item(key = "in-quick") {
-                    QuickImportSection(onQuickImportInterfaces)
-                }
                 "incognito" -> item(key = "in-incognito") {
                     SettingsSection("无痕模式",
-                        description = "开启后不记历史与进度：视频观看历史与播放进度、阅读进度、音乐最近播放都不会写入。关闭后恢复记录，不会清除已有历史；收藏等你主动的操作不受影响。只在本次打开 App 期间有效，重启后自动关闭。") {
+                        description = "开启后不写历史与进度；收藏不受影响，重启后自动关闭。") {
                         SettingsSwitchRow("无痕模式",
                             if (incognito) "已开启 · 不记历史与进度" else "已关闭 · 正常记录历史与进度",
                             checked = incognito,
@@ -314,10 +286,19 @@ fun SettingsHubScreen(onInterfaces: () -> Unit,
                 }
                 "cache" -> item(key = "in-cache") { AppCacheSection() }
                 "backup" -> item(key = "in-backup") { BackupSection() }
-                else -> item(key = "in-update") { AboutUpdateSection(onLogs) }
+                "update" -> item(key = "in-update") { AboutUpdateSection(onLogs) }
+                else -> item(key = "in-unsupported") {
+                    dev.yingzhou.app.ui.InlineEmptyState(
+                        title = "这个设置还不支持",
+                        hint = "「${inlineEntry.title}」尚未接线，已明说不支持，不会进错页。返回设置列表选其他项。",
+                        icon = dev.yingzhou.app.ui.appGlyph("info"),
+                        actionLabel = "返回设置列表",
+                        onAction = { inline = null },
+                    )
+                }
             }
         }
-        // 优化45 底栏遮挡修复：悬浮玻璃 dock 透出滚动正文（截图插件行
+        // 优化45 底栏遮挡修复：悬浮玻璃 dock 透出滚动正文（截图设置行
         // 文字压在 dock 下不可读）。列表尾部留白只管滚到底，滚动途中
         // 仍重叠；在内容与 dock 之间垫渐隐遮罩，正文滑入 dock 区先
         // 淡出。遮罩不拦截触摸，dock 本体在导航根后绘制仍在最上。
@@ -435,17 +416,23 @@ private fun BackupSection() {
             else restore(text)
         }
     }
-    SettingsSection("备份与恢复", description = "历史、收藏、追剧、接口链接与设置；不含登录凭据/Cookie/本地文件，接口链接可能带 token 请勿公开分享。书架走书架页「阅读备份与恢复」") {
-        Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            dev.yingzhou.app.ui.YzPrimaryButton("导出备份文件", onClick = {
-                val stamp = java.text.SimpleDateFormat("yyyyMMdd-HHmm", java.util.Locale.ROOT)
-                    .format(java.util.Date())
-                exportFile.launch("yingzhou-backup-$stamp.json")
-            }, modifier = Modifier.fillMaxWidth(), icon = "download")
-            dev.yingzhou.app.ui.YzTonalButton("从备份文件恢复",
-                onClick = { importFile.launch(arrayOf("application/json", "text/plain", "*/*")) },
-                modifier = Modifier.fillMaxWidth(), icon = "upload")
+    SettingsSection("备份与恢复", description = "历史、收藏、追剧、接口与设置；不含凭据，接口链接勿公开分享。") {
+        Column(Modifier.fillMaxWidth().padding(
+            start = dev.yingzhou.app.ui.YzSpace.page,
+            end = dev.yingzhou.app.ui.YzSpace.page, top = 6.dp, bottom = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(SettingsVisualRules.INNER_GAP_DP.dp)) {
+            // 导出/恢复并排一行（原两条整宽大按钮叠高），复制/分享次行。
+            Row(Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(SettingsVisualRules.INNER_GAP_DP.dp)) {
+                dev.yingzhou.app.ui.YzPrimaryButton("导出备份", onClick = {
+                    val stamp = java.text.SimpleDateFormat("yyyyMMdd-HHmm", java.util.Locale.ROOT)
+                        .format(java.util.Date())
+                    exportFile.launch("yingzhou-backup-$stamp.json")
+                }, modifier = Modifier.weight(1f), icon = "download")
+                dev.yingzhou.app.ui.YzTonalButton("文件恢复",
+                    onClick = { importFile.launch(arrayOf("application/json", "text/plain", "*/*")) },
+                    modifier = Modifier.weight(1f), icon = "upload")
+            }
             // 本地自动备份（每 24 小时一份、保留 3 份，只存本机）：
             // 有档才显恢复入口，点按走上方同一预览确认，不静默覆盖。
             val autoLatest = remember {
@@ -454,7 +441,7 @@ private fun BackupSection() {
                 Text("自动备份：最近一份 " + java.text.SimpleDateFormat(
                     "yyyy-MM-dd HH:mm", java.util.Locale.ROOT)
                     .format(java.util.Date(autoLatest.second)) +
-                    "（本机私有目录，每 24 小时一份）",
+                    "（本机 · 每 24 小时一份）",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 dev.yingzhou.app.ui.YzTonalButton("恢复最近自动备份",
@@ -466,7 +453,7 @@ private fun BackupSection() {
                     },
                     modifier = Modifier.fillMaxWidth(), icon = "history")
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(SettingsVisualRules.INNER_GAP_DP.dp)) {
                 dev.yingzhou.app.ui.YzTonalButton("复制到剪贴板", onClick = {
                     clipboard.setText(AnnotatedString(backupText()))
                     message = "备份已复制到剪贴板（历史 ${AppGraph.library.history().size} 条 · " +
@@ -484,7 +471,7 @@ private fun BackupSection() {
                 }, modifier = Modifier.weight(1f))
             }
             OutlinedTextField(value = importText, onValueChange = { importText = it },
-                label = { Text("或粘贴备份 JSON 恢复") }, minLines = 2, maxLines = 5,
+                label = { Text("或粘贴备份 JSON 恢复") }, minLines = 1, maxLines = 3,
                 visualTransformation = PasswordVisualTransformation(),
                 shape = dev.yingzhou.app.ui.YzShape.prowCard,
                 colors = OutlinedTextFieldDefaults.colors(
@@ -498,7 +485,7 @@ private fun BackupSection() {
                 modifier = Modifier.fillMaxWidth())
             dev.yingzhou.app.ui.YzPrimaryButton("恢复粘贴的备份", onClick = {
                     if (importText.length > dev.yingzhou.app.gapfix.BackupGuard.MAX_TEXT_CHARS)
-                        message = "粘贴内容过大，请改用「从备份文件恢复」"
+                        message = "粘贴内容过大，请改用「文件恢复」"
                     else restore(importText)
                 },
                 enabled = importText.isNotBlank() && !restoring,
@@ -550,7 +537,7 @@ private fun SettingsSearchField(query: String, onQuery: (String) -> Unit) {
                 .heightIn(min = dev.yingzhou.app.ui.YzIcon.touch)
                 .padding(start = dev.yingzhou.app.ui.YzSpace.rowGap),
                 verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(34.dp)
+                Box(Modifier.size(SettingsVisualRules.ICON_SEAT_DP.dp)
                     .clip(dev.yingzhou.app.ui.YzShape.prowBadge)
                     .background(if (focused) c.primaryContainer.copy(alpha = .85f)
                         else c.surfaceContainerHigh.copy(alpha = .55f)),
@@ -559,7 +546,7 @@ private fun SettingsSearchField(query: String, onQuery: (String) -> Unit) {
                         tint = if (focused) c.primary else c.onSurfaceVariant)
                 }
                 Spacer(Modifier.width(dev.yingzhou.app.ui.YzSpace.chipGap))
-                Box(Modifier.weight(1f).padding(vertical = 8.dp)) {
+                Box(Modifier.weight(1f).padding(vertical = 6.dp)) {
                     if (query.isEmpty()) Text("搜索设置，如 弹幕、接口、主题、备份",
                         style = MaterialTheme.typography.bodyMedium,
                         color = c.onSurfaceVariant, maxLines = 1)

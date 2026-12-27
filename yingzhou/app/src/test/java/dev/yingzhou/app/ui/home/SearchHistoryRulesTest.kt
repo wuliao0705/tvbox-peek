@@ -42,4 +42,14 @@ class SearchHistoryRulesTest {
         val entries = listOf("三体")
         assertEquals(entries, SearchHistoryRules.merge(entries, "   "))
     }
+
+    @Test fun restoreMergeKeepsWordsSearchedAfterClear() {
+        // 清空后新搜的词在前，旧快照并回其后，同词不重复。
+        assertEquals(listOf("新词", "三体", "流浪地球"),
+            SearchHistoryRules.restoreMerge(
+                current = listOf("新词", "三体"),
+                snapshot = listOf("三体", "流浪地球")))
+        assertEquals(listOf("三体"),
+            SearchHistoryRules.restoreMerge(emptyList(), listOf("三体", "三体")))
+    }
 }

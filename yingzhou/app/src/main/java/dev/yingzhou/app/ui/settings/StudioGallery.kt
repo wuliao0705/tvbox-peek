@@ -34,15 +34,15 @@ import dev.yingzhou.app.ui.appearance.pageAppearanceColor
 internal fun StudioCurrent(current: LibraryTheme?, enabled: Boolean, onStop: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     StudioPanel {
-        Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(40.dp).clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.control)).background(colors.surfaceContainerHigh.copy(alpha = .55f)),
+        Row(Modifier.padding(start = dev.yingzhou.app.ui.YzSpace.page, end = 8.dp, top = 9.dp, bottom = 9.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(36.dp).clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.control)).background(colors.surfaceContainerHigh.copy(alpha = .55f)),
                 contentAlignment = Alignment.Center) {
                 if (current != null) CoverArt(current)
                 else Icon(dev.yingzhou.app.ui.appGlyph("image"), null, Modifier.size(20.dp), tint = colors.onSurfaceVariant)
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(current?.manifest?.name ?: "默认主题", style = MaterialTheme.typography.bodyLarge,
+                Text(current?.manifest?.name ?: "默认主题", style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 // 路F：当前主题露真实简介两行（与卡片同口径），默认主题才报通用说明。
                 if (current == null) StudioNote("首页使用默认配色与纯色背景")
@@ -55,7 +55,7 @@ internal fun StudioCurrent(current: LibraryTheme?, enabled: Boolean, onStop: () 
                     overflow = TextOverflow.Ellipsis)
             }
             if (current != null) TextButton(onClick = onStop, enabled = enabled) {
-                Text("停用主题", style = MaterialTheme.typography.labelLarge)
+                Text("停用主题", style = MaterialTheme.typography.labelMedium)
             }
         }
     }
@@ -66,18 +66,18 @@ internal fun StudioSearch(query: String, onQuery: (String) -> Unit, labels: List
     onSelect: (Int) -> Unit) {
     val colors = MaterialTheme.colorScheme
     val focus = LocalFocusManager.current
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(SettingsVisualRules.INNER_GAP_DP.dp)) {
         OutlinedTextField(query, { onQuery(it.take(128)) }, Modifier.fillMaxWidth(), singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
-            textStyle = MaterialTheme.typography.bodyLarge,
-            leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("search"), null, Modifier.size(22.dp)) },
+            textStyle = MaterialTheme.typography.bodyMedium,
+            leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("search"), null, Modifier.size(20.dp)) },
             trailingIcon = {
                 if (query.isNotEmpty()) IconButton(onClick = { onQuery("") }) {
                     Icon(dev.yingzhou.app.ui.appGlyph("close"), "清空搜索", Modifier.size(20.dp))
                 }
             },
-            placeholder = { Text("搜索主题、作者或关键词", style = MaterialTheme.typography.bodyLarge) },
+            placeholder = { Text("搜索主题、作者或关键词", style = MaterialTheme.typography.bodyMedium) },
             shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card),
             colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = colors.outlineVariant,
                 unfocusedContainerColor = dev.yingzhou.app.ui.appearance.pageAppearanceColor(dense = true, surface = colors.surface),
@@ -121,7 +121,7 @@ internal fun StudioCoverCard(entry: LibraryTheme, builtin: Boolean, active: Bool
             .yzPressScale(pressSource, .985f)
             .clickable(pressSource, indication = ripple(), enabled = enabled,
                 onClickLabel = "预览主题", role = Role.Button, onClick = preview)) {
-            Box(Modifier.fillMaxWidth().aspectRatio(1.42f)) {
+            Box(Modifier.fillMaxWidth().aspectRatio(1.62f)) {
                 CoverArt(entry)
                 Surface(modifier = Modifier.align(Alignment.TopStart).padding(9.dp),
                     color = if (active) colors.primary else Color.Black.copy(alpha = .6f),
@@ -155,10 +155,10 @@ internal fun StudioCoverCard(entry: LibraryTheme, builtin: Boolean, active: Bool
                     }
                 }
             }
-            Column(Modifier.fillMaxWidth().padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(theme.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge,
+                    Text(theme.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
                         color = if (active) colors.primary else colors.onSurface,
                         fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -167,11 +167,10 @@ internal fun StudioCoverCard(entry: LibraryTheme, builtin: Boolean, active: Bool
                 Text("$hero · $view", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 // 路F 主题简介两行：manifest.description 此前卡上根本不露，
-                // 9 套内置简介白写；固定两行占位，网格卡等高、扫读可比。
+                // 简介固定两行占位，网格卡等高、扫读可比。
                 Text(SettingsVisualRules.themeCardDescription(theme.description, theme.author),
                     style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
-                    minLines = SettingsVisualRules.THEME_DESCRIPTION_LINES,
-                    maxLines = SettingsVisualRules.THEME_DESCRIPTION_LINES,
+                    minLines = 1, maxLines = 1,
                     overflow = TextOverflow.Ellipsis)
             }
         }

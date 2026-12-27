@@ -39,10 +39,12 @@ class AudioOrbRulesTest {
 
     @Test fun stackAndLabels() {
         assertEquals(0, AudioOrbRules.stackOffsetDp(0, 0.7f))
-        assertEquals(-66, AudioOrbRules.stackOffsetDp(1, 0.7f))
-        assertEquals(66, AudioOrbRules.stackOffsetDp(1, 0.1f))
+        assertEquals(-60, AudioOrbRules.stackOffsetDp(1, 0.7f))
+        assertEquals(60, AudioOrbRules.stackOffsetDp(1, 0.1f))
         assertEquals("暂停", AudioOrbRules.toggleLabel(true))
         assertEquals("继续播放", AudioOrbRules.toggleLabel(false))
+        assertEquals("随机播放已开", AudioOrbRules.shuffleLabel(true))
+        assertEquals("随机播放已关", AudioOrbRules.shuffleLabel(false))
         assertEquals("3:05", AudioOrbRules.timeLabel(185_000))
         assertEquals("1:02:03", AudioOrbRules.timeLabel(3_723_000))
         assertEquals("0:00", AudioOrbRules.timeLabel(-1))
@@ -57,5 +59,15 @@ class AudioOrbRulesTest {
         // 用户按了暂停：意图落下，显示已暂停。
         assertFalse(AudioOrbRules.effectivePlaying(isPlaying = false, wantPlay = false))
         assertTrue(AudioOrbRules.effectivePlaying(isPlaying = true, wantPlay = false))
+    }
+
+    @Test fun compactOrbSpec() {
+        // 圆框 52 仍大于 48 触控下限，面板收窄，堆叠步距=圆框+8。
+        assertEquals(52, AudioOrbRules.ORB_DP)
+        assertTrue(AudioOrbRules.ORB_DP >= 48)
+        assertEquals(248, AudioOrbRules.PANEL_WIDTH_DP)
+        assertEquals(216, AudioOrbRules.PANEL_EST_HEIGHT_DP)
+        assertEquals(AudioOrbRules.ORB_DP + AudioOrbRules.STACK_GAP_DP,
+            -AudioOrbRules.stackOffsetDp(1, 0.7f))
     }
 }

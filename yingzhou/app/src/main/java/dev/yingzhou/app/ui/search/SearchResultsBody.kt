@@ -7,13 +7,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -41,7 +41,7 @@ import kotlinx.coroutines.withContext
 /**
  * 搜索结果（优化20 聚合重做）：同名合并一卡多源，不再左栏逐源切换上下滑找。
  * 顶部吸顶区：搜索框、进度与每源状态汇总、来源筛选 chips（带条数/失败态）、
- * 排序 chips；下方聚合卡网格，点多源卡弹选源面板，点单源卡直达详情（09 口径）。
+ * 排序 chips；下方聚合卡网格，点多源卡弹选源面板，点单源卡直接进播放。
  * 全局搜索与播放器下方搜索共用；onResubmit 为空时（播放器内）保留 onEdit 回表单。
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -58,18 +58,35 @@ internal fun SearchResultsBody(
     wallpaperThrough: Boolean = false,
     onResubmit: ((String) -> Unit)? = null,
     rewriteNotice: String? = null,
+    // 独立搜索页左站源栏恒显示；播放器内嵌搜索窄窗才按宽度决定。
+    alwaysShowSourceRail: Boolean = false,
+    // 搜索框显示当前词：引擎 keyword 为准，表单词兜底（进页时序下引擎词可能晚一帧）。
+    currentKeyword: String = "",
 ) {
     val (layout, setLayout) = rememberSearchResultLayout()
-    var filter by rememberSaveable(state.keyword) { mutableStateOf("") }
-    var showFilter by rememberSaveable(state.keyword) { mutableStateOf(false) }
-    var draft by rememberSaveable(state.keyword) { mutableStateOf(state.keyword) }
-    var sourceFilterId by rememberSaveable(state.keyword) { mutableStateOf<String?>(null) }
-    var sortName by rememberSaveable(state.keyword) {
+    var filter by remember(state.keyword) { mutableStateOf("") }
+    var showFilter by remember(state.keyword) { mutableStateOf(false) }
+    val effectiveKeyword = state.keyword.ifBlank { currentKeyword }
+    var draft by remember(effectiveKeyword) { mutableStateOf(effectiveKeyword) }
+    // 当前词晚到/改写重试换词时同步进搜索框；用户已打字不覆盖。
+    LaunchedEffect(effectiveKeyword) {
+        if (draft.isBlank() && effectiveKeyword.isNotBlank()) draft = effectiveKeyword
+    }
+    var sourceFilterId by remember(state.keyword) { mutableStateOf<String?>(null) }
+    var matchModeName by remember(state.keyword) {
+        mutableStateOf(SearchMatchMode.FUZZY.name)
+    }
+    val matchMode = SearchMatchMode.entries.firstOrNull { it.name == matchModeName }
+        ?: SearchMatchMode.FUZZY
+    var sortName by remember(state.keyword) {
         mutableStateOf(SearchAggregateSort.RELEVANCE.name)
     }
     val sort = SearchAggregateSort.entries.firstOrNull { it.name == sortName }
         ?: SearchAggregateSort.RELEVANCE
     var picking by remember(state.keyword) { mutableStateOf<AggregatedSearchHit?>(null) }
+    // 同词重搜/换范围时旧选源面板必须关：面板里的 variants 是上一轮
+    // 结果，留着点会打开已作废的源（串词/串源）。
+    LaunchedEffect(state.loading) { if (state.loading) picking = null }
     val gridState = remember(state.keyword) { LazyGridState() }
     val idle = !state.loading && !state.opening
     val page = searchPageColor(wallpaperThrough)
@@ -78,16 +95,31 @@ internal fun SearchResultsBody(
     val summary = remember(state.groups) { searchSourceStatusSummary(state.groups) }
     // 聚合移出主线程（性能审计 P1-4）：多源每批到达都在 Default 线程重聚合+排序，
     // 组合只收成品列表；新一批算完前保留上一版结果，列表不闪空。换词重置。
+    // 同词换范围/重试时旧源筛选可能已不在本轮组里：搜完仍指着
+    // 不存在的源会把结果全滤空。组齐且非加载时自清失效筛选；
+    // 加载中组还没到齐，不提前清用户刚点的源。
+    LaunchedEffect(state.groups, state.loading, sourceFilterId) {
+        val id = sourceFilterId
+        if (id != null && !state.loading && state.groups.isNotEmpty() &&
+            state.groups.none { it.source.id == id }) sourceFilterId = null
+    }
     var aggregated by remember(state.keyword) {
         mutableStateOf<List<AggregatedSearchHit>>(emptyList()) }
     LaunchedEffect(state.groups, state.keyword, sourceFilterId, filter, sort) {
+        // 新一轮组为空（同词重搜/换范围）立刻清旧聚合，不让上一轮
+        // 结果在新搜索下闪现；有组时仍保留上一版等新聚合算完。
+        if (state.groups.isEmpty()) aggregated = emptyList()
         aggregated = withContext(Dispatchers.Default) {
             aggregateSearchResults(state.keyword, state.groups, sourceFilterId, filter, sort)
         }
     }
-    val filtering = filter.isNotBlank() || sourceFilterId != null
-    val (bestMatch, restHits) = remember(aggregated, sort, filtering) {
-        bestMatchSplit(aggregated, sort, filtering) }
+    val filtering = filter.isNotBlank() || sourceFilterId != null ||
+        matchMode == SearchMatchMode.EXACT
+    val visibleAggregated = remember(aggregated, matchMode) {
+        filterSearchMatchMode(aggregated, matchMode)
+    }
+    val (bestMatch, restHits) = remember(visibleAggregated, sort, filtering) {
+        bestMatchSplit(visibleAggregated, sort, filtering) }
     val failedIds = remember(state.groups) {
         state.groups.filter { !it.loading && it.error != null }.map { it.source.id }
     }
@@ -101,6 +133,8 @@ internal fun SearchResultsBody(
     // 不能拿整屏宽误增列），超宽收进 1240dp 居中，页头与网格同边距。
     val density = LocalDensity.current
     var containerWidthDp by remember { mutableIntStateOf(0) }
+    val showRail = SearchSourceRailSpec.showRail(
+        containerWidthDp, state.groups.size, alwaysShowSourceRail)
     val sidePadding = ShelfLayoutRules.sidePaddingDp(
         containerWidthDp, dev.yingzhou.app.ui.YzSpace.page.value.toInt(),
         ShelfLayoutRules.GRID_MAX_WIDTH_DP,
@@ -109,14 +143,22 @@ internal fun SearchResultsBody(
     Column(modifier.fillMaxWidth().background(page)
         .onSizeChanged { containerWidthDp = with(density) { it.width.toDp().value.toInt() } }) {
         Column(Modifier.fillMaxWidth().background(panel)
-            .padding(start = sidePadding, end = sidePadding, top = 10.dp, bottom = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            .padding(start = sidePadding, end = sidePadding, top = 8.dp, bottom = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (onResubmit != null) {
-                SearchQuery(draft, { draft = it.take(200) }, "输入片名、演员或导演",
-                    Modifier.fillMaxWidth(),
-                    onSubmit = { if (draft.isNotBlank()) onResubmit(draft.trim()) },
-                    submitEnabled = draft.isNotBlank() && !state.opening,
-                    wallpaperThrough = wallpaperThrough, onPanel = true)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SearchQuery(draft, { draft = it.take(200) }, "输入片名、演员或导演",
+                        Modifier.weight(1f),
+                        onSubmit = { if (draft.isNotBlank()) onResubmit(draft.trim()) },
+                        submitEnabled = draft.isNotBlank() && !state.opening,
+                        wallpaperThrough = wallpaperThrough, onPanel = true)
+                    // 模糊/精确真实切换：精确只留标题精确/前缀命中。
+                    FilterChip(selected = matchMode == SearchMatchMode.EXACT,
+                        onClick = { matchModeName = matchMode.toggled().name },
+                        label = { Text(matchMode.label, maxLines = 1) },
+                        modifier = Modifier.minimumInteractiveComponentSize().heightIn(min = 36.dp))
+                }
             } else {
                 Text(state.keyword.ifBlank { "搜索结果" },
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -133,20 +175,21 @@ internal fun SearchResultsBody(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(when {
                     state.opening -> "正在打开所选来源…"
-                    state.loading -> "正在搜索 ${state.searched}/${state.total} 个来源 · 已找到 $totalItems 条 · ${aggregated.size} 部"
+                    state.loading -> "正在搜索 ${state.searched}/${state.total} 个来源 · 已找到 $totalItems 条 · ${visibleAggregated.size} 部"
                     state.cancelled -> "已取消，已有 $totalItems 条结果仍可点播"
                     else -> buildString {
-                        append("已搜 ${state.searched}/${state.total} 个来源 · 共 $totalItems 条 · 合并为 ${aggregated.size} 部")
+                        append("已搜 ${state.searched}/${state.total} 个来源 · 共 $totalItems 条 · 合并为 ${visibleAggregated.size} 部")
                         if (summary.failed > 0) append(" · ${summary.failed} 个失败")
                         if (summary.empty > 0) append(" · ${summary.empty} 个无结果")
                     }
                 }, Modifier.weight(1f)
                     .semantics { liveRegion = LiveRegionMode.Polite },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (state.loading) TextButton(onClick = onCancel, modifier = Modifier.heightIn(min = 48.dp)) { Text("取消") }
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (state.loading) TextButton(onClick = onCancel, modifier = Modifier.minimumInteractiveComponentSize().heightIn(min = 36.dp)) { Text("取消") }
                 // 删冗余入口：已有结果时重试失败源/加载更多在页尾，顶栏不再重复摆重试。
-                else if (aggregated.isEmpty()) TextButton(onClick = onRetry, enabled = idle && state.keyword.isNotBlank(), modifier = Modifier.heightIn(min = 48.dp)) {
+                else if (visibleAggregated.isEmpty()) TextButton(onClick = onRetry, enabled = idle && state.keyword.isNotBlank(), modifier = Modifier.minimumInteractiveComponentSize().heightIn(min = 36.dp)) {
                     Text(if (state.cancelled) "重新搜索" else "重试")
                 }
             }
@@ -156,76 +199,29 @@ internal fun SearchResultsBody(
                     else 0f
                 },
                 modifier = Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)))
-            // 来源与排序合并一行横滑轨（大升级骨架）：来源 chips 在前、排序在后，
-            // 布局/筛选固定右端；首屏工具行由三行收为一行，结果提前一屏。
+            // 工具行：排序横滑 + 三列/双列/列表小分段（默认三卡一行）；
+            // 来源筛选在左侧搜索源竖栏，不再顶部横排 chips。
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 LazyRow(Modifier.weight(1f),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    if (state.groups.size > 1) {
-                        item(key = "chip-all") {
-                            FilterChip(selected = sourceFilterId == null,
-                                onClick = { sourceFilterId = null },
-                                label = { Text("全部 $totalItems") },
-                                modifier = Modifier.heightIn(min = 48.dp))
-                        }
-                        items(state.groups, key = { "chip:${it.source.id}" }) { group ->
-                            val chosen = sourceFilterId == group.source.id
-                            FilterChip(selected = chosen,
-                                onClick = {
-                                    sourceFilterId = if (chosen) null else group.source.id
-                                },
-                                label = {
-                                    Text(buildString {
-                                        append(dev.yingzhou.app.data.FriendlySourceName.of(group.source.name)
-                                            .ifBlank { "未命名源" })
-                                        append(when {
-                                            group.loading -> " · 搜索中"
-                                            group.error != null && group.items.isEmpty() -> " · 失败"
-                                            else -> " · ${group.items.size}"
-                                        })
-                                    }, maxLines = 1)
-                                },
-                                leadingIcon = if (group.loading) {
-                                    { CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 1.5.dp) }
-                                } else null,
-                                colors = if (group.error != null && group.items.isEmpty() && !chosen)
-                                    FilterChipDefaults.filterChipColors(
-                                        labelColor = MaterialTheme.colorScheme.error)
-                                else FilterChipDefaults.filterChipColors(),
-                                modifier = Modifier.heightIn(min = 48.dp))
-                        }
-                        item(key = "chip-divider") {
-                            Box(Modifier.width(1.dp).height(24.dp)
-                                .background(MaterialTheme.colorScheme.outlineVariant))
-                        }
-                    }
                     items(SearchAggregateSort.entries, key = { "sort:" + it.name }) { option ->
                         FilterChip(selected = sort == option,
                             onClick = { sortName = option.name },
                             label = { Text(option.label, maxLines = 1) },
-                            modifier = Modifier.heightIn(min = 48.dp))
+                            modifier = Modifier.minimumInteractiveComponentSize().heightIn(min = 36.dp))
                     }
                 }
-                MediaLayoutPicker(
-                    layout = when (layout) {
-                        SearchResultLayout.LIST -> MediaListLayout.ONE
-                        SearchResultLayout.CARDS -> MediaListLayout.TWO
-                        SearchResultLayout.THREE -> MediaListLayout.THREE
-                    },
-                    onLayoutChange = { value -> setLayout(when (value) {
-                        MediaListLayout.ONE -> SearchResultLayout.LIST
-                        MediaListLayout.TWO -> SearchResultLayout.CARDS
-                        MediaListLayout.THREE -> SearchResultLayout.THREE
-                    }) },
-                )
-                FilterChip(selected = showFilter || filter.isNotBlank(),
+                // 左栏隐藏（播放器内嵌窄窗）时过滤入口不能跟着消失：
+                // 工具行补一枚过滤开关，与左栏「过滤」同一状态。
+                if (!showRail) FilterChip(
+                    selected = showFilter || filter.isNotBlank(),
                     onClick = { showFilter = !showFilter },
-                    label = { Text(if (filter.isNotBlank()) "筛选中" else "筛选") },
-                    leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("filter"), null,
-                        Modifier.size(16.dp)) },
-                    modifier = Modifier.heightIn(min = 48.dp))
+                    label = { Text("过滤", maxLines = 1) },
+                    modifier = Modifier.minimumInteractiveComponentSize()
+                        .heightIn(min = 36.dp))
+                SearchLayoutSegmented(layout = layout, onLayoutChange = setLayout)
             }
             if (showFilter || filter.isNotBlank()) SearchQuery(filter, { filter = it.take(200) }, "本地筛选片名或来源",
                 Modifier.fillMaxWidth(),
@@ -244,19 +240,39 @@ internal fun SearchResultsBody(
             }
         }
 
-        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
-            // 优化55：横屏增列（双列→3/4、三列→4/5），窄窗三列仍降双列。
-            val effectiveColumns = if (layout == SearchResultLayout.THREE && maxWidth < 360.dp) 2
-                else ShelfLayoutRules.searchColumns(maxWidth.value.toInt(), layout.columns)
+        Row(Modifier.fillMaxWidth().weight(1f)) {
+            // 左侧搜索源竖栏（哥哥截图定稿）：过滤 + 全部总数 + 各源条数，
+            // 三种视图都保留；独立搜索页恒显示，窄窗内嵌搜索才按宽度决定。
+            if (showRail) {
+                SearchSourceRail(
+                    groups = searchRailGroups(state.groups, state.loading),
+                    totalItems = totalItems,
+                    selectedId = sourceFilterId,
+                    filterActive = showFilter || filter.isNotBlank(),
+                    onFilterToggle = { showFilter = !showFilter },
+                    onSelect = { sourceFilterId = it },
+                    panelColor = panel,
+                )
+                Box(Modifier.width(1.dp).fillMaxHeight()
+                    .background(MaterialTheme.colorScheme.outlineVariant
+                        .copy(alpha = dev.yingzhou.app.ui.YzAlpha.border)))
+            }
+        BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
+            // 右侧默认三卡一行，可切双列/列表行；宽窗网格再增一列。
+            val effectiveColumns = searchEffectiveColumns(layout, maxWidth.value.toInt())
+            // 有左栏时网格只垫页边距：整宽居中边距再叠进右栏会把
+            // 三列整体右挤、左空右窄；无左栏才用居中边距。
+            val gridSidePadding = if (showRail) dev.yingzhou.app.ui.YzSpace.page
+                else sidePadding
             LazyVerticalGrid(columns = GridCells.Fixed(effectiveColumns), state = gridState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = sidePadding,
-                    end = sidePadding, top = 10.dp,
-                    bottom = 24.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current),
+                contentPadding = PaddingValues(start = gridSidePadding,
+                    end = gridSidePadding, top = 8.dp,
+                    bottom = 22.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current),
                 horizontalArrangement = Arrangement.spacedBy(dev.yingzhou.app.ui.YzSpace.cardGap),
-                verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                verticalArrangement = Arrangement.spacedBy(dev.yingzhou.app.ui.YzSpace.cardGap)) {
                 if (state.loading && state.groups.isEmpty() && state.error == null) {
-                    items(count = layout.columns * 2, key = { "search-skeleton:$it" },
+                    items(count = effectiveColumns * 2, key = { "search-skeleton:$it" },
                         contentType = { "search-skeleton:${layout.preference}" }) {
                         SearchSkeletonCard(layout)
                     }
@@ -265,29 +281,42 @@ internal fun SearchResultsBody(
                 bestMatch?.let { hit ->
                     item(key = "agg-best:${hit.key}", span = { GridItemSpan(maxLineSpan) },
                         contentType = { "search-best" }) {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                dev.yingzhou.app.ui.YzWakeMark(height = 14.dp)
-                                Text("最佳匹配", style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary)
-                                if (hit.sourceCount > 1) Text("${hit.sourceCount} 个来源都有",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        // 定稿预览 bestline 小条：绿点+最佳匹配片名+来源数，
+                        // 不再整宽大卡；点条与点卡同链路（多源选源/单源直达）。
+                        Row(Modifier.fillMaxWidth().heightIn(min = 40.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(panel)
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant
+                                .copy(alpha = dev.yingzhou.app.ui.YzAlpha.border),
+                                RoundedCornerShape(12.dp))
+                            .clickable(enabled = !state.opening) {
+                                if (hit.variants.size > 1) picking = hit
+                                else onOpen(hit.primary)
                             }
-                            AggregatedResultCard(hit, SearchResultLayout.LIST,
-                                enabled = !state.opening, panelColor = panel,
-                                onClick = {
-                                    if (hit.variants.size > 1) picking = hit
-                                    else onOpen(hit.primary)
-                                })
+                            .padding(horizontal = 11.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                            Box(Modifier.size(7.dp).clip(RoundedCornerShape(50))
+                                .background(Color(0xFF35D07F)))
+                            Text("最佳匹配", style = MaterialTheme.typography.labelMedium,
+                                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary, maxLines = 1)
+                            Text(hit.primary.vod.vodName, Modifier.weight(1f),
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (hit.sourceCount > 1) Text("${hit.sourceCount} 个来源",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                            Icon(dev.yingzhou.app.ui.appGlyph("chevron"), null,
+                                Modifier.size(16.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
                 items(restHits, key = { "agg:${it.key}" },
                     contentType = { "search-agg:${layout.preference}" }) { hit ->
-                    Box(Modifier.animateItem(
+                    Box(Modifier.fillMaxHeight().animateItem(
                         fadeInSpec = if (reducedMotion) null
                             else YzMotion.enter(YzMotion.medium1),
                         placementSpec = null, fadeOutSpec = null)) {
@@ -299,7 +328,7 @@ internal fun SearchResultsBody(
                             })
                     }
                 }
-                if (aggregated.isEmpty() && !state.loading && state.error == null &&
+                if (visibleAggregated.isEmpty() && !state.loading && state.error == null &&
                     state.keyword.isNotBlank()) item(key = "agg-empty",
                     span = { GridItemSpan(maxLineSpan) }) {
                     val failedHere = sourceFilterId != null &&
@@ -325,7 +354,7 @@ internal fun SearchResultsBody(
                         },
                         onAction = when {
                             failedHere -> ({ sourceFilterId?.let { onSourceMore(listOf(it)) }; Unit })
-                            filtering -> ({ filter = ""; sourceFilterId = null })
+                            filtering -> ({ filter = ""; sourceFilterId = null; showFilter = false; matchModeName = SearchMatchMode.FUZZY.name })
                             onEdit != null -> onEdit
                             else -> onRetry
                         })
@@ -355,26 +384,25 @@ internal fun SearchResultsBody(
                 }
             }
         }
+        }
     }
 
-    // 多源选源面板：每行一个来源的真实信息（集数/画质/备注），点行进详情选线路。
+    // 多源选源面板：每行一个来源的真实信息（集数/画质/备注），点行选该源直接播放。
     picking?.let { hit ->
         ModalBottomSheet(onDismissRequest = { picking = null }) {
             Column(Modifier.fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 8.dp)
-                .padding(bottom = 24.dp),
+                .padding(bottom = 22.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(hit.primary.vod.vodName, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.titleLarge,
+                    style = MaterialTheme.typography.titleMedium,
                     fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
-                Text("${hit.sourceCount} 个来源有这部 · 选一个进详情看线路",
+                Text("${hit.sourceCount} 个来源有这部 · 选一个直接播放",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 hit.variants.forEach { (source, result) ->
-                    val episodes = searchEpisodeCount(result.vod)
-                    val quality = searchQualityLabel(result.vod)
-                    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp)
                         .clip(NightSailPanelShape)
                         .background(panel)
                         .border(1.dp, MaterialTheme.colorScheme.outlineVariant
@@ -389,10 +417,12 @@ internal fun SearchResultsBody(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Column(Modifier.weight(1f),
                             verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(searchSourceLabel(source).ifBlank { source.name },
-                                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            dev.yingzhou.app.ui.YzMarqueeText(
+                                searchSourceLabel(source).ifBlank { source.name },
                                 style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                                modifier = Modifier.fillMaxWidth())
                             val detail = listOf(
                                 normalizeSearchRemarks(result.vod.vodRemarks),
                                 searchMetaLine(result.vod),
@@ -402,8 +432,12 @@ internal fun SearchResultsBody(
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        if (episodes > 0) SearchBadge("${episodes}集")
-                        if (quality != null) SearchBadge(quality)
+                        // 该来源全部徽章（评分/规格/产地/评级/集数），设置开关真生效。
+                        // 徽章行限宽横滑：不限宽时它先量满整行，
+                        // 源名列被挤到只剩几个字、箭头被顶出屏。
+                        BadgeRow(dev.yingzhou.app.data.MediaBadges
+                            .forVod(result.vod).map { it.label },
+                            Modifier.widthIn(max = 148.dp))
                         Icon(dev.yingzhou.app.ui.appGlyph("chevron"), null,
                             Modifier.size(18.dp),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -434,7 +468,7 @@ private fun SearchStateCard(
             NightSailPanelShape)
         .padding(dev.yingzhou.app.ui.YzSpace.cardPadding),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(title, style = MaterialTheme.typography.titleLarge,
+        Text(title, style = MaterialTheme.typography.titleMedium,
             fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
             color = if (error) MaterialTheme.colorScheme.error
                 else MaterialTheme.colorScheme.onSurface)
@@ -458,22 +492,25 @@ private fun SearchSkeletonCard(layout: SearchResultLayout) {
         list = layout == SearchResultLayout.LIST)
 }
 
-/** 小徽标：评分/来源数/集数/画质共用，玻璃描边不平涂。 */
+/** 小徽标：委托共享 BadgeChip，样式/大小随徽章设置真生效。 */
 @Composable
 private fun SearchBadge(label: String, accent: Boolean = false) {
-    Text(
-        label,
-        style = MaterialTheme.typography.labelSmall,
-        fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
-        color = if (accent) MaterialTheme.colorScheme.primary
-            else MaterialTheme.colorScheme.onSurfaceVariant,
-        maxLines = 1,
-        modifier = Modifier.clip(RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.badge))
-            .background(MaterialTheme.colorScheme.primary.copy(alpha = .10f))
-            .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = .35f),
-                RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.badge))
-            .padding(horizontal = 6.dp, vertical = 2.dp),
-    )
+    BadgeChip(label, accent)
+}
+
+/** 源标签整行金胶囊跑马灯：长源名左右滚动看完整，不截断。 */
+@Composable
+private fun SourceLabelMarquee(label: String, modifier: Modifier = Modifier) {
+    val c = MaterialTheme.colorScheme
+    Box(modifier.clip(RoundedCornerShape(50))
+        .background(dev.yingzhou.app.ui.yzLiquidGoldBrush(c))
+        .padding(horizontal = 7.dp, vertical = 2.dp)) {
+        dev.yingzhou.app.ui.YzMarqueeText(label,
+            style = MaterialTheme.typography.labelSmall,
+            color = c.onPrimary,
+            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+            modifier = Modifier.fillMaxWidth())
+    }
 }
 
 /**
@@ -489,22 +526,29 @@ private fun AggregatedResultCard(
     onClick: () -> Unit,
 ) {
     val vod = hit.primary.vod
-    val score = remember(vod.vodDoubanScore, vod.vodScore) { searchScoreLabel(vod) }
     val meta = remember(vod.vodYear, vod.vodArea, vod.typeName, vod.vodRemarks) {
         searchMetaLine(vod)
     }
     val sourceLabel = remember(hit.primarySource.groupName, hit.primarySource.name) {
         searchSourceLabel(hit.primarySource)
     }
+    // 徽章全显：来源胶囊 + 各来源识别到的全部徽章并集（评分/分辨率/
+    // HDR/编码/音频/字幕/产地/评级/集数），分组单枚开关与置顶真生效；
+    // 备注原文不在徽章里时追加，不丢信息、不编造。
+    val mediaBadges = dev.yingzhou.app.data.MediaBadges.union(
+        hit.variants.map { dev.yingzhou.app.data.MediaBadges.forVod(it.second.vod) }
+    ).map { it.label }
+    val remarks = normalizeSearchRemarks(vod.vodRemarks)
+    // 源标签单独整行跑马灯完整显示，不塞徽章行被卡宽截断。
     val badges = buildList {
-        if (hit.sourceCount > 1) add("${hit.sourceCount}个来源" to true)
-        if (hit.maxEpisodes > 0) add("${hit.maxEpisodes}集" to false)
-        hit.qualityLabel?.let { add(it to false) }
-        score?.let { add(it to false) }
-    }
+        addAll(mediaBadges)
+        if (remarks.isNotBlank() && remarks !in mediaBadges) add(remarks)
+    }.distinct()
     val pressSource = remember { MutableInteractionSource() }
     Surface(onClick = onClick, enabled = enabled, interactionSource = pressSource,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+        modifier = Modifier.fillMaxWidth()
+            .then(if (layout == SearchResultLayout.LIST) Modifier else Modifier.fillMaxHeight())
+            .heightIn(min = 48.dp)
             .yzPressScale(pressSource, .97f)
             .alpha(if (enabled) 1f else 0.55f)
             .semantics {
@@ -512,39 +556,35 @@ private fun AggregatedResultCard(
                     if (hit.sourceCount > 1) "${hit.sourceCount}个来源" else sourceLabel)
                     .filter { it.isNotBlank() }.joinToString("，")
             },
-        shape = NightSailPanelShape,
+        shape = RoundedCornerShape(12.dp),
         color = panelColor,
         contentColor = MaterialTheme.colorScheme.onSurface,
         tonalElevation = 1.dp, shadowElevation = 3.dp) {
         if (layout == SearchResultLayout.CARDS || layout == SearchResultLayout.THREE) Column {
             MediaPoster(vod.vodPic, vod.vodName, Modifier.fillMaxWidth(),
-                dev.yingzhou.app.data.MediaBadges.of(vod.vodName, vod.vodRemarks))
-            Text(vod.vodName, Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 8.dp),
-                style = MaterialTheme.typography.bodyMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface,
+                emptyList())
+            Text(vod.vodName, Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 6.dp),
+                style = MaterialTheme.typography.bodySmall, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface,
                 minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (meta.isNotBlank()) Text(meta,
-                Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 2.dp),
+            // meta 固定一行高：没年份/集数的卡也占位，三卡一行等高不参差。
+            Text(meta.ifBlank { " " },
+                Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 1.dp),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
-            // 优化46：搜索卡标题下方简介两行真实数据，无简介隐藏。
-            val synopsis = remember(vod.vodContent, vod.vodActor, vod.vodDirector, vod.vodName) {
-                CardSynopsisRules.synopsis(vod)
-            }
-            if (synopsis.isNotBlank()) Text(synopsis,
-                Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 4.dp),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (badges.isNotEmpty()) Row(
-                Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                badges.take(3).forEach { (label, accent) -> SearchBadge(label, accent) }
-            } else Spacer(Modifier.height(8.dp))
-        } else Row(Modifier.padding(horizontal = 10.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            MediaPoster(vod.vodPic, vod.vodName, Modifier.width(64.dp),
-                dev.yingzhou.app.data.MediaBadges.of(vod.vodName, vod.vodRemarks))
+            // 源行恒占一行：单源显源名、多源显来源数，三卡等高不参差，
+            // 来源数也不再在徽章行重复一枚。
+            SourceLabelMarquee(
+                if (hit.sourceCount > 1) "${hit.sourceCount} 个来源 · 点选"
+                else sourceLabel.ifBlank { "来源未知" },
+                Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 3.dp))
+            BadgeRow(badges,
+                Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 3.dp, bottom = 6.dp),
+                accentFirst = true, showEmptyPlaceholder = true)
+        } else Row(Modifier.padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+            MediaPoster(vod.vodPic, vod.vodName, Modifier.width(54.dp),
+                emptyList())
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 MediaTitle(vod.vodName)
                 if (meta.isNotBlank()) Text(meta,
@@ -556,21 +596,149 @@ private fun AggregatedResultCard(
                     CardSynopsisRules.synopsis(vod)
                 }
                 if (rowSynopsis.isNotBlank()) Text(rowSynopsis,
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    badges.forEach { (label, accent) -> SearchBadge(label, accent) }
-                    if (hit.sourceCount == 1 && sourceLabel.isNotBlank()) Text(sourceLabel,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+                SourceLabelMarquee(
+                    if (hit.sourceCount > 1) "${hit.sourceCount} 个来源 · 点选"
+                    else sourceLabel.ifBlank { "来源未知" },
+                    Modifier.fillMaxWidth())
+                BadgeRow(badges, accentFirst = true,
+                    showEmptyPlaceholder = true)
             }
             if (hit.variants.size > 1) Icon(
                 dev.yingzhou.app.ui.appGlyph("chevron"), null,
                 Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+/** 小分段（三列/双列/列表，默认三列）：34dp 高，选中主色填充。 */
+@Composable
+private fun SearchLayoutSegmented(
+    layout: SearchResultLayout,
+    onLayoutChange: (SearchResultLayout) -> Unit,
+) {
+    val options = listOf(
+        SearchResultLayout.THREE to "三列",
+        SearchResultLayout.CARDS to "双列",
+        SearchResultLayout.LIST to "列表",
+    )
+    Row(Modifier.clip(RoundedCornerShape(12.dp))
+        .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .72f))
+        .border(1.dp, MaterialTheme.colorScheme.outlineVariant
+            .copy(alpha = dev.yingzhou.app.ui.YzAlpha.border), RoundedCornerShape(12.dp))
+        .padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        options.forEach { (value, label) ->
+            val active = value == layout
+            Box(Modifier.minimumInteractiveComponentSize().heightIn(min = 32.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(if (active) MaterialTheme.colorScheme.primary
+                    else Color.Transparent)
+                .clickable { onLayoutChange(value) }
+                .padding(horizontal = 9.dp, vertical = 5.dp),
+                contentAlignment = Alignment.Center) {
+                Text(label, style = MaterialTheme.typography.labelMedium,
+                    fontWeight = if (active) androidx.compose.ui.text.font.FontWeight.SemiBold
+                        else androidx.compose.ui.text.font.FontWeight.Medium,
+                    color = if (active) MaterialTheme.colorScheme.onPrimary
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1)
+            }
+        }
+    }
+}
+
+/** 左侧搜索源竖栏：过滤、全部+总数、各源名+条数，选中态清楚，失败源标注。 */
+@Composable
+private fun SearchSourceRail(
+    groups: List<dev.yingzhou.app.ui.player.SourceSearchGroup>,
+    totalItems: Int,
+    selectedId: String?,
+    filterActive: Boolean,
+    onFilterToggle: () -> Unit,
+    onSelect: (String?) -> Unit,
+    panelColor: Color,
+) {
+    LazyColumn(
+        Modifier.width(SearchSourceRailSpec.RAIL_WIDTH_DP.dp).fillMaxHeight()
+            .background(panelColor)
+            .padding(horizontal = 6.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        item(key = "rail-filter") {
+            SearchRailRow(label = "过滤", count = null, selected = filterActive,
+                failed = false, loading = false, onClick = onFilterToggle)
+        }
+        item(key = "rail-all") {
+            SearchRailRow(label = "全部", count = totalItems, selected = selectedId == null,
+                failed = false, loading = false, onClick = { onSelect(null) })
+        }
+        items(groups, key = { "rail:" + it.source.id }) { group ->
+            val failed = !group.loading && group.error != null && group.items.isEmpty()
+            SearchRailRow(
+                // 源名完整：接口名 · 站源名同卡片/选源面板口径，
+                // 同名站源靠接口名区分，不只显站源名分不清。
+                label = searchSourceLabel(group.source).ifBlank { "未命名源" },
+                count = if (failed) null else group.items.size,
+                selected = selectedId == group.source.id,
+                failed = failed, loading = group.loading,
+                onClick = { onSelect(group.source.id) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun SearchRailRow(
+    label: String,
+    count: Int?,
+    selected: Boolean,
+    failed: Boolean,
+    loading: Boolean,
+    onClick: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (selected) MaterialTheme.colorScheme.primaryContainer
+                else Color.Transparent)
+            .clickable { onClick() }
+            .padding(horizontal = 8.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        // 源名完整显示且只显一份：短名两行换行看全，长名整行跑马灯
+        // 滚动看全（旧版两行截断文本+跑马灯同屏重复一份）。
+        // 条数固定右侧不被挤压。
+        val labelColor = when {
+            failed -> MaterialTheme.colorScheme.error
+            selected -> MaterialTheme.colorScheme.onPrimaryContainer
+            else -> MaterialTheme.colorScheme.onSurfaceVariant
+        }
+        Box(Modifier.weight(1f)
+            .semantics { contentDescription = label }) {
+            if (label.length > 7) dev.yingzhou.app.ui.YzMarqueeText(
+                label, style = MaterialTheme.typography.bodySmall,
+                color = labelColor,
+                fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.Bold
+                    else androidx.compose.ui.text.font.FontWeight.Normal,
+                modifier = Modifier.fillMaxWidth())
+            else Text(label, style = MaterialTheme.typography.bodySmall,
+                fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.Bold
+                    else androidx.compose.ui.text.font.FontWeight.Normal,
+                color = labelColor,
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        when {
+            loading -> CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 1.5.dp)
+            failed -> Text("失败", style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.error, maxLines = 1)
+            count != null -> Text("$count", style = MaterialTheme.typography.labelSmall,
+                color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+                    else MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
         }
     }
 }

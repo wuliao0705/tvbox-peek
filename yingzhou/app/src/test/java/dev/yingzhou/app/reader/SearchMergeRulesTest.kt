@@ -54,6 +54,25 @@ class SearchMergeRulesTest {
         assertEquals(2, merged.size)
     }
 
+    @Test fun blankAuthorMergesIntoUniqueAuthorGroup() {
+        val merged = mergeSearchHits(listOf(
+            hit("a", "1", "斗破苍穹", "天蚕土豆"),
+            hit("b", "2", "《斗破苍穹》", ""),
+            hit("c", "3", "斗破苍穹", "  "),
+        ))
+        assertEquals(1, merged.size)
+        assertEquals(3, merged[0].sourceCount)
+    }
+
+    @Test fun blankAuthorStaysSeparateWhenAuthorsConflict() {
+        val merged = mergeSearchHits(listOf(
+            hit("a", "1", "同名书", "作者甲"),
+            hit("b", "2", "同名书", "作者乙"),
+            hit("c", "3", "同名书", ""),
+        ))
+        assertEquals(3, merged.size)
+    }
+
     @Test fun groupOrderIsFirstAppearance() {
         val merged = mergeSearchHits(listOf(
             hit("a", "1", "乙书", "甲"), hit("b", "2", "甲书", "甲"), hit("c", "3", "乙书", "甲"),

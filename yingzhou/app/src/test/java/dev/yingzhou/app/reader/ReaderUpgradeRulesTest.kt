@@ -37,6 +37,33 @@ class ReaderUpgradeRulesTest {
         assertEquals(10, InkReaderRules.toggleTheme(11, 3))
     }
 
+    @Test fun themePresetsCoverAllTwelvePapersExactlyOnce() {
+        val presets = ReaderUpgradeRules.themePresets
+        assertEquals((0..11).toSet(), presets.flatMap { listOf(it.day, it.night) }.toSet())
+        assertEquals(12, presets.flatMap { listOf(it.day, it.night) }.size)
+        presets.forEach { preset ->
+            assertFalse(InkReaderRules.night(preset.day))
+            assertTrue(InkReaderRules.night(preset.night))
+            assertEquals(preset.night, InkReaderRules.toggleTheme(preset.day, 3))
+            assertEquals(preset.day, InkReaderRules.toggleTheme(preset.night, 3))
+        }
+    }
+
+    @Test fun clampRaisesTextClarityFloors() {
+        val clamped = ReaderUpgradeRules.clamp(ReaderProgressStore.Settings(
+            letterSpacing = -0.05f, fontWeight = 100))
+        assertEquals(0f, clamped.letterSpacing)
+        assertEquals(300, clamped.fontWeight)
+    }
+
+    @Test fun chapterTitlePercentDecoded() {
+        assertEquals("第1章 大自在天魔经！",
+            InkReaderRules.cleanTitle("第1章%20%20大自在天魔经！"))
+        assertEquals("第1章" to "大自在天魔经！",
+            InkReaderRules.chapter("第1章%20%20大自在天魔经！"))
+        assertEquals("C++ 入门", InkReaderRules.cleanTitle("C++ 入门"))
+    }
+
     @Test fun reviewSupportOnlyFromSourceSignals() {
         val fanqie = ReaderUpgradeRules.reviewSupport("[{\"id\":\"段评\"},{\"id\":\"章评\"}]", "<button>书评@onclick:openReview()</button>")
         assertTrue(fanqie.paragraph); assertTrue(fanqie.book); assertTrue(fanqie.chapter)

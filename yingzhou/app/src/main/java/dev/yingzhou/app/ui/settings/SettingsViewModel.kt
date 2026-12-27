@@ -14,6 +14,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -55,7 +56,25 @@ class SettingsViewModel : ViewModel() {
     data class InterfaceLines(val lines: List<dev.yingzhou.app.subscription.SubscriptionLine>, val invalidCount: Int)
     val subscriptionLines = MutableStateFlow<InterfaceLines?>(null)
     private var selectedLineAction: ((dev.yingzhou.app.subscription.SubscriptionLine) -> Unit)? = null
-    fun dismissSubscriptionLines() { if (!_busy.value) { subscriptionLines.value = null; selectedLineAction = null } }
+    private var interfaceJob: Job? = null
+
+    /** 导入中按返回/取消真退出：取消协程 + 掐断在飞下载，busy 立刻释放。 */
+    fun cancelInterfaceAction() {
+        // busy 与 Python 检查等共用：没有接口任务时不误报「已取消导入」，
+        // 也不把别人的 busy 清掉。
+        val job = interfaceJob ?: return
+        interfaceJob = null
+        job.cancel()
+        subscriptions.cancelActiveDownloads()
+        _busy.value = false
+        subscriptionLines.value = null; selectedLineAction = null
+        subscriptionError.value = ""
+        _message.value = Message("已取消导入")
+    }
+    fun dismissSubscriptionLines() {
+        if (_busy.value) cancelInterfaceAction()
+        subscriptionLines.value = null; selectedLineAction = null
+    }
     fun chooseSubscriptionLine(index: Int) {
         if (_busy.value) return
         val line = subscriptionLines.value?.lines?.getOrNull(index) ?: return
@@ -93,7 +112,8 @@ class SettingsViewModel : ViewModel() {
         successText: () -> String = { success }, action: suspend () -> Unit) {
         if (_busy.value) return
         _busy.value = true
-        viewModelScope.launch {
+        var self: Job? = null
+        self = viewModelScope.launch {
             subscriptionError.value = ""
             try { action(); _message.value = Message(successText()); onSuccess() }
             catch (e: CancellationException) { throw e }
@@ -103,8 +123,9 @@ class SettingsViewModel : ViewModel() {
             catch (e: Exception) {
                 subscriptionError.value = dev.yingzhou.app.subscription.SubscriptionFailure.from(e, "操作").message.orEmpty()
             }
-            finally { _busy.value = false }
+            finally { if (interfaceJob === self) { _busy.value = false; interfaceJob = null } }
         }
+        interfaceJob = self
     }
     fun importSubscription(onSuccess: () -> Unit = {}) = importAddress("", subscriptionName.value, subscriptionUrl.value,
         "接口已导入，可选择接口内的站点") {

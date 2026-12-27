@@ -43,15 +43,15 @@ class YzFoundation55Test {
         assertTrue(YzTypeScale.bodySteps.all { it.letterSpacingSp >= 0f })
         assertTrue(YzTypeScale.labelSteps.all { it.letterSpacingSp > 0f })
         // 与收敛前 Theme 手写值逐档对账（抽查首尾与半号档）。
-        assertEquals(36f, YzTypeScale.displayLarge.sizeSp, .01f)
-        assertEquals(41f, YzTypeScale.displayLarge.lineHeightSp, .01f)
-        assertEquals(14.5f, YzTypeScale.titleSmall.sizeSp, .01f)
-        assertEquals(13.5f, YzTypeScale.bodyMedium.sizeSp, .01f)
-        assertEquals(11f, YzTypeScale.labelSmall.sizeSp, .01f)
+        assertEquals(32f, YzTypeScale.displayLarge.sizeSp, .01f)
+        assertEquals(37f, YzTypeScale.displayLarge.lineHeightSp, .01f)
+        assertEquals(14f, YzTypeScale.titleSmall.sizeSp, .01f)
+        assertEquals(13f, YzTypeScale.bodyMedium.sizeSp, .01f)
+        assertEquals(10.5f, YzTypeScale.labelSmall.sizeSp, .01f)
         // 正文字距为收敛前 M3 基线值原样登记。
-        assertEquals(.5f, YzTypeScale.bodyLarge.letterSpacingSp, .01f)
-        assertEquals(.25f, YzTypeScale.bodyMedium.letterSpacingSp, .01f)
-        assertEquals(.4f, YzTypeScale.bodySmall.letterSpacingSp, .01f)
+        assertEquals(.3f, YzTypeScale.bodyLarge.letterSpacingSp, .01f)
+        assertEquals(.2f, YzTypeScale.bodyMedium.letterSpacingSp, .01f)
+        assertEquals(.3f, YzTypeScale.bodySmall.letterSpacingSp, .01f)
     }
 
     @Test fun contrastThresholdsAreOrderedAndJudge() {

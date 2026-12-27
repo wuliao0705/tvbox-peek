@@ -1,25 +1,22 @@
 package dev.yingzhou.app.ui.settings
 
 /**
- * 设置首屏纯逻辑（2026-12-23 列表流定稿，预览一版）：标题副题报
- * 版本+当前接口，搜索框下单卡八行（接口管理/播放器/外观/弹幕/
- * TMDB/插件中心/备份/关于），行内副题或右值报真实状态；其余入口
- * （快捷导入/缓存/无痕/日志）仍按分组目录摊在单卡下方，搜索时
- * 全量命中。同一入口不在一屏出现两次，功能不藏。
+ * 设置首屏纯逻辑：标题副题报版本+当前接口，搜索框下四组目录
+ * （内容与播放/外观与显示/数据与隐私/系统维护，更新最后），
+ * 行副题或右值报真实状态且只报一次，搜索时全量命中按组呈现。
  */
 internal object SettingsDashboardRules {
-    /** 单卡八行顺序，与预览一版逐行一致。 */
-    val MAIN_KEYS = listOf(
-        "interfaces", "player", "appearance", "danmaku",
-        "tmdb", "plugins", "backup", "update",
-    )
+    /** 2026-12-26 区块重新划分后无「常用功能」主卡，全部按四组摊开。 */
+    const val MAIN_TITLE = ""
+    val MAIN_KEYS = emptyList<String>()
 
     fun mainEntries(): List<SettingsEntry> =
         MAIN_KEYS.mapNotNull { key -> SettingsCatalog.ENTRIES.firstOrNull { it.key == key } }
 
-    /** 非搜索态分组目录：只摊单卡之外的其余入口；分类被剔空则整组不出现。 */
+    /** 分组目录：该组全部入口（MAIN_KEYS 已空，保留过滤兼容旧引用）。 */
     fun groupEntries(categoryKey: String): List<SettingsEntry> =
-        SettingsCatalog.entriesIn(categoryKey).filter { it.key !in MAIN_KEYS }
+        SettingsCatalog.entriesIn(categoryKey)
+            .filter { it.key !in MAIN_KEYS }
 
     /** 页头副题：版本 + 当前接口真值（预览「映舟 0.16.39 · 本地自定义接口」）。 */
     fun headerSubtitle(versionName: String, currentLabel: String?, configCount: Int): String = when {
@@ -46,8 +43,8 @@ internal object SettingsDashboardRules {
 
     /** 外观行副题：右值已报日夜，副题只补隐藏区块真值，不重复。 */
     fun appearanceRowSubtitle(hiddenZones: Int): String =
-        "主题、日夜、底栏区块" +
-            if (hiddenZones == 0) "" else " · 已隐藏 $hiddenZones 个"
+        "主题库 · 日夜 · 首页布局" +
+            if (hiddenZones > 0) " · 已隐藏 $hiddenZones 个区块" else ""
 
     fun danmakuStatus(enabled: Boolean, hasService: Boolean): String = when {
         !enabled -> "已关闭"
@@ -62,20 +59,13 @@ internal object SettingsDashboardRules {
         else -> "已开启 · 未填 Token"
     }
 
-    /** 插件行状态：读不到已装清单（null）时回落功能说明，不假报 0 个。 */
-    fun pluginStatus(installed: Int?, enabled: Int): String = when {
-        installed == null -> "已装、导入、区块、更新"
-        installed <= 0 -> "还没有插件 · 点按导入"
-        else -> "已装 $installed 个 · 启用 $enabled 个"
-    }
-
     /** 备份行状态：历史/收藏真条数；读不到（null）时回落功能说明。 */
     fun backupStatus(historyCount: Int?, favoriteCount: Int?): String =
         if (historyCount == null || favoriteCount == null) "接口、设置、收藏历史"
         else "历史 $historyCount 条 · 收藏 $favoriteCount 条 · 接口与设置"
 
     /**
-     * 单卡行右值（预览：播放器 Exo / 外观 浅色 / 关于 版本号，其余箭头）。
+     * 四组行右值（播放内核名 / 日夜 / 版本号，其余箭头）。
      * 返回 null 即显示箭头。
      */
     fun mainTrailingValue(

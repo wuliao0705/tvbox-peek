@@ -26,7 +26,12 @@ private val captions = mapOf("count" to "数字", "dots" to "圆点", "bar" to "
     "start" to "靠左", "center" to "居中", "end" to "靠右", "one" to "一行", "two" to "两行", "three" to "三行",
     "auto" to "自动两行",
     "normal" to "常规", "medium" to "中等", "bold" to "粗体", "bottom" to "右下", "topStart" to "左上",
-    "topEnd" to "右上", "below" to "图下", "fill" to "填充", "outline" to "描边", "underline" to "短线")
+    "topEnd" to "右上", "below" to "图下", "belowRail" to "分类轨下",
+    "aboveRail" to "分类轨上",
+    "button" to "筛选按键", "rows" to "维度行", "wrap" to "展开平铺",
+    "grid" to "等宽网格", "tiles" to "小图块", "chips" to "小胶囊",
+    "ambient" to "片目氛围图", "glow" to "主题光晕",
+    "fill" to "填充", "outline" to "描边", "underline" to "短线")
 
 @Composable
 internal fun HomeFineTune(section: LayoutSection, spec: HomeLayoutSpec, change: LayoutChange) {

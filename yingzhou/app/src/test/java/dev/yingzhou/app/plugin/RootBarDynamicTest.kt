@@ -3,8 +3,8 @@ package dev.yingzhou.app.plugin
 import org.junit.Assert.*
 import org.junit.Test
 
-// 空宿主根底栏动态化单测：主页/插件中心/设置恒在，装插件才出
-// 区块、停用消失，迁移期内置区块同口径，总键封顶与溢出如实列出。
+// 重置根底栏单测：底栏只主页+设置，阅读/音乐/直播/导入源/插件
+// 中心装插件启用才出现，未装（含内置区块）不占栏，停用消失。
 class RootBarDynamicTest {
     private fun plugin(
         id: String,
@@ -26,144 +26,104 @@ class RootBarDynamicTest {
     private fun ids(result: RootBarDynamic.Result) = result.items.map { it.id }
 
     @Test fun emptyRegistryStillMinimumNav() {
-        // 注册表加载中/失败兜底：永不空栏、永不锁死。
         val result = RootBarDynamic.compose(emptyList())
-        assertEquals(listOf("home", "plugin-center", "settings"), ids(result))
-        assertEquals(listOf("主页", "插件中心", "设置"),
-            result.items.map { it.title })
+        assertEquals(listOf("home", "settings"), ids(result))
+        assertEquals(listOf("主页", "设置"), result.items.map { it.title })
         assertTrue(result.isEmptyHostBar)
         assertTrue(result.overflowZoneIds.isEmpty())
     }
 
-    @Test fun allBuiltinDisabledIsEmptyHostBar() {
-        val result = RootBarDynamic.compose(
-            registry(disabledBuiltin = setOf("drama", "live", "reading", "music")))
-        assertEquals(listOf("home", "plugin-center", "settings"), ids(result))
-        assertTrue(result.isEmptyHostBar)
-    }
-
-    @Test fun enabledBuiltinZonesAppearInOrderSettingsLast() {
+    @Test fun builtinZonesNeverOccupyRootBar() {
+        // 内置阅读/直播/音乐/导入源全启用也未装插件：底栏只两键。
         val result = RootBarDynamic.compose(registry())
-        assertEquals(
-            listOf("home", "plugin-center", "drama", "live", "reading", "music", "settings"),
-            ids(result))
-        assertFalse(result.isEmptyHostBar)
-        assertEquals(RootBarDynamic.Kind.HOST_PLUGIN_CENTER,
-            result.items[1].kind)
-        assertTrue(result.items[1].isAction)
-        assertEquals(RootBarDynamic.Kind.BUILTIN_ZONE,
-            result.item("live")!!.kind)
+        assertEquals(listOf("home", "settings"), ids(result))
+        assertTrue(result.isEmptyHostBar)
+        assertEquals(listOf("home", "settings"), result.selectableIds)
+    }
+
+    @Test fun fiveInstallableZonesFillBarWhenEnabled() {
+        val plugins = PluginRepositoryRules.INSTALLABLE_ZONES.map { zone ->
+            plugin(zone.pluginId,
+                zone = PluginZoneDecl(zone.canonicalZoneId, zone.title,
+                    zone.icon, 10))
+        }
+        val result = RootBarDynamic.compose(registry(plugins = plugins))
+        assertEquals(7, result.items.size)
+        assertEquals("home", result.items.first().id)
         assertEquals("settings", result.items.last().id)
-        assertTrue(result.overflowZoneIds.isEmpty())
-    }
-
-    @Test fun disabledBuiltinZoneDisappearsReenableRestores() {
-        val off = RootBarDynamic.compose(
-            registry(disabledBuiltin = setOf("live", "music")))
         assertEquals(
-            listOf("home", "plugin-center", "drama", "reading", "settings"), ids(off))
-        val on = RootBarDynamic.compose(registry())
-        assertTrue("live" in ids(on) && "music" in ids(on))
-    }
-
-    @Test fun installedEnabledPluginZoneAppearsBeforeSettings() {
-        val reader = plugin("com.a.reader",
-            zone = PluginZoneDecl("yz-reading", "阅读+", "book", 10))
-        val result = RootBarDynamic.compose(
-            registry(disabledBuiltin = setOf("drama", "live", "reading", "music"),
-                plugins = listOf(reader)))
-        assertEquals(listOf("home", "plugin-center", "yz-reading", "settings"),
-            ids(result))
-        val item = result.item("yz-reading")!!
-        assertEquals(RootBarDynamic.Kind.PLUGIN_ZONE, item.kind)
-        assertEquals("com.a.reader", item.ownerId)
-        assertTrue(item.isAction)
+            PluginRepositoryRules.INSTALLABLE_ZONES.map { it.canonicalZoneId }
+                .toSet(),
+            ids(result).drop(1).dropLast(1).toSet())
         assertFalse(result.isEmptyHostBar)
+        assertTrue(result.overflowZoneIds.isEmpty())
+        // 插件中心区块是动作键，点按进仓库页。
+        val center = result.item(PluginRepositoryRules.CENTER_ZONE_ID)!!
+        assertEquals(RootBarDynamic.Kind.HOST_PLUGIN_CENTER, center.kind)
+        assertTrue(center.isAction)
+        assertEquals("插件中心", center.title)
     }
 
     @Test fun disabledOrUninstalledPluginZoneDisappears() {
-        val reader = plugin("com.a.reader",
-            zone = PluginZoneDecl("yz-reading", "阅读+", "book", 10))
-        val allOff = setOf("drama", "live", "reading", "music")
-        val disabled = RootBarDynamic.compose(registry(allOff,
-            listOf(reader.copy(enabled = false))))
-        assertEquals(listOf("home", "plugin-center", "settings"), ids(disabled))
-        assertTrue(disabled.isEmptyHostBar)
-        // 卸载（不在注册表）同样消失；再启用装回。
-        val uninstalled = RootBarDynamic.compose(registry(allOff, emptyList()))
+        val reader = plugin("com.yingzhou.reader",
+            zone = PluginZoneDecl("yz-reading", "阅读", "book", 10))
+        val on = RootBarDynamic.compose(registry(plugins = listOf(reader)))
+        assertEquals(listOf("home", "yz-reading", "settings"), ids(on))
+        val off = RootBarDynamic.compose(
+            registry(plugins = listOf(reader.copy(enabled = false))))
+        assertEquals(listOf("home", "settings"), ids(off))
+        assertTrue(off.isEmptyHostBar)
+        val uninstalled = RootBarDynamic.compose(registry())
         assertTrue("yz-reading" !in ids(uninstalled))
-        val reenabled = RootBarDynamic.compose(registry(allOff, listOf(reader)))
-        assertTrue("yz-reading" in ids(reenabled))
     }
 
     @Test fun pluginWithoutZoneDoesNotAddRootKey() {
-        // 接口包/工具插件不声明区块：装上也不占根栏（走站点/插槽）。
         val sites = plugin("com.a.sites", type = YzPluginType.INTERFACE)
         val tool = plugin("com.a.tool",
             slots = listOf(PluginSlotDecl("home_card", "工具卡")))
-        val result = RootBarDynamic.compose(registry(
-            disabledBuiltin = setOf("drama", "live", "reading", "music"),
-            plugins = listOf(sites, tool)))
-        assertEquals(listOf("home", "plugin-center", "settings"), ids(result))
-        assertTrue(result.isEmptyHostBar)
+        val result = RootBarDynamic.compose(
+            registry(plugins = listOf(sites, tool)))
+        assertEquals(listOf("home", "settings"), ids(result))
     }
 
-    @Test fun pluginZonePriorityDisplacesLastBuiltinToOverflow() {
-        // 全内置启用 + 装 1 插件区块：总键封顶 7，插件必须当场可见，
-        // 末位内置 music 挤到溢出（如实列出）；停用插件后 music 补回。
-        val extra = plugin("com.a.extra",
-            zone = PluginZoneDecl("yz-extra", "新区块", "plug", 10))
-        val result = RootBarDynamic.compose(registry(plugins = listOf(extra)))
-        assertEquals(7, result.items.size)
-        assertEquals(
-            listOf("home", "plugin-center", "drama", "live", "reading",
-                "yz-extra", "settings"), ids(result))
-        assertEquals(listOf("music"), result.overflowZoneIds)
-        val afterDisable = RootBarDynamic.compose(
-            registry(plugins = listOf(extra.copy(enabled = false))))
-        assertTrue("music" in ids(afterDisable))
-        assertTrue(afterDisable.overflowZoneIds.isEmpty())
-    }
-
-    @Test fun pluginZoneCapTwoAndTotalCapSeven() {
-        val many = (1..3).map { i ->
+    @Test fun pluginZoneCapFiveAndOverflowListed() {
+        val many = (1..6).map { i ->
             plugin("com.a.z$i",
                 zone = PluginZoneDecl("yz-z$i", "区$i", "plug", i))
         }
-        val result = RootBarDynamic.compose(registry(
-            disabledBuiltin = setOf("drama", "live", "reading", "music"),
-            plugins = many))
-        // bottom_bar 限额 2：第 3 个进溢出，不挤爆底栏。
-        assertEquals(listOf("home", "plugin-center", "yz-z1", "yz-z2", "settings"),
-            ids(result))
-        assertEquals(listOf("yz-z3"), result.overflowZoneIds)
-        assertTrue(result.items.size <= RootBarDynamic.MAX_KEYS)
+        val result = RootBarDynamic.compose(registry(plugins = many))
+        assertEquals(7, result.items.size)
+        assertEquals(listOf("yz-z6"), result.overflowZoneIds)
         assertEquals(7, RootBarDynamic.MAX_KEYS)
-        assertEquals(2, RootBarDynamic.MAX_PLUGIN_ZONES)
+        assertEquals(5, RootBarDynamic.MAX_PLUGIN_ZONES)
+        // 停用占位区块后溢出区块补位。
+        val after = RootBarDynamic.compose(registry(
+            plugins = many.mapIndexed { i, p ->
+                if (i == 0) p.copy(enabled = false) else p }))
+        assertTrue("yz-z6" in ids(after))
+        assertTrue(after.overflowZoneIds.isEmpty())
     }
 
-    @Test fun pluginZoneOrderFollowsDeclOrder() {
+    @Test fun pluginZoneOrderFollowsRegistryOrder() {
         val b = plugin("com.a.b", zone = PluginZoneDecl("yz-b", "乙区", "plug", 20))
         val a = plugin("com.a.a", zone = PluginZoneDecl("yz-a", "甲区", "plug", 5))
-        val result = RootBarDynamic.compose(registry(
-            disabledBuiltin = setOf("drama", "live", "reading", "music"),
-            plugins = listOf(b, a)))
-        assertEquals(listOf("home", "plugin-center", "yz-a", "yz-b", "settings"),
-            ids(result))
+        val result = RootBarDynamic.compose(registry(plugins = listOf(b, a)))
+        assertEquals(listOf("home", "yz-a", "yz-b", "settings"), ids(result))
     }
 
-    @Test fun impersonatingPluginZonesDropped() {
+    @Test fun impersonatingHostKeysDroppedButZoneTitlesAllowed() {
         val fakeHome = plugin("com.a.fake1",
             zone = PluginZoneDecl("home", "假主页", "home", 1))
-        val fakeCenter = plugin("com.a.fake2",
-            zone = PluginZoneDecl("plugin-center", "假中心", "plug", 2))
-        val fakeTitle = plugin("com.a.fake3",
-            zone = PluginZoneDecl("yz-fake", "设置", "settings", 3))
-        val result = RootBarDynamic.compose(registry(
-            disabledBuiltin = setOf("drama", "live", "reading", "music"),
-            plugins = listOf(fakeHome, fakeCenter, fakeTitle)))
-        assertEquals(listOf("home", "plugin-center", "settings"), ids(result))
-        // 宿主键只出现一次。
+        val fakeTitle = plugin("com.a.fake2",
+            zone = PluginZoneDecl("yz-fake", "设置", "settings", 2))
+        val center = plugin("com.yingzhou.plugincenter",
+            zone = PluginZoneDecl(
+                PluginRepositoryRules.CENTER_ZONE_ID, "插件中心", "plug", 3))
+        val result = RootBarDynamic.compose(
+            registry(plugins = listOf(fakeHome, fakeTitle, center)))
+        assertEquals(
+            listOf("home", PluginRepositoryRules.CENTER_ZONE_ID, "settings"),
+            ids(result))
         assertEquals(ids(result).distinct(), ids(result))
     }
 
@@ -172,9 +132,8 @@ class RootBarDynamicTest {
             zone = PluginZoneDecl("yz-dup", "一区", "plug", 1))
         val sameZone = plugin("com.a.two",
             zone = PluginZoneDecl("yz-dup", "二区", "plug", 2))
-        val result = RootBarDynamic.compose(registry(
-            disabledBuiltin = setOf("drama", "live", "reading", "music"),
-            plugins = listOf(first, sameZone)))
+        val result = RootBarDynamic.compose(
+            registry(plugins = listOf(first, sameZone)))
         assertEquals(1, result.items.count { it.id == "yz-dup" })
         assertEquals("com.a.one", result.item("yz-dup")!!.ownerId)
     }
@@ -184,9 +143,8 @@ class RootBarDynamicTest {
             zone = PluginZoneDecl("yz-long", "超长区块标题啊", "", 1))
         val blank = plugin("com.a.blank",
             zone = PluginZoneDecl("yz-blank", "  ", " ", 2))
-        val result = RootBarDynamic.compose(registry(
-            disabledBuiltin = setOf("drama", "live", "reading", "music"),
-            plugins = listOf(long, blank)))
+        val result = RootBarDynamic.compose(
+            registry(plugins = listOf(long, blank)))
         val longItem = result.item("yz-long")!!
         assertEquals("超长区块", longItem.title)
         assertEquals("超长区块标题啊", longItem.pageTitle)
@@ -195,29 +153,21 @@ class RootBarDynamicTest {
     }
 
     @Test fun resolveSelectedFallsBackHomeWhenZoneGone() {
-        val withLive = RootBarDynamic.compose(registry())
-        assertEquals("live", RootBarDynamic.resolveSelected("live", withLive))
+        val result = RootBarDynamic.compose(registry())
+        assertEquals("home", RootBarDynamic.resolveSelected("home", result))
         assertEquals("settings",
-            RootBarDynamic.resolveSelected("settings", withLive))
-        val withoutLive = RootBarDynamic.compose(
-            registry(disabledBuiltin = setOf("live")))
-        assertEquals("home",
-            RootBarDynamic.resolveSelected("live", withoutLive))
-        // 动作键不是根页签选中位。
-        assertEquals("home",
-            RootBarDynamic.resolveSelected("plugin-center", withLive))
-        assertEquals(listOf("home", "drama", "live", "reading", "music", "settings"),
-            withLive.selectableIds)
+            RootBarDynamic.resolveSelected("settings", result))
+        // 原生区块页签/动作键都不是根选中位，未装回主页。
+        for (gone in listOf("drama", "live", "reading", "music",
+            PluginRepositoryRules.CENTER_ZONE_ID))
+            assertEquals("home", RootBarDynamic.resolveSelected(gone, result))
     }
 
     @Test fun minimumNavMatchesEmptyHostSingleSource() {
         val result = RootBarDynamic.compose(registry())
-        val minIds = EmptyHost.MINIMUM_NAV.map { it.id }
-        assertEquals(minIds[0], result.items.first().id)
-        assertEquals(minIds[1], result.items[1].id)
-        assertEquals(minIds[2], result.items.last().id)
+        assertEquals(EmptyHost.MINIMUM_NAV.map { it.id }, ids(result))
         assertEquals(EmptyHost.MINIMUM_NAV.map { it.title },
-            listOf(result.items.first().title, result.items[1].title,
-                result.items.last().title))
+            result.items.map { it.title })
+        assertEquals(2, EmptyHost.MINIMUM_NAV.size)
     }
 }

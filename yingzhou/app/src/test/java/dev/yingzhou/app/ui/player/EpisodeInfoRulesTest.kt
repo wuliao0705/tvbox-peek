@@ -24,9 +24,4 @@ class EpisodeInfoRulesTest {
         val c = EpisodeInfoRules.card("", 4, vodOverview = "影片简介")
         assertEquals("E05", c.label); assertEquals("影片简介", c.overview)
     }
-    @Test fun stageStepsMonotonic() {
-        val steps = PlaybackLoadStage.entries.map { EpisodeInfoRules.stageStep(it).second }
-        assertTrue(steps.zipWithNext().all { (a, b) -> b >= a - .25f })
-        assertEquals(3, EpisodeInfoRules.stageStep(null).first)
-    }
 }

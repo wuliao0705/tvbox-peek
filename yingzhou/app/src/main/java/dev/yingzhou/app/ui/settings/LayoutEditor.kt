@@ -16,6 +16,7 @@ internal enum class LayoutSection(val label: String, val anchor: String) {
         f.key.startsWith("badge") -> this == BADGE
         f.key.startsWith("filter") || f.key.startsWith("source") -> this == FILTERS
         f.key.startsWith("card") || f.key == "coverRatio" -> this == CARDS
+        f.key.startsWith("backdrop") -> this == PLAN
         else -> this == SPACE
     } }.map { it.key }
 }

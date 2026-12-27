@@ -1,6 +1,8 @@
 package dev.yingzhou.app.ui.live
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 // 作者：无聊
@@ -48,6 +50,27 @@ class LiveZoneNavTest {
         assertEquals(LiveBackAction.CLEAR_GROUP,
             LiveNavRules.backAction(hasQuery = false,
                 tab = LiveZoneTab.ALL, hasGroup = true))
+    }
+
+    @Test fun emptySourceManagerTabStillOpensManager() {
+        // 无源时点源管理真进管理页（预置源添加在里面），不被空态挡；
+        // 频道/收藏/最近无源如实空态。
+        assertEquals(LiveEmptySourcePage.SOURCE_MANAGER,
+            liveEmptySourcePage(LiveZoneTab.SOURCES))
+        for (tab in listOf(LiveZoneTab.ALL, LiveZoneTab.FAVORITES,
+            LiveZoneTab.RECENT))
+            assertEquals(LiveEmptySourcePage.EMPTY_HINT, liveEmptySourcePage(tab))
+    }
+
+    @Test fun categoryRailStaysOnChannelPage() {
+        // 频道页无搜索有分组：加载/空/错误态分类轨常驻可换分类；
+        // 搜索中、其他页签、无分组不占轨。
+        assertTrue(liveCategoryRailVisible(LiveZoneTab.ALL, true, true))
+        assertFalse(liveCategoryRailVisible(LiveZoneTab.ALL, false, true))
+        assertFalse(liveCategoryRailVisible(LiveZoneTab.ALL, true, false))
+        for (tab in listOf(LiveZoneTab.FAVORITES, LiveZoneTab.RECENT,
+            LiveZoneTab.SOURCES))
+            assertFalse(liveCategoryRailVisible(tab, true, true))
     }
 
     @Test fun backAtZoneHomeExitsToMain() {

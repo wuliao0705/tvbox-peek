@@ -38,14 +38,17 @@ object SkeletonWiring {
     )
 
     /**
-     * 点按判定：文件夹恒进列表不起播；卡片/继续/选集直达播放起播；
-     * 详情入口进预览不自动起播（预览页内点播放/选集才播）。
+     * 点按判定（2026-12-26 哥哥定）：点视频先进入选择界面不直接
+     * 播放——卡片/详情入口进沉浸选择页（封面形态、剧名徽章简介、
+     * 继续播放/播放按钮、选集），点播放键或选集才播；继续播放与
+     * 选集点按是明确播放意图，直达起播；文件夹恒进列表不起播。
      */
     fun decideTap(intent: TapIntent, isFolder: Boolean): TapDecision = when {
         isFolder -> TapDecision(TapDestination.FOLDER, autoplay = false,
             detailPreviewRetained = true)
-        intent == TapIntent.DETAIL_ENTRY -> TapDecision(TapDestination.DETAIL,
-            autoplay = false, detailPreviewRetained = true)
+        intent == TapIntent.CARD || intent == TapIntent.DETAIL_ENTRY ->
+            TapDecision(TapDestination.DETAIL,
+                autoplay = false, detailPreviewRetained = true)
         else -> TapDecision(TapDestination.PLAYER, autoplay = true,
             detailPreviewRetained = NavigationPolicy20261224.detailPreviewEntryRetained())
     }

@@ -23,6 +23,10 @@ import dev.yingzhou.app.ui.YzShape
 import dev.yingzhou.app.ui.yzEdgeBrush
 import dev.yingzhou.app.ui.yzQuietBrush
 import dev.yingzhou.app.ui.yzSelectedEdgeBrush
+import dev.yingzhou.app.ui.yzLiquidGlass
+import dev.yingzhou.app.ui.yzLiquidEdgeBrush
+import dev.yingzhou.app.ui.YzIconKind
+import dev.yingzhou.app.ui.YzSourceIconTile
 
 @Composable
 internal fun RowScope.SourceSummary(
@@ -32,25 +36,17 @@ internal fun RowScope.SourceSummary(
     icon: ImageVector?,
     detail: String? = null,
     error: String? = null,
+    kind: YzIconKind? = null,
+    badge: String? = null,
 ) {
     val colors = MaterialTheme.colorScheme
-    if (icon != null) {
-        // 图标进船头玻璃座：选中主色容器面+对勾，未选中静默玻璃（优化11）。
-        Box(Modifier.size(40.dp).clip(YzShape.prowControl)
-            .background(
-                if (selected) Brush.linearGradient(listOf(
-                    colors.primaryContainer.copy(alpha = .92f),
-                    colors.primaryContainer.copy(alpha = .55f)))
-                else yzQuietBrush(colors.surfaceContainerHigh, colors.surfaceContainer))
-            .border(1.dp,
-                if (selected) yzSelectedEdgeBrush(colors.primary)
-                else yzEdgeBrush(LocalThemeDark.current, colors.primary, colors.outlineVariant),
-                YzShape.prowControl),
-            contentAlignment = Alignment.Center) {
-            Icon(if (selected) dev.yingzhou.app.ui.appGlyph("check") else icon,
-                if (selected) "当前使用" else null, Modifier.size(20.dp),
-                tint = if (selected) colors.primary else colors.onSurfaceVariant)
-        }
+    if (icon != null || kind != null) {
+        // 站源图标座：彩色液态玻璃块+类型角标，选中光晕+对勾徽标，
+        // 不再灰色 </> 船头座（哥哥 2026-12-26 全 App 图标升级）。
+        YzSourceIconTile(
+            kind = kind ?: YzIconKind.SOURCE, badge = badge,
+            size = 40.dp, active = selected,
+        )
         Spacer(Modifier.width(12.dp))
     }
     Column(Modifier.weight(1f).padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -77,17 +73,17 @@ internal fun SourceOverflow(
     Box {
         // 更多操作收敛为小玻璃钮（44dp 触控），不再大方块座抢行宽（优化11）。
         Box(Modifier.size(44.dp).alpha(if (enabled) 1f else YzAlpha.disabled)
-            .clip(YzShape.prowControl)
-            .background(yzQuietBrush(colors.surfaceContainerHigh, colors.surfaceContainer))
-            .border(1.dp, yzEdgeBrush(LocalThemeDark.current, colors.primary,
-                colors.outlineVariant), YzShape.prowControl)
+            .yzLiquidGlass(colors, YzShape.prowControl, elevation = 1.dp)
             .clickable(enabled = enabled, role = Role.Button) { expanded = true }
             .semantics { contentDescription = "$name 更多操作" },
             contentAlignment = Alignment.Center) {
-            Icon(dev.yingzhou.app.ui.appGlyph("more"), null, Modifier.size(20.dp),
-                tint = colors.onSurfaceVariant)
+            dev.yingzhou.app.ui.YzGlassIconTile(kind = YzIconKind.MORE, size = 28.dp)
         }
-        DropdownMenu(expanded = expanded && enabled, onDismissRequest = { expanded = false }) {
+        DropdownMenu(expanded = expanded && enabled, onDismissRequest = { expanded = false },
+            modifier = Modifier.border(1.dp,
+                yzLiquidEdgeBrush(colors), androidx.compose.foundation.shape.RoundedCornerShape(14.dp)),
+            containerColor = colors.surfaceContainer.copy(alpha = .97f),
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp)) {
             content { expanded = false }
         }
     }
@@ -102,5 +98,5 @@ internal fun SourceMenuAction(
 ) {
     val color = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
     DropdownMenuItem(text = { Text(label, color = color, style = MaterialTheme.typography.bodyLarge) },
-        leadingIcon = { Icon(image, null, Modifier.size(22.dp), tint = color) }, onClick = onClick)
+        leadingIcon = { dev.yingzhou.app.ui.YzGlassIconTile(glyph = null, seed = label, size = 26.dp, enabled = !destructive) }, onClick = onClick)
 }

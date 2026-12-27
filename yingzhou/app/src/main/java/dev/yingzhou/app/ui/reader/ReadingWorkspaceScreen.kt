@@ -2,6 +2,8 @@ package dev.yingzhou.app.ui.reader
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBars
 import dev.yingzhou.app.ui.GlassBottomBar
 import dev.yingzhou.app.reader.legado.LegadoStore
 import androidx.compose.material3.*
@@ -99,7 +101,9 @@ fun ReadingWorkspaceScreen(vm: ReadingHubViewModel, onExit: () -> Unit,
             onSources = { closeSearch(); tab = 2 }, onSelect = chooseSource,
             onBook = { result -> showDetail(result, state.selected?.name.orEmpty()) },
             standaloneSearch = true, onCloseSearch = closeSearch)
-        else Scaffold(containerColor = Color.Transparent,
+        else Scaffold(
+        // 顶部只垫一次：页头/TopAppBar 自带状态栏安全区，Scaffold 不再叠一层空区（哥哥 2026-12-26）。
+        contentWindowInsets = WindowInsets(0, 0, 0, 0), containerColor = Color.Transparent,
             bottomBar = {
                 GlassBottomBar(currentTab, { index -> if (index == 3) onExit() else tab = index },
                     Modifier.navigationBarsPadding(), navigationStyle, reading = true)

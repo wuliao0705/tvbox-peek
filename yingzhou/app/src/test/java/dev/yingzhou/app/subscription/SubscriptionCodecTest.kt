@@ -123,4 +123,40 @@ class SubscriptionCodecTest {
         val encoded = Base64.getEncoder().encodeToString(m3u.toByteArray())
         assertEquals(m3u, SubscriptionCodec.decode(encoded.toByteArray()))
     }
+
+    // 2026-12-26 整体升级：本地包/加密兼容补强
+    private fun zipOf(vararg entries: Pair<String, String>): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        java.util.zip.ZipOutputStream(out).use { zip ->
+            for ((name, body) in entries) {
+                zip.putNextEntry(java.util.zip.ZipEntry(name))
+                zip.write(body.toByteArray()); zip.closeEntry()
+            }
+        }
+        return out.toByteArray()
+    }
+
+    @Test fun zipLocalPackagePicksConfigJson() {
+        val bytes = zipOf("readme.txt" to "说明", "config.json" to json, "spider.jar" to "PK")
+        assertEquals(json, SubscriptionCodec.decode(bytes))
+    }
+
+    @Test fun zipLocalPackageJsRuleOnly() {
+        val rule = "var rule = {title:'x', host:'https://example.com'}"
+        assertEquals(rule, SubscriptionCodec.decode(zipOf("rule.js" to rule)))
+    }
+
+    @Test fun zipLocalPackageXmlOnly() {
+        val xml = "<?xml version=\"1.0\"?><rss><list/></rss>"
+        assertEquals(xml, SubscriptionCodec.decode(zipOf("cms.xml" to xml)))
+    }
+
+    @Test fun doubleEncodedJsonStringDecodes() {
+        val wrapped = "\"" + json.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+        assertEquals(json, SubscriptionCodec.decode(wrapped.toByteArray()))
+    }
+
+    @Test fun hexWith0xPrefixDecodes() {
+        assertEquals(json, SubscriptionCodec.decode(("0x" + hex(json.toByteArray())).toByteArray()))
+    }
 }

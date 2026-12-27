@@ -269,7 +269,7 @@ internal fun ReadingSourcesScreen(vm: ReadingHubViewModel, preferences: ReadingS
         contentWindowInsets = WindowInsets(0, 0, 0, 0)) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).statusBarsPadding()
             .wrapContentWidth(Alignment.CenterHorizontally).widthIn(max = 760.dp).fillMaxWidth()
-            .padding(horizontal = 14.dp)) {
+            .padding(horizontal = ReaderHierarchy.PAGE_MARGIN_DP.dp)) {
         Row(Modifier.fillMaxWidth().heightIn(min = 56.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -291,8 +291,7 @@ internal fun ReadingSourcesScreen(vm: ReadingHubViewModel, preferences: ReadingS
                     modifier = Modifier.heightIn(min = 48.dp)) { Text("完成") }
             } else {
                 Box {
-                    TextButton(enabled = !busy, modifier = Modifier.heightIn(min = 48.dp), onClick = { adding = true },
-                        modifier = Modifier.heightIn(min = 48.dp)) {
+                    TextButton(enabled = !busy, modifier = Modifier.heightIn(min = 48.dp), onClick = { adding = true }) {
                         Icon(dev.yingzhou.app.ui.appGlyph("add"), null, Modifier.size(18.dp))
                         Text("导入")
                     }
@@ -302,7 +301,7 @@ internal fun ReadingSourcesScreen(vm: ReadingHubViewModel, preferences: ReadingS
                     IconButton(enabled = !busy, onClick = { more = true },
                         modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)) {
                         Icon(dev.yingzhou.app.ui.appGlyph("more"), "更多书源操作") }
-        DropdownMenu(more, { more = false }, shape = RoundedCornerShape(22.dp),
+        DropdownMenu(more, { more = false }, shape = RoundedCornerShape(14.dp),
             containerColor = colors.surface,
             border = BorderStroke(1.dp, colors.primary.copy(.45f))) {
             Spacer(Modifier.height(2.dp))
@@ -649,7 +648,7 @@ internal fun ReadingSourcesScreen(vm: ReadingHubViewModel, preferences: ReadingS
                 OutlinedTextField(groupText, { groupText = it.take(256) },
                     Modifier.fillMaxWidth(), singleLine = true,
                     label = { Text("分组名") },
-                    placeholder = { Text("多个分组用逗号分隔") }, colors = yzOutlinedTextFieldColors(), shape = YzShape.prowControl)
+                    placeholder = { Text("多个分组用逗号分隔") }, colors = yzOutlinedTextFieldColors(), shape = RoundedCornerShape(12.dp))
                 if (groups.isNotEmpty()) Text("现有分组：" +
                     groups.joinToString("、") { it.first },
                     style = MaterialTheme.typography.bodySmall,
@@ -709,7 +708,7 @@ private fun SourceRowMenu(row: SearchSource, enabled: Boolean, hasLogin: Boolean
     val colors = MaterialTheme.colorScheme
     val legado = row.snapshot.kind == "LEGADO"
     val editable = legado || row.groupId == "local"
-    DropdownMenu(true, dismiss, shape = RoundedCornerShape(22.dp),
+    DropdownMenu(true, dismiss, shape = RoundedCornerShape(14.dp),
         containerColor = colors.surface, border = BorderStroke(1.dp, colors.primary.copy(.45f))) {
         DropdownMenuItem(text = { Text(if (enabled) "打开发现" else "已停用，请先启用") },
             leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("book"), null) },
@@ -782,7 +781,7 @@ private fun SourceSearchField(query: String, onChange: (String) -> Unit) {
 @Composable
 private fun SourceImportMenu(open: Boolean, dismiss: () -> Unit, select: (ReadingImportKind) -> Unit) {
     val colors = MaterialTheme.colorScheme
-    DropdownMenu(open, dismiss, shape = RoundedCornerShape(22.dp), containerColor = colors.surface,
+    DropdownMenu(open, dismiss, shape = RoundedCornerShape(14.dp), containerColor = colors.surface,
         border = BorderStroke(1.dp, colors.primary.copy(.45f))) {
         ReadingImportKind.entries.forEach { kind ->
             DropdownMenuItem(text = { Text(kind.label) },
@@ -865,22 +864,29 @@ private fun SourcePaperRow(
                         checkedColor = colors.onPrimary, checkmarkColor = colors.primary,
                         uncheckedColor = colors.onSurfaceVariant))
             }
-            else Surface(shape = CircleShape,
-                color = if (enabled) colors.primary.copy(.14f) else colors.surfaceVariant,
-                contentColor = if (enabled) colors.primary else colors.onSurfaceVariant) {
-                Box(Modifier.size(42.dp), contentAlignment = Alignment.Center) {
-                    Text(row.name.trim().take(1).ifBlank { "源" },
-                        style = MaterialTheme.typography.titleMedium)
-                }
-            }
+            else dev.yingzhou.app.ui.YzSourceIconTile(
+                kind = when (row.snapshot.kind) {
+                    "PYTHON" -> dev.yingzhou.app.ui.YzIconKind.PY_SOURCE
+                    "JS" -> dev.yingzhou.app.ui.YzIconKind.JS_SOURCE
+                    else -> dev.yingzhou.app.ui.YzIconKind.SOURCE
+                },
+                badge = when (row.snapshot.kind) {
+                    "PYTHON" -> "PY"; "JS" -> "JS"; "LEGADO" -> "JSON"; else -> null
+                },
+                size = 42.dp, active = enabled, enabled = enabled)
             Column(Modifier.weight(1f).padding(horizontal = 10.dp)
                     .combinedClickable(enabled = active, onClick = onOpen, onLongClick = onLongPress)
                     .heightIn(min = 48.dp).padding(vertical = 2.dp),
                 verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                // 书名独占第一行；状态徽章+元信息第二行，不再挤压书名。
+                Text(row.name, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = if (checked) colors.onPrimary else if (enabled) colors.onSurface else colors.onSurfaceVariant)
+                if (validateNote.isNotBlank()) Text(validateNote, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall,
+                    color = if (validateNote.startsWith("校验通过")) colors.primary else colors.error)
                 Row(verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    // 状态点 + 文案成对：启用/发现开/发现关/无发现/停用一眼可辨，
-                    // 不再只有一颗无字小点（无发现时旧版直接不显示）。
                     val status = dev.yingzhou.app.reader.sourceStatus(
                         enabled, record?.exploreDeclared == true, record?.exploreEnabled ?: true)
                     val tone = dev.yingzhou.app.reader.sourceDotTone(status)
@@ -900,26 +906,15 @@ private fun SourcePaperRow(
                         Text(status.label, style = MaterialTheme.typography.labelSmall,
                             color = colors.onSurfaceVariant, maxLines = 1)
                     }
-                    Text(row.name, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = if (checked) colors.onPrimary else if (enabled) colors.onSurface else colors.onSurfaceVariant)
+                    Text(ReaderZoneUpgrade.sourceRowMeta(
+                        type, record?.group?.ifBlank { "未分组" } ?: row.groupName,
+                        record?.host, record?.hasLogin == true, record?.weight,
+                        record?.respondTimeMs, record?.exploreEnabled == false, enabled),
+                        Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (checked) colors.onPrimary.copy(alpha = .85f)
+                            else colors.onSurfaceVariant)
                 }
-                if (validateNote.isNotBlank()) Text(validateNote, maxLines = 1,
-                    overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall,
-                    color = if (validateNote.startsWith("校验通过")) colors.primary else colors.error)
-                Text(buildString {
-                    append(type); append(" · ")
-                    append(record?.group?.ifBlank { "未分组" } ?: row.groupName)
-                    record?.host?.takeIf { it.isNotBlank() }?.let { append(" · "); append(it) }
-                    if (record?.hasLogin == true) append(" · 需登录")
-                    record?.weight?.takeIf { it != 0 }?.let { append(" · 权重$it") }
-                    record?.respondTimeMs?.let { append(" · ${it}ms") }
-                    if (record?.exploreEnabled == false) append(" · 发现已关")
-                    if (!enabled) append(" · 已停用")
-                }, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (checked) colors.onPrimary.copy(alpha = .85f)
-                        else colors.onSurfaceVariant)
             }
             if (sorting) {
                 Icon(dev.yingzhou.app.ui.appGlyph("drag"), "拖拽排序 ${row.name}",
@@ -939,10 +934,7 @@ private fun SourcePaperRow(
             } else {
                 YzSwitch(enabled, onToggle, enabled = active,
                     modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp))
-                if (editable && !selecting) IconButton(onClick = onEdit, enabled = active,
-                    modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)) {
-                    Icon(dev.yingzhou.app.ui.appGlyph("edit"), "编辑${row.name}", Modifier.size(22.dp))
-                }
+                // 编辑入口在更多菜单内，行右侧只留开关+更多（ReaderZoneUpgrade.sourceRowActions）。
                 if (!selecting) Box {
                     IconButton(onClick = { menuOpen = true }, enabled = active,
                         modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)) {

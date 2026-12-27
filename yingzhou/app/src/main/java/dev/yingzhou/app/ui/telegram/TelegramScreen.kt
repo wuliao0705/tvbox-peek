@@ -8,6 +8,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -62,6 +66,7 @@ import dev.yingzhou.app.ui.yzEdgeBrush
 import dev.yingzhou.app.ui.yzPressScale
 import dev.yingzhou.app.ui.yzQuietBrush
 import dev.yingzhou.app.ui.yzSelectedBrush
+import dev.yingzhou.app.ui.yzLiquidGlassBackdrop
 import dev.yingzhou.app.ui.yzSelectedEdgeBrush
 import dev.yingzhou.app.ui.yzSheenBrush
 import dev.yingzhou.app.ui.medialist.MediaAction
@@ -97,14 +102,17 @@ fun TelegramScreen(onBack: () -> Unit) {
     // 详情页系统返回先回频道列表，不直接退出 TG 区块（顶栏返回同口径）。
     BackHandler(enabled = channel != null) { current = null }
     if (channel == null) {
-        Scaffold(containerColor = Color.Transparent, topBar = {
+        Scaffold(
+        // 顶部只垫一次：页头/TopAppBar 自带状态栏安全区，Scaffold 不再叠一层空区（哥哥 2026-12-26）。
+        contentWindowInsets = WindowInsets.navigationBars.only(WindowInsetsSides.Bottom),containerColor = Color.Transparent, topBar = {
             MediaTopBar("TG 频道", onBack, count = channels.size) {
                 // 删冗余入口：私有频道授权收进下方说明条，顶栏只留添加。
                 MediaAction(appGlyph("add"), "添加频道",
                     enabled = addingBusy.isBlank()) { adding = true }
             }
         }) { padding ->
-            Column(Modifier.fillMaxSize().padding(padding)) {
+            Column(Modifier.fillMaxSize().padding(padding)
+                .yzLiquidGlassBackdrop(MaterialTheme.colorScheme)) {
                 // 说明条（大升级骨架）：一行说明+私有授权直达，不再整卡占首屏；
                 // 频道多时下方本地搜索真过滤（不发请求）。
                 Row(Modifier.fillMaxWidth()
@@ -349,12 +357,15 @@ private fun TgChannelDetail(
     }
     val playable = shown.filter { it.playable }
 
-    Scaffold(containerColor = Color.Transparent, topBar = {
+    Scaffold(
+        // 顶部只垫一次：页头/TopAppBar 自带状态栏安全区，Scaffold 不再叠一层空区（哥哥 2026-12-26）。
+        contentWindowInsets = WindowInsets.navigationBars.only(WindowInsetsSides.Bottom),containerColor = Color.Transparent, topBar = {
         MediaTopBar(channel.displayTitle, onBack, count = shown.size) {
             MediaAction(appGlyph("refresh"), "刷新", enabled = !loading) { load(null, false) }
         }
     }) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding)) {
+        Column(Modifier.fillMaxSize().padding(padding)
+                .yzLiquidGlassBackdrop(MaterialTheme.colorScheme)) {
             YzGlassCard(Modifier.fillMaxWidth()
                 .padding(horizontal = YzSpace.page, vertical = 6.dp),
                 contentPadding = 12.dp) {

@@ -105,11 +105,17 @@ internal fun HomeThemeScreen(nav: StudioNav, homeVm: HomeViewModel) {
             }
             key(section) {
                 Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
-                    .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 32.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    .padding(start = dev.yingzhou.app.ui.YzSpace.page, end = dev.yingzhou.app.ui.YzSpace.page, top = SettingsVisualRules.PAGE_TOP_DP.dp, bottom = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(SettingsVisualRules.SECTION_GAP_DP.dp)) {
                     if (section == LayoutSection.HERO && banners.isEmpty()) StudioNote("当前首页暂无轮播内容，设置会保留。")
                     if (section == LayoutSection.FILTERS && (mode != HomeViewModel.Mode.CATEGORY || filters.isEmpty()))
                         StudioNote("当前首页未展示二级筛选，可在首页进入带筛选的分类后预览。")
+                    if (section == LayoutSection.FILTERS)
+                        StudioNote("筛选位置/布局/列数在此调，颜色在配色节。")
+                    if (section == LayoutSection.PLAN)
+                        StudioNote("沉浸背景铺满主界面。")
+                    if (section == LayoutSection.TAGS)
+                        StudioNote("分类小显示在大图下方。")
                     LayoutControls(section, edit, current?.manifest?.name ?: "当前主题", ::update)
                     HomeFineTune(section, edit, ::update)
                     if (section != LayoutSection.PLAN &&
@@ -164,7 +170,10 @@ internal fun HomeThemeScreen(nav: StudioNav, homeVm: HomeViewModel) {
 private fun sectionModified(section: LayoutSection, edit: HomeLayoutSpec,
     original: HomeLayoutSpec): Boolean {
     val topLevel = when (section) {
-        LayoutSection.PLAN -> edit.id != original.id
+        LayoutSection.PLAN -> edit.id != original.id ||
+            edit.homeForm != original.homeForm ||
+            edit.homeShowHistory != original.homeShowHistory ||
+            edit.homeShowCategories != original.homeShowCategories
         LayoutSection.HERO -> edit.heroStyle != original.heroStyle ||
             edit.heroHeightDp != original.heroHeightDp
         LayoutSection.CARDS -> edit.cardStyle != original.cardStyle ||
@@ -187,6 +196,9 @@ private fun restoreSection(section: LayoutSection, edit: HomeLayoutSpec,
     }
     val base = edit.copy(detail = detail)
     return when (section) {
+        LayoutSection.PLAN -> base.copy(homeForm = original.homeForm,
+            homeShowHistory = original.homeShowHistory,
+            homeShowCategories = original.homeShowCategories)
         LayoutSection.HERO -> base.copy(heroStyle = original.heroStyle,
             heroHeightDp = original.heroHeightDp)
         LayoutSection.CARDS -> base.copy(cardStyle = original.cardStyle,
@@ -206,31 +218,70 @@ private fun LayoutControls(group: LayoutSection, s: HomeLayoutSpec, title: Strin
         LayoutSection.PLAN -> {
             // 33 条：取消糊涂「默认首页」，统一方案列表；每方案带结构缩略图，
             // 点选上方实时预览立刻变，当前方案标「使用中」。
-            Text("首页方案 · $title", style = MaterialTheme.typography.titleMedium,
+            Text("首页方案 · $title", style = MaterialTheme.typography.titleSmall,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             StudioNote("当前：${HomeThemeOptions.heroes.labelFor(s.heroStyle)} · " +
-                "${HomeThemeOptions.cards.labelFor(s.cardStyle)} · ${s.effectiveColumns} 列" +
+                "${HomeThemeOptions.cards.labelFor(s.cardStyle)} · ${s.columnsForViewport(390f)} 列" +
                 if (s.id == "custom") " · 自定义" else "")
             Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 HomeThemeOptions.presets.forEach { p ->
-                    val glyph = when (p.id) { "cinema-banner" -> "crop"; "clean-library" -> "grid"; else -> "layers" }
+                    val glyph = when (p.id) { "cinema-banner", "immersive-home" -> "crop"; "clean-library", "carousel-trio" -> "grid"; else -> "layers" }
                     LayoutOption(p.title, appGlyph(glyph), s.id == p.id,
                         p.description + if (s.id == p.id) " · 使用中" else "",
                         thumb = { LayoutThumb(p.layout) }) { change(p.layout, "top", true) }
                 }
             }
-            StudioNote("点方案上方预览立刻变效果；滑动预览可查看首页其他位置，松手即保存，「看原样」对照进入时布局，撤销/恢复默认在预览下方。")
+            StudioNote("点方案即预览，松手保存；撤销在预览下方。")
+            // 首页形态（路C）：主题包 homeForm 同一字段，这里切换即
+            // 改当前布局形态；沉浸形态可单独关历史/分类区。
+            Text("首页形态", style = MaterialTheme.typography.titleSmall,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            LayoutSwitch(dev.yingzhou.app.ui.home.HomeThemeOptions.forms, s.homeForm) {
+                edit(s.copy(homeForm = it))
+            }
+            if (s.isImmersiveHome) {
+                LayoutSwitch(listOf(
+                    dev.yingzhou.app.ui.home.HomeThemeOption("on", "历史观看开"),
+                    dev.yingzhou.app.ui.home.HomeThemeOption("off", "历史观看关"),
+                ), if (s.homeShowHistory) "on" else "off") {
+                    edit(s.copy(homeShowHistory = it == "on"))
+                }
+                LayoutSwitch(listOf(
+                    dev.yingzhou.app.ui.home.HomeThemeOption("on", "全部分类开"),
+                    dev.yingzhou.app.ui.home.HomeThemeOption("off", "全部分类关"),
+                ), if (s.homeShowCategories) "on" else "off") {
+                    edit(s.copy(homeShowCategories = it == "on"))
+                }
+                StudioNote("沉浸大图下接历史、分类与三列卡片。")
+            } else if (s.isCarouselHome) {
+                StudioNote("轮播三列：两侧露边轮播显示前后片目，卡片恒三列（宽屏增列）。")
+            }
         }
         LayoutSection.HERO -> {
-            LayoutSwitch(HomeThemeOptions.heroes, s.heroStyle) { edit(s.copy(heroStyle = it)) }
-            if (s.heroStyle != "none") PreciseRange("轮播高度", s.heroHeightDp.toFloat(), 140.0, 460.0, 1.0,
-                "${s.heroHeightDp} dp", { edit(s.copy(heroHeightDp = HomeLayoutSpec().heroHeightDp)) }) { v, done ->
-                edit(s.copy(heroHeightDp = v.toInt()), done)
-            } else StudioNote("轮播已关闭，切换样式后可继续调节。")
+            if (s.isImmersiveHome) {
+                // 沉浸形态恒全屏大图（高度按屏高占比），轮播样式/高度
+                // 在此形态不渲染，不摆选了不生效的假选择。
+                StudioNote("沉浸大图形态固定全屏主视觉，高度随屏幕自适应；切回经典货架或轮播三列后可换轮播样式。")
+            } else {
+                // 轮播形态无轮播/影院通栏会被归一为沉浸通栏，不摆。
+                val heroOptions = if (s.isCarouselHome)
+                    HomeThemeOptions.heroes.filter { it.value !in setOf("none", "cinema") }
+                else HomeThemeOptions.heroes
+                LayoutSwitch(heroOptions, s.heroStyle) { edit(s.copy(heroStyle = it)) }
+                if (s.heroStyle != "none") PreciseRange("轮播高度", s.heroHeightDp.toFloat(), 140.0, 460.0, 1.0,
+                    "${s.heroHeightDp} dp", { edit(s.copy(heroHeightDp = HomeLayoutSpec().heroHeightDp)) }) { v, done ->
+                    edit(s.copy(heroHeightDp = v.toInt()), done)
+                } else StudioNote("轮播已关闭，切换样式后可继续调节。")
+            }
         }
         LayoutSection.CARDS -> {
             LayoutSwitch(HomeThemeOptions.cards, s.cardStyle) { edit(s.copy(cardStyle = it)) }
-            if (s.cardStyle !in setOf("list", "landscape")) {
+            if (s.homeForm != dev.yingzhou.app.ui.home.HomeFormRules.CLASSIC) {
+                // 沉浸/轮播形态定义含三列卡片，手机恒三列、宽屏增列；
+                // 不摆 2/3/4 假选择（此前选 2/4 列首页纹丝不动）。
+                StudioNote("沉浸/轮播形态卡片恒三列，宽屏自动增列；切回经典货架后可调 2/3/4 列。")
+                if (s.cardStyle == "magazine") StudioNote("每组六张片目中，第一张占满整行。")
+            } else if (s.cardStyle !in setOf("list", "landscape")) {
                 StudioSwitch(listOf("2 列", "3 列", "4 列"), s.gridColumns - 2) { edit(s.copy(gridColumns = it + 2)) }
                 if (s.cardStyle == "magazine") StudioNote("每组六张片目中，第一张占满整行。")
             } else StudioNote(if (s.cardStyle == "list") "信息列表固定一列" else "横向卡片固定两列")
@@ -257,16 +308,18 @@ private fun LayoutOption(title: String, icon: ImageVector, chosen: Boolean, deta
     val ink = if (chosen) colors.onPrimaryContainer else colors.onSurface
     Row(Modifier.fillMaxWidth().clip(shape).background(if (chosen) colors.surfaceContainerHigh.copy(alpha = .55f) else Color.Transparent)
         .selectable(selected = chosen, role = Role.RadioButton, onClick = pick).heightIn(min = 48.dp)
-        .padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        .padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         if (thumb != null) thumb() else Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
             Icon(icon, null, Modifier.size(20.dp), tint = if (chosen) colors.primary else colors.onSurfaceVariant)
         }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, color = ink,
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyMedium, color = ink,
                 fontWeight = if (chosen) FontWeight.SemiBold else FontWeight.Medium)
             if (detail != null) Text(detail, style = MaterialTheme.typography.bodySmall,
-                color = if (chosen) ink else colors.onSurfaceVariant)
+                color = if (chosen) ink else colors.onSurfaceVariant,
+                maxLines = SettingsVisualRules.DESCRIPTION_MAX_LINES,
+                overflow = TextOverflow.Ellipsis)
         }
         if (chosen) Icon(dev.yingzhou.app.ui.appGlyph("check"), null, Modifier.size(20.dp), tint = colors.primary)
     }
@@ -286,7 +339,7 @@ private fun LayoutSwitch(options: List<HomeThemeOption>, selected: String, pick:
 @Composable
 private fun LayoutThumb(spec: HomeLayoutSpec) {
     val colors = MaterialTheme.colorScheme
-    Column(Modifier.width(64.dp).height(76.dp).clip(RoundedCornerShape(8.dp))
+    Column(Modifier.width(56.dp).height(64.dp).clip(RoundedCornerShape(8.dp))
         .background(colors.surfaceContainerHigh.copy(alpha = .7f))
         .border(1.dp, colors.outlineVariant.copy(alpha = .6f), RoundedCornerShape(8.dp))
         .padding(5.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {

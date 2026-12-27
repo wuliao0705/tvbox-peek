@@ -28,6 +28,16 @@ class HomeColumnsViewportTest {
     }
 
     @Test
+    fun `经典四列手机真生效不被最小卡宽砍回三列`() {
+        // 此前最小卡宽 96 时 360-430dp 选 4 列恒算出 3 列。
+        assertEquals(4, HomeLayoutSpec(gridColumns = 4).columnsForViewport(360f))
+        assertEquals(4, HomeLayoutSpec(gridColumns = 4).columnsForViewport(393f))
+        assertEquals(4, HomeLayoutSpec(
+            cardStyle = "square", gridColumns = 4).columnsForViewport(360f))
+        assertEquals(2, HomeLayoutSpec(gridColumns = 2).columnsForViewport(360f))
+    }
+
+    @Test
     fun `异常宽度回退用户列数`() {
         val spec = HomeLayoutSpec(gridColumns = 2)
         assertEquals(2, spec.columnsForViewport(0f))

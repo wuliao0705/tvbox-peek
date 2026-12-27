@@ -76,8 +76,12 @@ class MusicZoneTest {
         assertEquals(listOf(song), decoded)
     }
 
-    @Test fun musicTabHideable() {
-        assertTrue("music" in NavTabs.ALL)
+    @Test fun musicTabEnableSwitch() {
+        // 底栏功能启用开关：音乐可停用摘键，启用时原生直达；
+        // 主页混进停用集停不掉，选中被停用回主页。
+        assertEquals(
+            listOf("home", "reading", "live", "music", "drama", "settings"),
+            NavTabs.ALL)
         assertTrue("music" in NavTabs.HIDEABLE)
         assertEquals("音乐", NavTabs.LABELS["music"])
         assertFalse("music" in NavTabs.visible(setOf("music")))

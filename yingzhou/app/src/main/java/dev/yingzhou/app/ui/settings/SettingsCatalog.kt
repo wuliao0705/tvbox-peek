@@ -1,9 +1,12 @@
 package dev.yingzhou.app.ui.settings
 
 /**
- * 设置分类目录（纯逻辑，可单测）：设置首屏单卡八行（列表流定稿）+分组目录其余入口，分类只作分组标题；
- * 直播/网盘/TG/音乐/更多区块入口不在设置露出（底栏与外观页仍可达）。
- * 新增设置项先在这里登记分类与关键词，再在设置列表加行。
+ * 设置分类目录（纯逻辑，可单测）：设置首屏四组目录，分类只作
+ * 分组标题；插件模式已删、底栏固定六键，无插件仓库/中心入口。
+ * 新增设置项先在这里登记分类与关键词，再在设置列表加行，
+ * 并在 SettingsEntryDestinations 登记真去向。
+ * 入口图标块配色由标题经 YzIconKind 配色表固定（每功能一色），
+ * icon 只管白色图形语义，不借 info/download/layers 凑数。
  */
 data class SettingsCategory(val key: String, val title: String, val subtitle: String, val icon: String)
 
@@ -13,28 +16,28 @@ data class SettingsEntry(
 )
 
 object SettingsCatalog {
+    // 2026-12-26 区块重新划分：按用途四组，不再「常用功能」混排——
+    // 内容与播放（接口/内核/弹幕/TMDB）、外观与显示（主题/徽章）、
+    // 数据与隐私（缓存/无痕）、系统维护（日志/备份/更新，更新最后）。
     val CATEGORIES = listOf(
-        SettingsCategory("content", "内容与来源", "接口管理", "interfaces"),
-        SettingsCategory("playback", "播放与详情", "播放器与详情页播放设置", "equalizer"),
-        SettingsCategory("appearance", "外观", "日夜、主题库、首页布局、字号与底栏区块", "palette"),
-        SettingsCategory("tools", "工具与插件", "TMDB、弹幕、插件与快捷导入", "plug"),
-        SettingsCategory("data", "数据与存储", "缓存清理与数据备份恢复", "download"),
-        SettingsCategory("about", "关于与诊断", "版本更新与日志排查", "info"),
+        SettingsCategory("content", "内容与播放", "接口 · 内核 · 弹幕 · TMDB", "interfaces"),
+        SettingsCategory("appearance", "外观与显示", "主题 · 壁纸 · 日夜 · 徽章", "palette"),
+        SettingsCategory("data", "数据与隐私", "缓存 · 无痕模式", "storage"),
+        SettingsCategory("about", "系统维护", "日志 · 备份 · 应用更新", "info"),
     )
 
     val ENTRIES = listOf(
-        SettingsEntry("interfaces", "content", "接口管理", "添加地址或导入文件，管理站点", "interfaces", "接口 配置 站源 tvbox 订阅 导入 地址"),
-        SettingsEntry("player", "playback", "播放器设置", "解码、缓冲、去广告、自动换源", "equalizer", "播放器 解码 缓冲 去广告 换源 后台 倍速"),
-        SettingsEntry("tmdb", "tools", "TMDB 详情", "资料开关、样式、Token 与代理", "info", "tmdb 详情 海报 评分 token 代理"),
-        SettingsEntry("danmaku", "tools", "弹幕设置", "API 地址、密度与速度", "layers", "弹幕 api 地址 密度 速度 本机"),
-        SettingsEntry("appearance", "appearance", "外观个性化", "主题、日夜、底栏区块", "palette", "外观 日夜 深色 浅色 主题 主题库 首页长什么样 布局 底栏 字号 日夜间 区块 隐藏 显示 启用 底部导航 区块显示与启用 TG 网盘 强调色 液态玻璃 评分盲开 防剧透 盲开 直播 阅读 音乐"),
-        SettingsEntry("plugins", "tools", "插件中心", "已装、导入、区块、更新", "plug", "插件中心 plugin 插件 安装 特色区块"),
-        SettingsEntry("quickimport", "tools", "快捷导入", "粘贴自动识别分享口令/接口/直播/书源/音源/弹幕/备份", "touch", "快捷 导入 粘贴 剪贴板 识别 口令 分享 弹幕 音源 书源"),
-        SettingsEntry("cache", "data", "缓存", "查看与清理图片、播放等缓存", "download", "缓存 清理 存储 空间"),
+        SettingsEntry("interfaces", "content", "配置管理", "影视接口 · 连通性 · 回退", "interfaces", "接口 配置 站源 tvbox 订阅 导入 地址"),
+        SettingsEntry("player", "content", "播放内核", "解码 · 缓冲 · 各内核专属设置", "equalizer", "播放内核 播放源 播放器 内核 解码 缓冲 去广告 换源 后台 倍速"),
+        SettingsEntry("danmaku", "content", "弹幕", "链接 · 显示 · 纯色 / 双色渐变", "layers", "弹幕 api 地址 密度 速度 本机"),
+        SettingsEntry("tmdb", "content", "TMDB 增强", "评分 · 海报 · 剧照 · 预告 · 演员", "film", "tmdb 详情 海报 评分 token 代理"),
+        SettingsEntry("appearance", "appearance", "主题个性化", "主题库 · 壁纸 · 日夜 · 底栏启用排序", "palette", "壁纸 背景图 外观 日夜 深色 浅色 主题 主题库 首页长什么样 布局 底栏 字号 日夜间 区块 隐藏 显示 启用 底部导航 区块显示与启用 强调色 液态玻璃 评分盲开 防剧透 盲开 直播 阅读 音乐"),
+        SettingsEntry("badge", "appearance", "徽章", "平台 · 分级 · 画质 · 徽章包", "label", "徽章 分级 平台 画质 角标 badge"),
+        SettingsEntry("cache", "data", "缓存", "查看与清理图片、播放等缓存", "storage", "缓存 清理 存储 空间"),
         SettingsEntry("incognito", "data", "无痕模式", "开启后不记历史与进度 · 重启自动关闭", "eye-off", "无痕 隐私 incognito private 历史 进度 最近播放"),
-        SettingsEntry("backup", "data", "备份与恢复", "接口、设置、收藏历史", "download", "备份 恢复 导出 导入 历史 收藏 追剧 接口 设置 数据"),
-        SettingsEntry("update", "about", "关于映舟", "检查更新、版本与拉闸状态", "info", "更新 版本 关于 检查"),
-        SettingsEntry("logs", "about", "日志", "记录开关与日志查看导出", "logs", "日志 诊断 排查 导出 错误"),
+        SettingsEntry("logs", "about", "调试日志", "诊断摘要 · 错误 · 请求", "logs", "日志 诊断 排查 导出 错误 系统维护"),
+        SettingsEntry("backup", "about", "备份与恢复", "接口、设置、收藏历史", "cloud-sync", "备份 恢复 导出 导入 历史 收藏 追剧 接口 设置 数据 系统维护"),
+        SettingsEntry("update", "about", "应用更新", "软件内检测 · 下载 · 覆盖安装", "download", "更新 版本 关于 检查 系统维护"),
     )
 
     fun category(key: String): SettingsCategory? = CATEGORIES.firstOrNull { it.key == key }
@@ -51,4 +54,31 @@ object SettingsCatalog {
             tokens.all { it in haystack }
         }
     }
+}
+
+/**
+ * 设置入口去向（2026-12-25 按键审计）：每键要么进独立新页
+ * （EXTERNAL，导航层路由）、要么进本页 inline 独立子页，
+ * 未登记的 key 明确 UNSUPPORTED 明说，绝不兜底进错页
+ * （旧版 inline else 一律进应用更新页，新入口忘接线就进错页）。
+ */
+enum class SettingsEntryDestination { EXTERNAL, INLINE, UNSUPPORTED }
+
+object SettingsEntryDestinations {
+    private val EXTERNAL_KEYS = setOf("interfaces", "player", "appearance", "logs")
+    private val INLINE_KEYS = setOf(
+        "tmdb", "badge", "danmaku",
+        "incognito", "cache", "backup", "update",
+    )
+
+    fun of(key: String): SettingsEntryDestination = when (key) {
+        in EXTERNAL_KEYS -> SettingsEntryDestination.EXTERNAL
+        in INLINE_KEYS -> SettingsEntryDestination.INLINE
+        else -> SettingsEntryDestination.UNSUPPORTED
+    }
+
+    /** 目录里每一键都必须有真去向（单测钉住，防新增入口忘接线）。 */
+    fun unsupportedCatalogKeys(): List<String> =
+        SettingsCatalog.ENTRIES.map { it.key }
+            .filter { of(it) == SettingsEntryDestination.UNSUPPORTED }
 }

@@ -105,6 +105,8 @@ class DetailLayoutRulesTest {
             "第一行\n第二行 & 更多…",
             plainOverview("<p>第一行</p>第二行 &amp; 更多&hellip;"),
         )
+        // 字面量 \n 解码为真换行，不再原样显示。
+        assertEquals("第一段\n第二段", plainOverview("第一段\\n第二段"))
     }
 
     @Test

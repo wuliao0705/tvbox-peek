@@ -16,7 +16,8 @@ internal fun Vod.withListing(listing: Vod): Vod {
         vodPicHeaders = if (vodPic.isBlank()) listing.vodPicHeaders else vodPicHeaders.ifBlank { listing.vodPicHeaders }, typeName = typeName.ifBlank { listing.typeName },
         vodRemarks = vodRemarks.ifBlank { listing.vodRemarks }, vodContent = vodContent.ifBlank { listing.vodContent },
         author = author.ifBlank { listing.author }, latest = latest.ifBlank { listing.latest },
-        wordCount = wordCount.ifBlank { listing.wordCount },
+        wordCount = wordCount.ifBlank { listing.wordCount }, contentType = contentType.ifBlank { listing.contentType },
+        vodBackdrop = vodBackdrop.ifBlank { listing.vodBackdrop }, vodClass = vodClass.ifBlank { listing.vodClass },
         updateTime = updateTime.ifBlank { listing.updateTime })
 }
 

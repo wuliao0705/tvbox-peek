@@ -75,7 +75,7 @@ class LxProtocolTest {
             id = "228908", title = "晴天", artist = "周杰伦", album = "叶惠美",
             cover = "https://img.example/1.jpg", durationSec = 269,
             source = "kw", qualities = listOf("128k", "320k"),
-            pluginId = KuwoSearch.PLUGIN_ID,
+            pluginId = "lx:test",
             raw = """{"MUSICRID":"MUSIC_228908","ALBUMID":"1293","hash":"abc"}""")
         val info = LxProtocol.musicInfo(song, "kw")
         assertEquals("228908", info.optString("songmid"))
@@ -107,21 +107,6 @@ class LxProtocolTest {
         val fenced = "```js\n/** @name 测试 */\nconst x=1\n```"
         assertEquals("/** @name 测试 */\nconst x=1",
             MusicImportCheck.normalize(fenced))
-    }
-
-    @Test fun kuwoLyricParse() {
-        val json = """{"data":{"lrclist":[
-            {"lineLyric":"晴天 - 周杰伦","time":"0.0"},
-            {"lineLyric":"故事的小黄花","time":"27.5"},
-            {"lineLyric":"","time":"30.0"}]}}"""
-        val lrc = KuwoSearch.parseLyric(json)
-        assertEquals("[00:00.00]晴天 - 周杰伦\n[00:27.50]故事的小黄花", lrc)
-        // 解析出的 LRC 能被播放器歌词同步直接用
-        val lines = LrcParser.parse(lrc)
-        assertEquals(2, lines.size)
-        assertEquals(1, LrcParser.indexAt(lines, 28_000))
-        assertEquals("", KuwoSearch.parseLyric("{}"))
-        assertTrue(KuwoSearch.lyricUrl("228908").contains("musicId=228908"))
     }
 
     @Test fun normalizeScriptUrlVariants() {

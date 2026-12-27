@@ -7,6 +7,10 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -37,6 +41,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
+import dev.yingzhou.app.ui.medialist.BadgeRow
+import dev.yingzhou.app.ui.medialist.CardArtworkImage
 import dev.yingzhou.app.recommendation.*
 import dev.yingzhou.app.ui.InlineEmptyState
 import dev.yingzhou.app.ui.LocalThemeDark
@@ -56,6 +62,7 @@ import dev.yingzhou.app.ui.yzEdgeBrush
 import dev.yingzhou.app.ui.yzPressScale
 import dev.yingzhou.app.ui.yzQuietBrush
 import dev.yingzhou.app.ui.yzSelectedBrush
+import dev.yingzhou.app.ui.yzLiquidGlassBackdrop
 import dev.yingzhou.app.ui.yzSelectedEdgeBrush
 import dev.yingzhou.app.ui.yzSheenBrush
 import dev.yingzhou.app.ui.home.CardSynopsisRules
@@ -180,6 +187,8 @@ internal fun RecommendScreen(
         )
     } else {
         Scaffold(
+        // 顶部只垫一次：页头/TopAppBar 自带状态栏安全区，Scaffold 不再叠一层空区（哥哥 2026-12-26）。
+        contentWindowInsets = WindowInsets.navigationBars.only(WindowInsetsSides.Bottom),
             containerColor = Color.Transparent,
             topBar = {
                 val recCollapsed by remember {
@@ -191,7 +200,7 @@ internal fun RecommendScreen(
                 dev.yingzhou.app.ui.YzPageHeader(
                     "榜单墙",
                     "豆瓣 / TMDB 榜单与资料",
-                    Modifier.statusBarsPadding(),
+                    Modifier, // 页头自带安全区，不再叠 statusBarsPadding
                     collapseFraction = recCollapse,
                     // 返回恒左上（优化16），此前误置右侧动作区。
                     leading = {
@@ -210,15 +219,18 @@ internal fun RecommendScreen(
             LazyColumn(
                 Modifier
                     .fillMaxSize()
-                    .padding(padding),
+                    .padding(padding)
+                    .yzLiquidGlassBackdrop(MaterialTheme.colorScheme),
                 state = list,
                 contentPadding = PaddingValues(
                     start = dev.yingzhou.app.ui.YzSpace.page,
                     end = dev.yingzhou.app.ui.YzSpace.page,
                     top = 4.dp,
-                    bottom = 24.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current,
+                    bottom = 22.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current,
                 ),
-                verticalArrangement = Arrangement.spacedBy(dev.yingzhou.app.ui.YzSpace.sectionGap - 6.dp),
+                // 紧凑分区距（电影氛围）：14dp 替代 22dp 大留白，分区贴紧成墙。
+                verticalArrangement = Arrangement.spacedBy(
+                    dev.yingzhou.app.ui.CinemaFeelRules.SECTION_GAP_DP.dp),
             ) {
                 item(key = "search") {
                     Row(
@@ -231,7 +243,7 @@ internal fun RecommendScreen(
                             onValueChange = { vm.onQueryChange(it) },
                             modifier = Modifier
                                 .weight(1f)
-                                .heightIn(min = 52.dp),
+                                .heightIn(min = 48.dp),
                             singleLine = true,
                             placeholder = {
                                 Text(
@@ -282,7 +294,7 @@ internal fun RecommendScreen(
                             label = if (state.searching) "搜索中" else "搜索",
                             onClick = { vm.submitSearch() },
                             enabled = query.isNotBlank() && !state.searching,
-                            modifier = Modifier.heightIn(min = 52.dp),
+                            modifier = Modifier.heightIn(min = 48.dp),
                             icon = "search",
                         )
                     }
@@ -304,7 +316,7 @@ internal fun RecommendScreen(
                             "没有找到匹配影视",
                             "换个片名或只输入关键词试试。",
                             icon = dev.yingzhou.app.ui.appGlyph("search"),
-                            modifier = Modifier.padding(top = 12.dp),
+                            modifier = Modifier.padding(top = 9.dp),
                             actionLabel = "清除搜索",
                             onAction = { vm.clearSearch() },
                         )
@@ -355,7 +367,7 @@ internal fun RecommendScreen(
                             "榜单加载失败",
                             state.error,
                             icon = dev.yingzhou.app.ui.appGlyph("alert"),
-                            modifier = Modifier.padding(top = 12.dp),
+                            modifier = Modifier.padding(top = 9.dp),
                             actionLabel = "重试",
                             onAction = { vm.load(true) },
                         )
@@ -453,8 +465,8 @@ internal fun RecommendScreen(
                                         .border(1.dp, yzEdgeBrush(LocalThemeDark.current,
                                             MaterialTheme.colorScheme.primary,
                                             MaterialTheme.colorScheme.outlineVariant), YzShape.prowControl)
-                                        .padding(horizontal = 12.dp, vertical = 12.dp)
-                                        .heightIn(min = 52.dp),
+                                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                                        .heightIn(min = 48.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Icon(
@@ -484,14 +496,18 @@ internal fun RecommendScreen(
                             val (podium, restItems) =
                                 RecommendRankRules.podiumSplit(shelf.items)
                             if (podium.isNotEmpty()) Column(
-                                Modifier.padding(top = 12.dp),
+                                Modifier.padding(top = 9.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 podium.forEachIndexed { rankIndex, title ->
                                     PodiumRow(title, rankIndex + 1) { vm.open(title) }
                                 }
                             }
+                            // 等宽海报货架横滑吸附：停下整卡对齐不切半张。
+                            val shelfState = androidx.compose.foundation.lazy.rememberLazyListState()
                             LazyRow(
-                                Modifier.padding(top = 12.dp),
+                                Modifier.padding(top = 9.dp),
+                                state = shelfState,
+                                flingBehavior = dev.yingzhou.app.ui.rememberYzSnapFling(shelfState),
                                 horizontalArrangement = Arrangement.spacedBy(dev.yingzhou.app.ui.YzSpace.cardGap),
                             ) {
                                 itemsIndexed(
@@ -500,15 +516,13 @@ internal fun RecommendScreen(
                                     contentType = { _, _ -> "shelf-card" },
                                 ) { itemIndex, title ->
                                     val rank = podium.size + itemIndex
-                                    val stagger = Modifier.padding(
-                                        top = when { rank == 0 -> 0.dp; rank % 2 == 0 -> 14.dp; else -> 6.dp },
-                                    )
+                                    val stagger = Modifier.padding(top = dev.yingzhou.app.ui.medialist.PageDesignRules.GRID_STAGGER_DP.dp)
                                     if (state.tmdbStyle == TmdbStyle.STYLE2) {
                                         WideTitleCard(title, rank, stagger) { vm.open(title) }
                                     } else {
                                         PosterCard(
                                             title,
-                                            stagger.width(if (rank == 0) 134.dp else 112.dp),
+                                            stagger.width(dev.yingzhou.app.ui.medialist.ShelfLayoutRules.railPosterWidthDp(androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp, rank == 0).dp),
                                             index = rank,
                                         ) { vm.open(title) }
                                     }
@@ -553,7 +567,7 @@ internal fun RecommendScreen(
                     YzWakeMark(height = 22.dp)
                     Text(
                         "影视资料与 TMDB",
-                        style = MaterialTheme.typography.titleLarge,
+                        style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.weight(1f),
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -617,66 +631,29 @@ private fun PosterCard(
                 maxLines = 1,
             )
             if (title.poster.isNotBlank()) {
-                AsyncImage(
+                CardArtworkImage(
                     title.poster,
                     label,
                     Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop,
                 )
             }
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(
-                                Color.Transparent,
-                                Color.Black.copy(alpha = .34f),
-                            ),
-                        ),
-                    ),
-            )
+            // 图内不铺底部渐变，评分/类型移到图外下方。
             if (index >= 0) {
                 NightIndexBadge(index, Modifier.align(Alignment.TopStart).padding(6.dp))
             }
-            discoverDisplayRating(title.rating)
-                .takeIf { it.isNotBlank() }
-                ?.let { rating ->
-                    Box(
-                        Modifier
-                            .align(if (index >= 0) Alignment.TopEnd else Alignment.TopStart)
-                            .padding(6.dp)
-                            .background(
-                                Color.Black.copy(.58f),
-                                YzShape.prowBadge,
-                            )
-                            .border(1.dp, Color.White.copy(alpha = .22f), YzShape.prowBadge)
-                            .padding(horizontal = 6.dp, vertical = 3.dp),
-                    ) {
-                        dev.yingzhou.app.ui.YzRating(rating, tint = Color.White)
-                    }
-                }
-            if (title.kind.name.isNotBlank()) {
-                Box(
-                    Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(6.dp)
-                        .background(
-                            Color.Black.copy(.55f),
-                            YzShape.prowBadge,
-                        )
-                        .border(1.dp, Color.White.copy(alpha = .22f), YzShape.prowBadge)
-                        .padding(horizontal = 5.dp, vertical = 2.dp),
-                ) {
-                    Text(
-                        title.kind.name,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White,
-                        maxLines = 1,
-                    )
-                }
-            }
         }
+        val posterCaption = listOf(
+            title.kind.name,
+            discoverDisplayYear(title.year),
+        ).filter { it.isNotBlank() }.distinct().joinToString("  ·  ")
+        if (posterCaption.isNotBlank()) Text(
+            posterCaption,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+        // 徽章全显：TMDB/豆瓣评分等真实识别，设置开关真生效。
+        BadgeRow(discoverBadges(title), showEmptyPlaceholder = true)
         Text(
             label,
             style = MaterialTheme.typography.bodySmall,
@@ -684,14 +661,6 @@ private fun PosterCard(
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
-        if (title.year.isNotBlank()) {
-            Text(
-                discoverDisplayYear(title.year),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-            )
-        }
         // 优化46：推荐卡标题下方简介两行（overview 真实数据，无简介隐藏）。
         val synopsis = remember(title.overview, label) {
             CardSynopsisRules.overviewSynopsis(title.overview, label)
@@ -709,7 +678,7 @@ private fun PosterCard(
     }
 }
 
-/** 样式二：横版大图卡（backdrop 优先，无大图回落海报），标题/评分压图底。 */
+/** 样式二：横版大图卡（backdrop 优先，无大图回落海报），全图完整显示，标题/评分在图外下方。 */
 @Composable
 private fun WideTitleCard(
     title: DiscoverTitle,
@@ -719,17 +688,10 @@ private fun WideTitleCard(
 ) {
     val label = title.title.ifBlank { "未命名影视" }
     val source = remember { MutableInteractionSource() }
-    Box(
+    Column(
         modifier
-            .width(if (index == 0) 272.dp else 244.dp)
-            .aspectRatio(16f / 9f)
+            .width(if (index == 0) 248.dp else 224.dp)
             .yzPressScale(source, .975f)
-            .shadow(8.dp, NightSailCardShape)
-            .clip(NightSailCardShape)
-            .background(MaterialTheme.colorScheme.surfaceVariant)
-            .border(1.dp, yzEdgeBrush(LocalThemeDark.current,
-                MaterialTheme.colorScheme.primary,
-                MaterialTheme.colorScheme.outlineVariant), NightSailCardShape)
             .clickable(
                 interactionSource = source,
                 indication = androidx.compose.material3.ripple(),
@@ -738,79 +700,51 @@ private fun WideTitleCard(
                 onClick = click,
             )
             .semantics { contentDescription = "$label，打开详情" },
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        val image = title.backdrop.ifBlank { title.poster }
-        if (image.isNotBlank()) {
-            AsyncImage(
-                image,
-                label,
-                Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop,
-            )
-        } else {
-            Text(
-                label.take(2),
-                Modifier.align(Alignment.Center),
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-            )
-        }
         Box(
-            Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        0f to Color.Black.copy(alpha = .18f),
-                        .38f to Color.Transparent,
-                        .78f to Color.Black.copy(alpha = .52f),
-                        1f to Color.Black.copy(alpha = .84f),
-                    ),
-                ),
-        )
-        if (index >= 0) {
-            NightIndexBadge(index, Modifier.align(Alignment.TopStart).padding(8.dp))
-        }
-        Column(
-            Modifier
-                .align(Alignment.BottomStart)
-                .padding(10.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+            Modifier.fillMaxWidth().aspectRatio(16f / 9f)
+                .shadow(8.dp, NightSailCardShape)
+                .clip(NightSailCardShape)
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .border(1.dp, yzEdgeBrush(LocalThemeDark.current,
+                    MaterialTheme.colorScheme.primary,
+                    MaterialTheme.colorScheme.outlineVariant), NightSailCardShape),
+            contentAlignment = Alignment.Center,
         ) {
-            Text(
-                label,
-                style = MaterialTheme.typography.bodyMedium,
-                color = Color.White,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                discoverDisplayRating(title.rating)
-                    .takeIf { it.isNotBlank() }
-                    ?.let { rating ->
-                        dev.yingzhou.app.ui.YzRating(rating, tint = Color.White)
-                    }
-                if (title.year.isNotBlank()) {
-                    Text(
-                        discoverDisplayYear(title.year),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White.copy(.84f),
-                    )
-                }
-                if (title.kind.name.isNotBlank()) {
-                    Text(
-                        title.kind.name,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White.copy(.84f),
-                        maxLines = 1,
-                    )
-                }
+            val image = title.backdrop.ifBlank { title.poster }
+            if (image.isNotBlank()) {
+                CardArtworkImage(image, label, Modifier.fillMaxSize())
+            } else {
+                Text(
+                    label.take(2),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+            }
+            if (index >= 0) {
+                NightIndexBadge(index, Modifier.align(Alignment.TopStart).padding(8.dp))
             }
         }
+        Text(
+            label,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        val caption = listOf(
+            discoverDisplayYear(title.year),
+            title.kind.name,
+        ).filter { it.isNotBlank() }.distinct().joinToString("  ·  ")
+        if (caption.isNotBlank()) Text(
+            caption,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+        BadgeRow(discoverBadges(title), showEmptyPlaceholder = true)
     }
 }
 
@@ -826,7 +760,7 @@ private fun TitleRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .heightIn(min = 92.dp)
+            .heightIn(min = 84.dp)
             .yzPressScale(source, .985f)
             .shadow(YzElevation.card, YzShape.prowCard, clip = false,
                 ambientColor = colors.primary.copy(alpha = .14f),
@@ -859,7 +793,7 @@ private fun TitleRow(
         }
         Box(
             Modifier
-                .width(56.dp)
+                .width(52.dp)
                 .aspectRatio(2f / 3f)
                 .clip(NightSailCardShape)
                 .background(MaterialTheme.colorScheme.surfaceVariant),
@@ -872,12 +806,7 @@ private fun TitleRow(
                 maxLines = 1,
             )
             if (title.poster.isNotBlank()) {
-                AsyncImage(
-                    title.poster,
-                    label,
-                    Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop,
-                )
+                CardArtworkImage(title.poster, label, Modifier.fillMaxSize())
             }
         }
         Column(
@@ -908,12 +837,8 @@ private fun TitleRow(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
                 )
-                discoverDisplayRating(title.rating)
-                    .takeIf { it.isNotBlank() }
-                    ?.let { rating ->
-                        dev.yingzhou.app.ui.YzRating(rating)
-                    }
             }
+            BadgeRow(discoverBadges(title), showEmptyPlaceholder = true)
         }
     }
 }
@@ -993,6 +918,8 @@ internal fun RecommendDetailScreen(
     }
 
     Scaffold(
+        // 顶部只垫一次：页头/TopAppBar 自带状态栏安全区，Scaffold 不再叠一层空区（哥哥 2026-12-26）。
+        contentWindowInsets = WindowInsets.navigationBars.only(WindowInsetsSides.Bottom),
         containerColor = Color.Transparent,
         topBar = {
             // 与全 App 子页同一页头（船头返回座+眉题+水痕），不再原生 TopAppBar。
@@ -1008,9 +935,10 @@ internal fun RecommendDetailScreen(
         LazyColumn(
             Modifier
                 .fillMaxSize()
-                .padding(padding),
+                .padding(padding)
+                .yzLiquidGlassBackdrop(MaterialTheme.colorScheme),
             state = detailList,
-            contentPadding = PaddingValues(bottom = 24.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current),
+            contentPadding = PaddingValues(bottom = 22.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current),
         ) {
             item(key = "detail-header") {
               // 海报/标题上浮压住头图下缘（与站源详情同一排版），不再头图与海报上下堆叠留白。
@@ -1018,7 +946,7 @@ internal fun RecommendDetailScreen(
                 Box(
                     Modifier
                         .fillMaxWidth()
-                        .height(264.dp)
+                        .height(232.dp)
                         .align(Alignment.TopStart)
                         .background(MaterialTheme.colorScheme.surfaceVariant),
                 ) {
@@ -1064,12 +992,12 @@ internal fun RecommendDetailScreen(
                         .align(Alignment.BottomStart)
                         .fillMaxWidth()
                         .padding(start = dev.yingzhou.app.ui.YzSpace.page,
-                            end = dev.yingzhou.app.ui.YzSpace.page, top = 208.dp),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            end = dev.yingzhou.app.ui.YzSpace.page, top = 176.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     PosterCard(
                         detail?.title ?: title,
-                        Modifier.width(104.dp),
+                        Modifier.width(96.dp),
                         interactive = false,
                     ) { }
                     Column(
@@ -1209,7 +1137,7 @@ internal fun RecommendDetailScreen(
                     .ifBlank { group.source.groupName }
 
                 item(key = "playback:$sourceKey:header") {
-                    Column(Modifier.padding(top = 20.dp, bottom = 8.dp)) {
+                    Column(Modifier.padding(top = 22.dp, bottom = 8.dp)) {
                         YzSectionHeader(
                             title = "${group.source.groupName} · ${group.source.name}",
                             subtitle = "${group.items.size} 项可播放",
@@ -1237,7 +1165,7 @@ internal fun RecommendDetailScreen(
                     val rowSource = remember(result.vod.vodId) { MutableInteractionSource() }
                     Row(Modifier.fillMaxWidth()
                         .padding(horizontal = YzSpace.page, vertical = 4.dp)
-                        .heightIn(min = 60.dp)
+                        .heightIn(min = 52.dp)
                         .yzPressScale(rowSource, .985f)
                         .then(if (exact) Modifier.shadow(YzElevation.selected,
                             YzShape.prowControl, clip = false,
@@ -1258,7 +1186,7 @@ internal fun RecommendDetailScreen(
                         .padding(horizontal = 12.dp, vertical = 9.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(11.dp)) {
-                        Box(Modifier.size(40.dp).clip(YzShape.prowBadge)
+                        Box(Modifier.size(36.dp).clip(YzShape.prowBadge)
                             .background(yzSelectedBrush(colors.primary)),
                             contentAlignment = Alignment.Center) {
                             Icon(dev.yingzhou.app.ui.appGlyph("play"), "播放",
@@ -1304,7 +1232,7 @@ internal fun RecommendDetailScreen(
             detail?.let { d ->
                 if (cast.isNotEmpty()) {
                     item(key = "cast") {
-                        Column(Modifier.padding(top = 24.dp)) {
+                        Column(Modifier.padding(top = 22.dp)) {
                             YzSectionHeader("演员", subtitle = "${cast.size} 位", )
                         }
                         LazyRow(
@@ -1345,7 +1273,7 @@ internal fun RecommendDetailScreen(
 
                 if (seasons.isEmpty()) {
                     item(key = "seasons-empty") {
-                        Column(Modifier.padding(top = 24.dp, bottom = 8.dp)) {
+                        Column(Modifier.padding(top = 22.dp, bottom = 8.dp)) {
                             YzSectionHeader("剧季与集数")
                         }
                         Text(
@@ -1366,7 +1294,7 @@ internal fun RecommendDetailScreen(
                     }
                 } else {
                     item(key = "seasons-header") {
-                        Column(Modifier.padding(top = 24.dp, bottom = 8.dp)) {
+                        Column(Modifier.padding(top = 22.dp, bottom = 8.dp)) {
                             YzSectionHeader("剧季与集数",
                                 subtitle = "${seasons.size} 季")
                         }
@@ -1431,7 +1359,7 @@ internal fun RecommendDetailScreen(
                                 }
                                 if (seasonLoading && expanded) {
                                     CircularProgressIndicator(
-                                        Modifier.size(20.dp),
+                                        Modifier.size(18.dp),
                                         strokeWidth = 2.dp,
                                     )
                                 } else {
@@ -1444,7 +1372,7 @@ internal fun RecommendDetailScreen(
                                             dev.yingzhou.app.ui.appGlyph("expand"),
                                             if (expanded) "收起分集" else "展开分集",
                                             Modifier
-                                                .size(19.dp)
+                                                .size(18.dp)
                                                 .rotate(if (expanded) 180f else 0f),
                                             tint = if (expanded) colors.onPrimary
                                                 else colors.onSurfaceVariant,
@@ -1499,7 +1427,7 @@ internal fun RecommendDetailScreen(
                             Row(Modifier.fillMaxWidth()
                                 .padding(start = YzSpace.page + 14.dp, end = YzSpace.page,
                                     top = 3.dp, bottom = 3.dp)
-                                .heightIn(min = 56.dp)
+                                .heightIn(min = 52.dp)
                                 .clip(YzShape.prowControl)
                                 .background(yzQuietBrush(colors.surfaceContainerHigh,
                                     colors.surfaceContainer))
@@ -1526,7 +1454,7 @@ internal fun RecommendDetailScreen(
                 }
 
                 item(key = "plot-and-info") {
-                    Column(Modifier.padding(top = 24.dp)) {
+                    Column(Modifier.padding(top = 22.dp)) {
                         YzSectionHeader("剧情与资料")
                     }
                     YzGlassCard(Modifier.fillMaxWidth()
@@ -1572,13 +1500,13 @@ private fun PersonCard(
     val displayName = name.ifBlank { "未知演员" }
     Column(
         Modifier
-            .width(72.dp)
-            .heightIn(min = 96.dp),
+            .width(68.dp)
+            .heightIn(min = 88.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
         Box(
             Modifier
-                .size(62.dp)
+                .size(56.dp)
                 .shadow(YzElevation.card, YzShape.prowSeat, clip = false,
                     ambientColor = MaterialTheme.colorScheme.primary.copy(alpha = .20f),
                     spotColor = MaterialTheme.colorScheme.primary.copy(alpha = .14f))
@@ -1599,12 +1527,7 @@ private fun PersonCard(
                 color = MaterialTheme.colorScheme.onPrimaryContainer,
             )
             if (photo.isNotBlank()) {
-                AsyncImage(
-                    photo,
-                    "$displayName 头像",
-                    Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop,
-                )
+                CardArtworkImage(photo, "$displayName 头像", Modifier.fillMaxSize())
             }
         }
         Text(
@@ -1733,7 +1656,7 @@ internal fun rememberRecommendViewModel(): RecommendViewModel {
 @Composable
 private fun PodiumRow(title: DiscoverTitle, rank: Int, click: () -> Unit) {
     val label = title.title.ifBlank { "未命名影视" }
-    Row(Modifier.fillMaxWidth().heightIn(min = 76.dp)
+    Row(Modifier.fillMaxWidth().heightIn(min = 68.dp)
         .clip(YzShape.prowCard)
         .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .55f))
         .border(1.dp, MaterialTheme.colorScheme.outlineVariant
@@ -1741,19 +1664,18 @@ private fun PodiumRow(title: DiscoverTitle, rank: Int, click: () -> Unit) {
         .clickable(role = Role.Button, onClickLabel = "打开详情", onClick = click)
         .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        horizontalArrangement = Arrangement.spacedBy(9.dp)) {
         Text(RecommendRankRules.rankLabel(rank),
-            style = MaterialTheme.typography.headlineLarge,
+            style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.ExtraBold,
             color = if (rank == 1) MaterialTheme.colorScheme.primary
                 else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .65f),
             maxLines = 1)
-        if (title.poster.isNotBlank()) AsyncImage(title.poster, label,
-            Modifier.width(40.dp).aspectRatio(2f / 3f).clip(YzShape.prowBadge),
-            contentScale = ContentScale.Crop)
+        if (title.poster.isNotBlank()) CardArtworkImage(title.poster, label,
+            Modifier.width(40.dp).aspectRatio(2f / 3f).clip(YzShape.prowBadge))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(label, style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold, maxLines = 1,
+                fontWeight = FontWeight.Bold, maxLines = 2,
                 overflow = TextOverflow.Ellipsis)
             Text(listOf(discoverDisplayYear(title.year), title.kind.name,
                 title.genres.take(2).joinToString("/"))
@@ -1762,8 +1684,7 @@ private fun PodiumRow(title: DiscoverTitle, rank: Int, click: () -> Unit) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        discoverDisplayRating(title.rating).takeIf { it.isNotBlank() }?.let { rating ->
-            dev.yingzhou.app.ui.YzRating(rating) }
+        BadgeRow(discoverBadges(title))
         Icon(dev.yingzhou.app.ui.appGlyph("chevron"), null, Modifier.size(18.dp),
             tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }

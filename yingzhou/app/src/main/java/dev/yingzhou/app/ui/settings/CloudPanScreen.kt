@@ -3,6 +3,10 @@ package dev.yingzhou.app.ui.settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -92,7 +96,9 @@ fun CloudPanScreen(onBack: () -> Unit) {
         }
     }
 
-    Scaffold(containerColor = Color.Transparent,
+    Scaffold(
+        // 顶部只垫一次：页头/TopAppBar 自带状态栏安全区，Scaffold 不再叠一层空区（哥哥 2026-12-26）。
+        contentWindowInsets = WindowInsets.navigationBars.only(WindowInsetsSides.Bottom),containerColor = Color.Transparent,
         topBar = {
             SettingsSubPageHeader("网盘一键登录",
                 "已登录 $loggedIn / ${states.size} 家 · 凭据加密存本机、不回显", onBack)
@@ -101,12 +107,12 @@ fun CloudPanScreen(onBack: () -> Unit) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
             .padding(horizontal = dev.yingzhou.app.ui.YzSpace.page).padding(top = 14.dp,
                 bottom = 24.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current),
-            verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            verticalArrangement = Arrangement.spacedBy(SettingsVisualRules.SECTION_GAP_DP.dp)) {
             // 概览卡
             Surface(color = dev.yingzhou.app.ui.appearance.pageAppearanceColor(dense = true,
                     surface = MaterialTheme.colorScheme.surface),
                 shape = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.card)) {
-                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(SettingsVisualRules.INNER_GAP_DP.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
@@ -114,7 +120,7 @@ fun CloudPanScreen(onBack: () -> Unit) {
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Text("已登录 $loggedIn / ${states.size} 家网盘",
-                            style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium,
+                            style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface)
                     }
                     Text("登录一次，凭据加密存本机、不回显，并自动分发给需要该网盘的源；" +
@@ -215,7 +221,7 @@ private fun CloudPanLoginRow(state: CloudPanLoginState, testing: Boolean,
     onLogin: () -> Unit, onTest: () -> Unit, onLogout: () -> Unit) {
     val spec = CloudPanLoginSpecs.of(state.provider)
     val loggedIn = state.status != CloudPanLoginStatus.NOT_LOGGED_IN
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+    Column(Modifier.fillMaxWidth().padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 9.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -227,7 +233,7 @@ private fun CloudPanLoginRow(state: CloudPanLoginState, testing: Boolean,
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(state.provider.label, style = MaterialTheme.typography.bodyLarge,
+                    Text(state.provider.label, style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Medium)
                     StatusChip(state.status)
                 }

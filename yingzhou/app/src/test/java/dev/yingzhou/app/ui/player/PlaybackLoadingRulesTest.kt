@@ -49,10 +49,26 @@ class PlaybackLoadingRulesTest {
         assertTrue(PlaybackLoadingRules.alternativeLines(emptyList(), 0, 0).isEmpty())
     }
 
-    @Test fun slowHintOnlyAfterThreshold() {
-        assertNull(PlaybackLoadingRules.slowHint(11, true))
-        assertTrue(PlaybackLoadingRules.slowHint(12, true)!!.contains("换线"))
-        assertTrue(PlaybackLoadingRules.slowHint(30, false)!!.contains("取消"))
+    @Test fun loadingLabelIsConciseForEveryStage() {
+        // 起播不展示取址/解析/缓冲/出画流程：所有阶段同一句简洁加载。
+        PlaybackLoadStage.entries.forEach { stage ->
+            assertEquals("正在加载…", PlaybackLoadingRules.loadingLabel(stage, null))
+            assertEquals("正在加载…", PlaybackLoadingRules.loadingLabel(stage, "  "))
+        }
+        assertEquals("正在加载…", PlaybackLoadingRules.loadingLabel(null, null))
+        // 带真实进度的覆盖文案（磁力进度）原样显示。
+        assertEquals("磁力下载 42%", PlaybackLoadingRules.loadingLabel(
+            PlaybackLoadStage.BUFFERING, "磁力下载 42%"))
+    }
+
+    @Test fun loadingIsAlwaysSmallIndicatorNeverFullPage() {
+        // 直达播放：任何加载阶段都只视频区小指示，失败才问题面板。
+        assertEquals(PlaybackLoadingPresentation.SMALL_INDICATOR,
+            PlaybackLoadingRules.presentation(null))
+        assertEquals(PlaybackLoadingPresentation.SMALL_INDICATOR,
+            PlaybackLoadingRules.presentation("  "))
+        assertEquals(PlaybackLoadingPresentation.PROBLEM_PANEL,
+            PlaybackLoadingRules.presentation("线路连不上"))
     }
 
     @Test fun gestureFractionClampsAndRejectsBadInput() {

@@ -13,7 +13,15 @@ class DayNightAdaptationTest {
         assertTrue(night.opacity < day.opacity)
         assertTrue(night.scrim >= .42f)
         assertTrue(night.blur >= 6f)
-        assertTrue(night.panelAlpha > day.panelAlpha)
+        // 区块清晰度默认 .85 日夜同值，不再写死日 .80/夜 .86。
+        assertEquals(DEFAULT_BLOCK_OPACITY, day.panelAlpha, .001f)
+        assertEquals(DEFAULT_BLOCK_OPACITY, night.panelAlpha, .001f)
+        // 用户自由调节：滑杆值直达面板不透明度，越界钳制。
+        assertEquals(.3f, wallpaperTreatment(false, .78f, .12f, 4f, .3f).panelAlpha, .001f)
+        assertEquals(.3f, wallpaperTreatment(true, .78f, .12f, 4f, .3f).panelAlpha, .001f)
+        assertEquals(MIN_BLOCK_OPACITY,
+            wallpaperTreatment(false, .78f, .12f, 4f, 0f).panelAlpha, .001f)
+        assertEquals(1f, wallpaperTreatment(false, .78f, .12f, 4f, 2f).panelAlpha, .001f)
     }
 
     @Test fun surfaceLadderIsMonotonicDayAndNight() {
@@ -54,6 +62,19 @@ class DayNightAdaptationTest {
     }
 
 
+
+    @Test fun defaultNightIsWarmGraphiteNotBlue() {
+        // 哥哥 2026-12-26：整个 App 夜间都是蓝色很难看。默认/石墨档
+        // 夜间底与面蓝通道不得压过红通道。
+        for (name in listOf("ocean", "slate")) {
+            val night = appearancePalette(name, true)
+            for (c in listOf(night.background, night.surface, night.surfaceVariant)) {
+                val r = (c shr 16 and 0xff).toInt(); val b = (c and 0xff).toInt()
+                assertTrue("$name 夜间发蓝 r=$r b=$b", b - r <= 12)
+            }
+        }
+        assertEquals(0xFF121110, appearancePalette("ocean", true).background)
+    }
 
     @Test fun modeResolution() {
         assertTrue(appearanceIsDark("dark", false))

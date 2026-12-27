@@ -11,6 +11,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -110,6 +111,8 @@ internal fun ReadingSourceEditorScreen(
         Surface(Modifier.fillMaxSize(), color = colors.surface) {
             Column(Modifier.fillMaxSize().statusBarsPadding().imePadding()) {
                 TopAppBar(
+                    // 外层已 statusBarsPadding，TopAppBar 不再叠状态栏空区。
+                    windowInsets = WindowInsets(0, 0, 0, 0),
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
                     navigationIcon = {
                         IconButton(onClick = { if (dirty()) confirmClose = true else dismiss() }) {
@@ -154,7 +157,7 @@ internal fun ReadingSourceEditorScreen(
                         ReaderSectionHeader("书源 JSON", "原始规则，保存时校验；表单未覆盖的字段也在这里改。")
                         OutlinedTextField(jsonText, { jsonText = it },
                             Modifier.weight(1f).fillMaxWidth(),
-                            shape = YzShape.prowControl,
+                            shape = RoundedCornerShape(12.dp),
                             textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace), colors = yzOutlinedTextFieldColors())
                     }
                 } else {
@@ -245,7 +248,7 @@ internal fun ReadingSourceEditorScreen(
                                                     OutlinedTextField(value,
                                                         { values = values + (spec.path to it) },
                                                         Modifier.fillMaxWidth(),
-                                                        shape = YzShape.prowControl,
+                                                        shape = RoundedCornerShape(12.dp),
                                                         colors = OutlinedTextFieldDefaults.colors(
                                                             focusedContainerColor = colors.surface,
                                                             unfocusedContainerColor = colors.surface,
@@ -286,7 +289,7 @@ internal fun ReadingSourceEditorScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedTextField(keyword, { keyword = it.take(64) },
                                 Modifier.weight(1f), singleLine = true,
-                                shape = YzShape.prowControl,
+                                shape = RoundedCornerShape(12.dp),
                                 placeholder = { Text("测试关键词") },
                                 label = { Text("测试关键词") }, colors = yzOutlinedTextFieldColors())
                         }

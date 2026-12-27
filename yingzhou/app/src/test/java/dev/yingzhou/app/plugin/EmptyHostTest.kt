@@ -3,7 +3,7 @@ package dev.yingzhou.app.plugin
 import org.junit.Assert.*
 import org.junit.Test
 
-// P0-1 空宿主验收单测：无业务插件时底栏只剩主页/插件中心/设置，
+// P0-1 空宿主验收单测：无业务插件时底栏只剩主页/设置，
 // 业务入口/搜索/设置入口全消失；装上出现、停用消失；迁移期内置
 // 业务区块未拆完时如实判未达空宿主。
 class EmptyHostTest {
@@ -31,9 +31,9 @@ class EmptyHostTest {
     @Test fun emptyHostBottomBarIsMinimumNavOnly() {
         val verdict = EmptyHost.evaluate(emptyList())
         assertTrue(verdict.isEmptyHost)
-        assertEquals(listOf("home", PluginCenterRules.ZONE_ID, "settings"),
+        assertEquals(listOf("home", "settings"),
             verdict.surfaces.bottomBar.map { it.id })
-        assertEquals(listOf("主页", "插件中心", "设置"),
+        assertEquals(listOf("主页", "设置"),
             verdict.surfaces.bottomBar.map { it.title })
         assertTrue(verdict.surfaces.hasNoPluginSurfaces)
     }
@@ -50,8 +50,8 @@ class EmptyHostTest {
     @Test fun enabledBusinessPluginBreaksEmptyHostAndAddsZone() {
         val verdict = EmptyHost.evaluate(listOf(reader()))
         assertFalse(verdict.isEmptyHost)
-        // 区块插在插件中心之后、设置之前，最低导航恒在。
-        assertEquals(listOf("home", PluginCenterRules.ZONE_ID, "yz-reading", "settings"),
+        // 区块插在主页之后、设置之前，最低导航恒在。
+        assertEquals(listOf("home", "yz-reading", "settings"),
             verdict.surfaces.bottomBar.map { it.id })
         assertEquals(listOf("com.a.reader"), verdict.surfaces.bottomBarPluginIds)
         assertEquals(listOf("com.a.reader"), verdict.surfaces.searchSourcePluginIds)
@@ -75,7 +75,7 @@ class EmptyHostTest {
         val sites = plugin("com.a.sites", type = YzPluginType.INTERFACE)
         val verdict = EmptyHost.evaluate(listOf(sites))
         // 内容源不带来业务区块，底栏仍是最低导航。
-        assertEquals(listOf("home", PluginCenterRules.ZONE_ID, "settings"),
+        assertEquals(listOf("home", "settings"),
             verdict.surfaces.bottomBar.map { it.id })
         assertEquals(listOf("com.a.sites"), verdict.surfaces.contentSourcePluginIds)
         assertTrue(verdict.isEmptyHost)
@@ -93,13 +93,13 @@ class EmptyHostTest {
     }
 
     @Test fun bottomBarPluginZonesRespectSlotLimit() {
-        val plugins = (1..3).map { i ->
+        val plugins = (1..6).map { i ->
             plugin("com.a.z$i", zone = PluginZoneDecl("yz-z$i", "区$i", order = i))
         }
         val surfaces = EmptyHost.surfaces(plugins)
-        // bottom_bar 限额 2（PluginSlots 同口径），最低导航不受影响。
-        assertEquals(2, surfaces.bottomBarPluginIds.size)
-        assertEquals(5, surfaces.bottomBar.size)
+        // bottom_bar 限额 5（五区块满栏），最低导航不受影响。
+        assertEquals(5, surfaces.bottomBarPluginIds.size)
+        assertEquals(7, surfaces.bottomBar.size)
         assertEquals("settings", surfaces.bottomBar.last().id)
     }
 

@@ -139,10 +139,12 @@ class UnifiedRegistryTest {
         assertFalse(kernels.getValue("mpv").enabled)
         assertTrue(kernels.getValue("ijk").selected)
         assertEquals(RegistryForm.NATIVE_MODULE, kernels.getValue("ijk").form)
-        // 区块：直播停用摘入口，首页核心不可停。
+        // 区块：删插件模式后直播原生直达，存量停用集（live）忽略、
+        // 恒启用且不可切换；主页核心同样不可停。
         val zones = grouped.getValue(RegistryCategory.ZONE)
             .associateBy { it.ownerId }
-        assertFalse(zones.getValue("builtin:live").enabled)
+        assertTrue(zones.getValue("builtin:live").enabled)
+        assertFalse(zones.getValue("builtin:live").canToggle)
         assertFalse(zones.getValue("builtin:home").canToggle)
         // 接口包/搜索源/玩功能按方面登记，启停作用于归属插件。
         assertEquals("com.example.iface",

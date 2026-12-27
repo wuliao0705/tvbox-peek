@@ -2,14 +2,19 @@ package dev.yingzhou.app.ui.settings
 
 import android.content.Intent
 import android.net.Uri
-import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -18,7 +23,14 @@ import dev.yingzhou.app.recommendation.DiscoverPreferences
 import dev.yingzhou.app.recommendation.TmdbEndpoints
 import dev.yingzhou.app.recommendation.TmdbProbe
 import dev.yingzhou.app.recommendation.TmdbProxy
+import dev.yingzhou.app.recommendation.RatingSource
+import dev.yingzhou.app.recommendation.TmdbEnhanceRules
+import dev.yingzhou.app.recommendation.TmdbLanguage
 import dev.yingzhou.app.recommendation.TmdbStyle
+import dev.yingzhou.app.ui.YzGlassIconTile
+import dev.yingzhou.app.ui.YzSwitch
+import dev.yingzhou.app.ui.YzWakeMark
+import dev.yingzhou.app.ui.yzLiquidGlass
 import kotlinx.coroutines.launch
 
 /**
@@ -48,6 +60,8 @@ internal fun TmdbSettingsSection(onSaved: (DiscoverConfig) -> Unit = {}) {
     var message by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
     var probing by remember { mutableStateOf(false) }
     var confirmingClearToken by remember { mutableStateOf(false) }
+    // Key 脱敏显示：默认只露末 4 位，点眼睛才临时显示，离开页面自动隐藏。
+    var revealKey by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     /**
@@ -105,14 +119,13 @@ internal fun TmdbSettingsSection(onSaved: (DiscoverConfig) -> Unit = {}) {
     }
 
     SettingsSection(
-        "TMDB",
-        description = "影视资料、榜单与详情补齐。公开榜单无需密钥，TMDB 可选；" +
-            "配置 Read Access Token 后显示演员、导演、剧情与季集资料。",
+        "TMDB 增强",
+description = "影视资料与榜单补齐；公开榜单无需密钥。",
     ) {
         // 状态舱：一眼看清集成/令牌/代理/样式，不用逐项翻。
-        Row(Modifier.fillMaxWidth().padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 10.dp)
-            .clip(RoundedCornerShape(topStart = 22.dp, topEnd = 8.dp, bottomEnd = 22.dp, bottomStart = 8.dp))
-            .background(Color(0xFF01B4E4).copy(alpha = .14f)).padding(14.dp),
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
+            .yzLiquidGlass(MaterialTheme.colorScheme, RoundedCornerShape(14.dp), selected = true)
+            .padding(horizontal = 12.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.SpaceBetween) {
             listOf(
                 "集成" to if (config.tmdbEnabled) "已开启" else "已关闭",
@@ -123,30 +136,31 @@ internal fun TmdbSettingsSection(onSaved: (DiscoverConfig) -> Unit = {}) {
                 "详情" to config.detailStyle.label,
             ).forEach { (k, v) ->
                 Column(horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
-                    Text(v, style = MaterialTheme.typography.titleSmall,
-                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                    // 状态舱是选中玻璃面：文字走 onPrimary，不用正文色压主色底。
+                    Text(v, style = MaterialTheme.typography.labelLarge,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onPrimary, maxLines = 1)
                     Text(k, style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        color = MaterialTheme.colorScheme.onPrimary.copy(alpha = .78f),
+                        maxLines = 1)
                 }
             }
         }
-        Text("01 · 集成开关", Modifier.padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 4.dp),
-            style = MaterialTheme.typography.titleSmall,
-            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
-        Text("开关与下方样式点选即保存生效；Token、代理与地址填完点底部「保存设置」。",
-            Modifier.padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 2.dp),
-            style = MaterialTheme.typography.bodySmall,
+        TmdbGroupTitle("集成", Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
+        Text("开关与样式点选即生效；Token/代理填完点底部保存。",
+            Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
+            style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
-        SettingsSwitchRow(
+        TmdbSwitchRow(
             "TMDB 集成",
-            if (config.tmdbEnabled) "已开启 · 榜单/搜索/详情补齐会调用 TMDB"
-            else "已关闭 · 完全不调用 TMDB，豆瓣等公开榜单不受影响",
+            if (config.tmdbEnabled) "已开启 · 榜单与详情补齐"
+            else "已关闭 · 不调用 TMDB",
             checked = config.tmdbEnabled,
             onCheckedChange = { v -> persistInstant(config.copy(tmdbEnabled = v)) { prefs.writeTmdbEnabled(v) } },
             icon = "globe",
         )
         SettingsDivider()
-        SettingsSwitchRow(
+        TmdbSwitchRow(
             "详情页内联播放",
             if (config.detailInlinePlay) "点播在详情页顶部展开播放" else "点播进入独立播放页",
             checked = config.detailInlinePlay,
@@ -154,7 +168,7 @@ internal fun TmdbSettingsSection(onSaved: (DiscoverConfig) -> Unit = {}) {
             icon = "play",
         )
         SettingsDivider()
-        SettingsSwitchRow(
+        TmdbSwitchRow(
             "预告片内联播放",
             if (config.inlinePlayer) "预告片在详情页内播放" else "预告片交给外部应用打开",
             checked = config.inlinePlayer,
@@ -162,7 +176,7 @@ internal fun TmdbSettingsSection(onSaved: (DiscoverConfig) -> Unit = {}) {
             icon = "play-circle",
         )
         SettingsDivider()
-        SettingsSwitchRow(
+        TmdbSwitchRow(
             "影视推荐",
             if (config.enabled) "推荐页公开榜单已开启" else "推荐页已停用",
             checked = config.enabled,
@@ -170,48 +184,109 @@ internal fun TmdbSettingsSection(onSaved: (DiscoverConfig) -> Unit = {}) {
             icon = "compass",
         )
         Column(
-            Modifier.fillMaxWidth().padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             // 优化03：两种样式分开说清——推荐货架样式 vs TMDB 详情形式，
             // 旧文案把货架样式叫「详情样式」易混，现拆两行。
-            Text("02 · 推荐样式", style = MaterialTheme.typography.titleSmall, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                dev.yingzhou.app.ui.YzChip("样式一 · 海报卡", selected = config.style == TmdbStyle.STYLE1, onClick = { persistInstant(config.copy(style = TmdbStyle.STYLE1)) { prefs.writeStyle(TmdbStyle.STYLE1) } })
-                dev.yingzhou.app.ui.YzChip("样式二 · 横版大图", selected = config.style == TmdbStyle.STYLE2, onClick = { persistInstant(config.copy(style = TmdbStyle.STYLE2)) { prefs.writeStyle(TmdbStyle.STYLE2) } })
+            // 评分来源：双评分并列/豆瓣优先/TMDB优先/仅站点，只显真实评分。
+            TmdbGroupTitle("评分来源")
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                RatingSource.entries.forEach { source ->
+                    TmdbChip(source.title,
+                        selected = config.ratingSource == source,
+                        onClick = { persistInstant(config.copy(ratingSource = source)) {
+                            prefs.writeRatingSource(source) } })
+                }
+            }
+            Text("无匹配资料时不摆空区块、不编评分。",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+            // 资料语言：标题/简介/演员名，TMDB 请求 language 参数。
+            TmdbGroupTitle("资料语言")
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                TmdbLanguage.entries.forEach { language ->
+                    TmdbChip(language.title,
+                        selected = config.language == language,
+                        onClick = { persistInstant(config.copy(language = language)) {
+                            prefs.writeLanguage(language) } })
+                }
             }
 
-            Text("03 · Access Token", style = MaterialTheme.typography.titleSmall, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
-            OutlinedTextField(
+            // 详情页增强：关掉整段隐藏，不留空位。
+        }
+        // 增强开关行自带页边距，移出表单列避免双重缩进与其它开关错位。
+        TmdbGroupTitle("详情页增强", "关掉整段隐藏",
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp))
+        FlowRow(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf(
+                "海报" to config.enhance.poster,
+                "背景图" to config.enhance.backdrop,
+                "剧照" to config.enhance.stills,
+                "视频预告" to config.enhance.trailer,
+                "演员" to config.enhance.cast,
+            ).forEachIndexed { index, (title, checked) ->
+                TmdbChip(title, selected = checked, onClick = {
+                    val value = !checked
+                    val next = when (index) {
+                        0 -> config.enhance.copy(poster = value)
+                        1 -> config.enhance.copy(backdrop = value)
+                        2 -> config.enhance.copy(stills = value)
+                        3 -> config.enhance.copy(trailer = value)
+                        else -> config.enhance.copy(cast = value)
+                    }
+                    persistInstant(config.copy(enhance = next)) {
+                        prefs.writeEnhance(next) }
+                })
+            }
+        }
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            TmdbGroupTitle("推荐样式")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TmdbChip("样式一 · 海报卡", selected = config.style == TmdbStyle.STYLE1, onClick = { persistInstant(config.copy(style = TmdbStyle.STYLE1)) { prefs.writeStyle(TmdbStyle.STYLE1) } })
+                TmdbChip("样式二 · 横版大图", selected = config.style == TmdbStyle.STYLE2, onClick = { persistInstant(config.copy(style = TmdbStyle.STYLE2)) { prefs.writeStyle(TmdbStyle.STYLE2) } })
+            }
+
+            TmdbGroupTitle("Access Token")
+            TmdbField(
+                label = "TMDB API Read Access Token",
                 value = tokenInput,
                 onValueChange = { tokenInput = it.take(600) },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
-                label = { Text("TMDB API Read Access Token") },
-                placeholder = {
-                    Text(if (hasSavedToken) "已保存（加密存储，不回显；填新值可替换）" else "粘贴 eyJ 开头的长串 Token")
-                },
-                supportingText = {
-                    Text(
-                        when {
-                            tokenInput.isNotBlank() &&
-                                TmdbEndpoints.tokenKind(tokenInput) ==
-                                TmdbEndpoints.TokenKind.API_KEY_LIKE ->
-                                "注意：这像短 API Key，不是 Read Access Token，探活大概率 401"
-                            hasSavedToken && tokenInput.isBlank() ->
-                                "已保存 Token（加密存储）；留空保存不会清除它"
-                            else -> "免费申请，见下方教程；Token 只存本机加密区"
-                        },
-                    )
-                },
+                placeholder = if (hasSavedToken) "已保存（不回显；填新值可替换）" else "粘贴 eyJ 开头的长串 Token",
+                password = true,
+                supporting = if (tokenInput.isNotBlank() &&
+                    TmdbEndpoints.tokenKind(tokenInput) ==
+                    TmdbEndpoints.TokenKind.API_KEY_LIKE)
+                    "注意：这像短 API Key，不是 Read Access Token，探活大概率 401" else null,
             )
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                dev.yingzhou.app.ui.YzChip(
+            if (hasSavedToken) Row(
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    if (revealKey) config.token
+                    else "已保存并脱敏显示 " + TmdbEnhanceRules.maskedKey(config.token),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f))
+                TmdbChip(
+                    if (revealKey) "隐藏" else "显示",
+                    selected = revealKey, onClick = { revealKey = !revealKey })
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                TmdbChip(
                     if (showGuide) "收起获取教程" else "如何获取 Token",
                     selected = showGuide, onClick = { showGuide = !showGuide })
-                dev.yingzhou.app.ui.YzChip("打开 TMDB 官网申请页", selected = false,
+                TmdbChip("打开 TMDB 官网申请页", selected = false,
                     onClick = { openUrl(TmdbEndpoints.APPLY_URL) })
             }
             if (showGuide) {
@@ -221,20 +296,20 @@ internal fun TmdbSettingsSection(onSaved: (DiscoverConfig) -> Unit = {}) {
                         "3. 申请通过后在同一页复制「API Read Access Token」——是 eyJ 开头的长串，\n" +
                         "   不要复制短的 API Key。\n" +
                         "4. 回到这里粘贴，选好代理，点「探活测试」确认有效，再「保存设置」。",
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                dev.yingzhou.app.ui.YzGhostButton("没有账号？打开 TMDB 注册页",
+                TmdbButton("没有账号？打开 TMDB 注册页",
                     onClick = { openUrl(TmdbEndpoints.SIGNUP_URL) })
             }
 
-            Text("04 · 代理与地区", style = MaterialTheme.typography.titleSmall, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                dev.yingzhou.app.ui.YzChip("官方", selected = config.proxy == TmdbProxy.OFFICIAL, onClick = { config = config.copy(proxy = TmdbProxy.OFFICIAL) })
-                dev.yingzhou.app.ui.YzChip("Proxy 1", selected = config.proxy == TmdbProxy.PROXY1, onClick = { config = config.copy(proxy = TmdbProxy.PROXY1) })
-                dev.yingzhou.app.ui.YzChip("Proxy 2", selected = config.proxy == TmdbProxy.PROXY2, onClick = { config = config.copy(proxy = TmdbProxy.PROXY2) })
-                dev.yingzhou.app.ui.YzChip("自定义", selected = config.proxy == TmdbProxy.CUSTOM, onClick = { config = config.copy(proxy = TmdbProxy.CUSTOM) })
+            TmdbGroupTitle("代理与地区", "地区影响观看渠道与高分榜")
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                TmdbChip("官方", selected = config.proxy == TmdbProxy.OFFICIAL, onClick = { config = config.copy(proxy = TmdbProxy.OFFICIAL) })
+                TmdbChip("Proxy 1", selected = config.proxy == TmdbProxy.PROXY1, onClick = { config = config.copy(proxy = TmdbProxy.PROXY1) })
+                TmdbChip("Proxy 2", selected = config.proxy == TmdbProxy.PROXY2, onClick = { config = config.copy(proxy = TmdbProxy.PROXY2) })
+                TmdbChip("自定义", selected = config.proxy == TmdbProxy.CUSTOM, onClick = { config = config.copy(proxy = TmdbProxy.CUSTOM) })
             }
             Text(
                 when (config.proxy) {
@@ -245,59 +320,67 @@ internal fun TmdbSettingsSection(onSaved: (DiscoverConfig) -> Unit = {}) {
                         "Proxy 2 是预留槽位：填你自己的 TMDB 反向代理地址，保存后记住，下次直接选。"
                     TmdbProxy.CUSTOM -> "自定义反向代理地址；海报地址可留空（走官方图片域名）。"
                 },
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             if (config.proxy == TmdbProxy.PROXY2 || config.proxy == TmdbProxy.CUSTOM) {
                 val isProxy2 = config.proxy == TmdbProxy.PROXY2
-                OutlinedTextField(
+                TmdbField(
+                    label = if (isProxy2) "Proxy 2 API 地址" else "自定义 API 地址",
                     value = if (isProxy2) proxy2Api else customApi,
                     onValueChange = { if (isProxy2) proxy2Api = it.take(300) else customApi = it.take(300) },
-                    modifier = Modifier.fillMaxWidth(), singleLine = true,
-                    label = { Text(if (isProxy2) "Proxy 2 API 地址" else "自定义 API 地址") },
-                    placeholder = { Text("https://你的反代域名") },
-                    supportingText = { Text("可填到域名或路径前缀，误填 /3 结尾会自动修正") },
+                    placeholder = "https://你的反代域名",
                 )
-                OutlinedTextField(
+                TmdbField(
+                    label = "海报地址（选填）",
                     value = if (isProxy2) proxy2Image else customImage,
                     onValueChange = { if (isProxy2) proxy2Image = it.take(300) else customImage = it.take(300) },
-                    modifier = Modifier.fillMaxWidth(), singleLine = true,
-                    label = { Text("海报地址（选填）") },
-                    placeholder = { Text("https://你的反代域名/t/p") },
+                    placeholder = "https://你的反代域名/t/p",
                 )
                 Text(
                     "提醒：Access Token 会发给所选代理，只填可信（最好自建）的反代，不要填来历不明的公共代理。",
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.error,
                 )
             }
 
-            OutlinedTextField(
-                value = config.region,
-                onValueChange = { config = config.copy(region = it.take(2).uppercase()) },
-                modifier = Modifier.fillMaxWidth(), singleLine = true,
-                label = { Text("地区代码") },
-                supportingText = { Text("影响高分榜等地区排序，如 CN") },
-            )
+            Row(verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TmdbField(
+                    label = "地区代码",
+                    value = config.region,
+                    onValueChange = { config = config.copy(region = it.take(2).uppercase()) },
+                    placeholder = "CN",
+                    modifier = Modifier.width(104.dp),
+                )
+                Text("影响观看渠道与高分榜地区排序，如 CN / US",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f))
+            }
 
             message?.let { (ok, text) ->
                 Text(
                     text,
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.labelLarge,
                     color = if (ok) MaterialTheme.colorScheme.primary
                     else MaterialTheme.colorScheme.error,
+                    modifier = Modifier.fillMaxWidth()
+                        .yzLiquidGlass(MaterialTheme.colorScheme,
+                            RoundedCornerShape(12.dp), selected = ok)
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
                 )
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                dev.yingzhou.app.ui.YzDangerButton(
-                    "清除 Token",
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                TmdbButton(
+                    "清除 Token", kind = TmdbButtonKind.DANGER,
                     onClick = { if (hasSavedToken) confirmingClearToken = true
                         else message = true to "还没有保存 Token，无需清除" },
                     modifier = Modifier.weight(1f),
                 )
-                dev.yingzhou.app.ui.YzPrimaryButton(
-                    "保存设置",
+                TmdbButton(
+                    "保存设置", kind = TmdbButtonKind.PRIMARY,
                     onClick = {
                         val (built, error) = buildConfig()
                         if (error != null) {
@@ -342,7 +425,7 @@ internal fun TmdbSettingsSection(onSaved: (DiscoverConfig) -> Unit = {}) {
                     onSaved(prefs.read())
                 },
                 onDismiss = { confirmingClearToken = false })
-            dev.yingzhou.app.ui.YzTonalButton(
+            TmdbButton(
                 if (probing) "探活中…" else "探活测试（用当前填写/已保存配置）",
                 onClick = {
                     val (built, error) = buildConfig()
@@ -368,5 +451,162 @@ internal fun TmdbSettingsSection(onSaved: (DiscoverConfig) -> Unit = {}) {
                 modifier = Modifier.fillMaxWidth(),
             )
         }
+    }
+}
+
+
+/** TMDB 子组标题：水痕锚点+小标题，与弹幕/播放内核同口径，不再编号等宽字。 */
+@Composable
+private fun TmdbGroupTitle(
+    title: String, trailing: String = "", modifier: Modifier = Modifier,
+) {
+    Row(modifier.fillMaxWidth().padding(top = 2.dp),
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        YzWakeMark(height = 10.dp)
+        Text(title, style = MaterialTheme.typography.labelMedium,
+            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+            modifier = Modifier.weight(1f))
+        if (trailing.isNotBlank()) Text(trailing,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** TMDB 页紧凑液态玻璃控件（2026-12-26 哥哥判整页太大了）：
+ *  只收本页尺寸，不动全 App 通用芯片/按钮/开关行规格。 */
+@Composable
+private fun TmdbChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    Box(
+        Modifier.heightIn(min = 40.dp)
+            .yzLiquidGlass(c, RoundedCornerShape(999.dp), selected = selected)
+            .clip(RoundedCornerShape(999.dp))
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 11.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            if (selected) "✓ $label" else label,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.Bold
+                else androidx.compose.ui.text.font.FontWeight.Medium,
+            color = if (selected) c.onPrimary else c.onSurfaceVariant,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+private enum class TmdbButtonKind { TONAL, PRIMARY, DANGER }
+
+@Composable
+private fun TmdbButton(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    kind: TmdbButtonKind = TmdbButtonKind.TONAL,
+) {
+    val c = MaterialTheme.colorScheme
+    Box(
+        modifier.height(44.dp)
+            .yzLiquidGlass(c, RoundedCornerShape(12.dp),
+                selected = kind == TmdbButtonKind.PRIMARY && enabled)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+            color = when {
+                !enabled -> c.onSurfaceVariant.copy(alpha = .45f)
+                kind == TmdbButtonKind.PRIMARY -> c.onPrimary
+                kind == TmdbButtonKind.DANGER -> c.error
+                else -> c.primary
+            },
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun TmdbSwitchRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    icon: String? = null,
+) {
+    val c = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 8.dp)
+            .then(if (checked) Modifier.yzLiquidGlass(c, RoundedCornerShape(12.dp))
+                else Modifier)
+            .clip(RoundedCornerShape(12.dp))
+            .toggleable(value = checked, role = Role.Switch,
+                onValueChange = onCheckedChange)
+            .heightIn(min = 48.dp)
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (icon != null) YzGlassIconTile(
+            glyph = icon, seed = title, size = 28.dp, active = checked)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(title, style = MaterialTheme.typography.bodySmall,
+                fontWeight = if (checked) androidx.compose.ui.text.font.FontWeight.Bold
+                    else androidx.compose.ui.text.font.FontWeight.Medium,
+                color = c.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (subtitle.isNotBlank()) Text(subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = c.onSurfaceVariant, maxLines = 1,
+                overflow = TextOverflow.Ellipsis)
+        }
+        YzSwitch(checked = checked, onCheckedChange = null)
+    }
+}
+
+/** 紧凑输入框：小标签在上、42dp 液态玻璃框在下，不再用 M3 大字段+常驻说明撑高。 */
+@Composable
+private fun TmdbField(
+    label: String,
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+    password: Boolean = false,
+    supporting: String? = null,
+) {
+    val c = MaterialTheme.colorScheme
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Text(label, style = MaterialTheme.typography.labelSmall,
+            color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            singleLine = true,
+            textStyle = MaterialTheme.typography.bodySmall.copy(color = c.onSurface),
+            cursorBrush = SolidColor(c.primary),
+            visualTransformation = if (password) PasswordVisualTransformation()
+                else androidx.compose.ui.text.input.VisualTransformation.None,
+            modifier = Modifier.fillMaxWidth().height(42.dp)
+                .yzLiquidGlass(c, RoundedCornerShape(11.dp))
+                .clip(RoundedCornerShape(11.dp))
+                .padding(horizontal = 10.dp),
+            decorationBox = { inner ->
+                Box(contentAlignment = Alignment.CenterStart) {
+                    if (value.isEmpty()) Text(placeholder,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = c.onSurfaceVariant.copy(alpha = .65f),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    inner()
+                }
+            },
+        )
+        if (supporting != null) Text(supporting,
+            style = MaterialTheme.typography.labelSmall, color = c.error)
     }
 }

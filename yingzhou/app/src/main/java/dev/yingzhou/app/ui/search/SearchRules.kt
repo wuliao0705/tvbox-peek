@@ -339,6 +339,34 @@ internal fun bestMatchSplit(
     sort: SearchAggregateSort,
     filtering: Boolean,
 ): Pair<AggregatedSearchHit?, List<AggregatedSearchHit>> =
-    if (sort == SearchAggregateSort.RELEVANCE && !filtering && hits.size >= 2)
+    if (sort == SearchAggregateSort.RELEVANCE && !filtering && hits.size >= 2 &&
+        hits.first().titleRank <= 2)
         hits.first() to hits.drop(1)
     else null to hits
+
+/** 搜索匹配方式：模糊=全部结果；精确=只留标题精确/前缀命中（真实过滤，非假按钮）。 */
+internal enum class SearchMatchMode(val label: String) {
+    FUZZY("模糊"), EXACT("精确");
+    fun toggled(): SearchMatchMode = if (this == FUZZY) EXACT else FUZZY
+}
+
+internal fun filterSearchMatchMode(
+    hits: List<AggregatedSearchHit>,
+    mode: SearchMatchMode,
+): List<AggregatedSearchHit> = when (mode) {
+    SearchMatchMode.FUZZY -> hits
+    SearchMatchMode.EXACT -> hits.filter { it.titleRank <= 1 }
+}
+
+/**
+ * 左侧搜索源竖栏宽度：紧凑但源名可读。
+ * 独立搜索页（always）左栏恒显示——单源、搜中还没出组也摆「全部+各源」，
+ * 不再因 groupCount<=1 整栏消失（哥哥真机：左边显示站源没有）。
+ * 播放器内嵌窄窗不摆左栏避免挤结果。
+ */
+internal object SearchSourceRailSpec {
+    const val RAIL_WIDTH_DP = 136
+    const val MIN_CONTAINER_DP = 340
+    fun showRail(containerWidthDp: Int, groupCount: Int, always: Boolean = false): Boolean =
+        if (always) true else groupCount >= 1 && containerWidthDp >= MIN_CONTAINER_DP
+}

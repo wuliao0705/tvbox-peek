@@ -125,6 +125,26 @@ class MagnetPlayTest {
         assertEquals("magnet:?xt=urn:btih:bad", MagnetLink.withPublicTrackers("magnet:?xt=urn:btih:bad"))
     }
 
+    @Test fun `Big Buck Bunny无tracker磁力补齐tracker可解析`() {
+        val bbb = "magnet:?xt=urn:btih:08ada5a7a6183aae1e09d831df6748d566095a10&dn=Big+Buck+Bunny"
+        val info = MagnetLink.parse(bbb)!!
+        assertEquals("08ada5a7a6183aae1e09d831df6748d566095a10", info.infoHashV1Hex)
+        assertEquals("Big+Buck+Bunny", info.displayName)
+        assertTrue(info.trackers.isEmpty())
+        val enriched = MagnetLink.withPublicTrackers(bbb)
+        val parsed = MagnetLink.parse(enriched)!!
+        assertEquals(info.infoHashV1Hex, parsed.infoHashV1Hex)
+        assertTrue("tracker 数=${'$'}{parsed.trackers.size}", parsed.trackers.size >= 15)
+        assertTrue(parsed.trackers.any { it.startsWith("udp://") })
+        assertTrue(parsed.trackers.any { it.startsWith("http") })
+    }
+
+    @Test fun `Range解析容忍空格与多段`() {
+        assertEquals(0L to 99L, TorrentRangeServer.byteRange("bytes=0-99,200-299", 1000))
+        assertEquals(10L to 99L, TorrentRangeServer.byteRange(" bytes = 10 - 99 ", 1000))
+        assertEquals(900L to 999L, TorrentRangeServer.byteRange("bytes=-100", 1000))
+    }
+
     @Test fun `字节格式化`() {
         assertEquals("512 B", TorrentCacheManager.formatBytes(512))
         assertEquals("1.5 KB", TorrentCacheManager.formatBytes(1536))

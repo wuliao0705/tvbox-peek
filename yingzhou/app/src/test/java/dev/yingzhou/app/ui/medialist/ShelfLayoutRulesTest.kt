@@ -31,17 +31,17 @@ class ShelfLayoutRulesTest {
 
     @Test
     fun railCardsScaleWithViewportButKeepPeek() {
-        assertEquals(112, ShelfLayoutRules.railPosterWidthDp(390, lead = false))
-        assertEquals(134, ShelfLayoutRules.railPosterWidthDp(390, lead = true))
-        assertEquals(132, ShelfLayoutRules.railPosterWidthDp(800, lead = false))
-        assertEquals(176, ShelfLayoutRules.railPosterWidthDp(1200, lead = true))
-        // 窄窗（分屏）卡宽不超过视口 42%，下一张必须露头。
-        assertTrue(ShelfLayoutRules.railPosterWidthDp(280, lead = true) <= 280 * 42 / 100 + 1)
-        assertEquals(208, ShelfLayoutRules.railLandscapeWidthDp(390))
-        assertEquals(248, ShelfLayoutRules.railLandscapeWidthDp(800))
-        assertEquals(288, ShelfLayoutRules.railLandscapeWidthDp(1200))
-        assertEquals(232, ShelfLayoutRules.railRankWidthDp(390))
-        assertEquals(292, ShelfLayoutRules.railRankWidthDp(1200))
+        assertEquals(92, ShelfLayoutRules.railPosterWidthDp(390, lead = false))
+        assertEquals(108, ShelfLayoutRules.railPosterWidthDp(390, lead = true))
+        assertEquals(112, ShelfLayoutRules.railPosterWidthDp(800, lead = false))
+        assertEquals(144, ShelfLayoutRules.railPosterWidthDp(1200, lead = true))
+        // 窄窗（分屏）卡宽不超过视口 34%，下一张必须露头。
+        assertTrue(ShelfLayoutRules.railPosterWidthDp(280, lead = true) <= 280 * 34 / 100 + 1)
+        assertEquals(176, ShelfLayoutRules.railLandscapeWidthDp(390))
+        assertEquals(216, ShelfLayoutRules.railLandscapeWidthDp(800))
+        assertEquals(248, ShelfLayoutRules.railLandscapeWidthDp(1200))
+        assertEquals(204, ShelfLayoutRules.railRankWidthDp(390))
+        assertEquals(260, ShelfLayoutRules.railRankWidthDp(1200))
     }
 
     @Test

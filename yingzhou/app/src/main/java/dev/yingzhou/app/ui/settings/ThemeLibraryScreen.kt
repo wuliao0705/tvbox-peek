@@ -20,11 +20,6 @@ import dev.yingzhou.app.ui.home.HomeViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
-// Pair contrasting covers. Reserve one slot per bundled id: explicit imports may share ids.
-private val studioIds = listOf("yingzhou.mist-white", "yingzhou.disc-shelf", "yingzhou.midnight",
-    "yingzhou.celadon-study", "yingzhou.neon-market", "yingzhou.paper-cinema", "yingzhou.deepsea-radio",
-    "yingzhou.crimson-premiere", "yingzhou.peach-mist")
-
 @Composable
 internal fun ThemeLibraryScreen(nav: StudioNav, homeVm: HomeViewModel) {
     val context = LocalContext.current
@@ -38,7 +33,7 @@ internal fun ThemeLibraryScreen(nav: StudioNav, homeVm: HomeViewModel) {
     val grid = rememberLazyGridState()
     var query by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable { mutableIntStateOf(0) }
-    var sort by rememberSaveable { mutableIntStateOf(0) } // 0 推荐 1 名称 2 我的优先 3 当前优先
+    var sort by rememberSaveable { mutableIntStateOf(0) } // 0 推荐 1 名称 2 当前优先
     var busy by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     var previewKey by rememberSaveable { mutableStateOf<String?>(null) }
@@ -83,7 +78,7 @@ internal fun ThemeLibraryScreen(nav: StudioNav, homeVm: HomeViewModel) {
         if (uri != null) action(null) {
             val imported = library.importUri(uri)
             query = ""
-            filter = 2
+            filter = 1
             showPreview(imported, false)
             grid.scrollToItem(0)
         }
@@ -106,31 +101,33 @@ internal fun ThemeLibraryScreen(nav: StudioNav, homeVm: HomeViewModel) {
         loadFailed = false
         try {
             if (retry > 0 && !state.loaded) library.retryRecovery()
-            if (library.installBuiltins() > 0) loadFailed = true
+            // 清理旧版落盘副本（新内置主题由 ThemeLibrary 种子落盘，不在此删）。
+            library.purgeRetiredBuiltins()
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
             loadFailed = true
         } finally { loading = false }
     }
-    val builtins = remember(state.themes) {
-        studioIds.mapNotNull { id -> state.themes.firstOrNull { it.manifest.id == id } }
-    }
-    val mine = remember(state.themes, builtins) { state.themes.filterNot { it in builtins } }
-    val visible = remember(builtins, mine, query, filter, sort, state.active) {
-        val items = when (filter) { 1 -> builtins; 2 -> mine; else -> builtins + mine }
+    // 主题库双页签（哥哥 2026-12-26 重新设计内置主题）：内置在前、
+    // 我的在后；默认外观不可删（当前卡显示「默认主题」），导入走右上加号，
+    // 导入/制作完成后自动切到「我的」页签看新主题。
+    val builtin = state.themes.filter { dev.yingzhou.app.themes.BuiltinThemes.isBuiltin(it.manifest.id) }
+    val mine = state.themes.filterNot { dev.yingzhou.app.themes.BuiltinThemes.isBuiltin(it.manifest.id) }
+    val visible = remember(builtin, mine, query, filter, sort, state.active) {
+        val items = if (filter == 0) builtin else mine
         val keyword = query.trim()
         val matched = if (keyword.isEmpty()) items else items.filter { item ->
             with(item.manifest) {
                 listOf(name, id, author, description).any { it.contains(keyword, ignoreCase = true) }
             }
         }
-        // 功能设计升级（37H）：排序只换展示顺序，不动主题数据与当前应用。
         when (sort) {
             1 -> matched.sortedBy { it.manifest.name }
-            2 -> matched.sortedBy { it in builtins }
-            3 -> matched.sortedBy { it.key != state.active }
-            else -> matched
+            2 -> matched.sortedBy { it.key != state.active }
+            // 内置推荐序按设计顺序（暖墨打头），我的保持原序。
+            else -> if (filter == 0) matched.sortedBy {
+                dev.yingzhou.app.themes.BuiltinThemes.order(it.manifest.id) } else matched
         }
     }
     StudioFrame(nav, snack, busy, actions = {
@@ -138,7 +135,7 @@ internal fun ThemeLibraryScreen(nav: StudioNav, homeVm: HomeViewModel) {
             modifier = Modifier.heightIn(min = 48.dp)) {
             Icon(dev.yingzhou.app.ui.appGlyph("add"), null, Modifier.size(20.dp))
             Spacer(Modifier.width(4.dp))
-            Text("导入", style = MaterialTheme.typography.labelLarge)
+            Text("导入", style = MaterialTheme.typography.labelMedium)
         }
         Box {
             IconButton(onClick = { menu = true }, enabled = ready) {
@@ -150,7 +147,7 @@ internal fun ThemeLibraryScreen(nav: StudioNav, homeVm: HomeViewModel) {
                     onClick = { menu = false; action(null) {
                         val imported = library.importText(
                             dev.yingzhou.app.themes.ThemeEcosystem.exampleJson())
-                        query = ""; filter = 2; showPreview(imported, false); grid.scrollToItem(0)
+                        query = ""; filter = 1; showPreview(imported, false); grid.scrollToItem(0)
                     } })
                 DropdownMenuItem(text = { Text("校验剪贴板主题") },
                     leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("shield"), null) },
@@ -182,10 +179,10 @@ internal fun ThemeLibraryScreen(nav: StudioNav, homeVm: HomeViewModel) {
         }
     }) {
         LazyVerticalGrid(columns = GridCells.Adaptive(minSize = 160.dp), state = grid, modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = dev.yingzhou.app.ui.YzSpace.page, end = dev.yingzhou.app.ui.YzSpace.page, top = 14.dp, bottom = 32.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current),
-            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            contentPadding = PaddingValues(start = dev.yingzhou.app.ui.YzSpace.page, end = dev.yingzhou.app.ui.YzSpace.page, top = SettingsVisualRules.PAGE_TOP_DP.dp, bottom = 16.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current),
+            horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item(span = { GridItemSpan(maxLineSpan) }) {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(SettingsVisualRules.INNER_GAP_DP.dp)) {
                     if (loading || busy) Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         LinearProgressIndicator(Modifier.fillMaxWidth())
                         Text(if (loading) "正在载入主题库…" else "正在处理主题，请勿重复操作…",
@@ -196,8 +193,7 @@ internal fun ThemeLibraryScreen(nav: StudioNav, homeVm: HomeViewModel) {
                         TextButton(onClick = { retry++ }) { Text("未能载入全部主题，点此重试") }
                     }
                     if (state.loaded) StudioCurrent(current, enabled = ready, onStop = { stopping = true })
-                    StudioNote("这里管整套主题的预览、套用、导入与管理；只想切日夜或强调色，" +
-                        "回上一级「主题与日夜」组一拨即变，不用进主题库。")
+                    StudioNote("整套主题的预览、套用与导入；只切日夜/强调色回上一级。")
                     if (state.corruptCount > 0) StudioNote(
                         "有 ${state.corruptCount} 个已存主题文件损坏，已跳过显示（文件未删除）；" +
                             "重新导入同名主题即可恢复。")
@@ -207,52 +203,52 @@ internal fun ThemeLibraryScreen(nav: StudioNav, homeVm: HomeViewModel) {
                             enabled = ready, modifier = Modifier.heightIn(min = 48.dp)) {
                             Icon(dev.yingzhou.app.ui.appGlyph("palette"), null, Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("制作新主题", style = MaterialTheme.typography.labelLarge)
+                            Text("制作新主题", style = MaterialTheme.typography.labelMedium)
                         }
                         OutlinedButton(onClick = { action(null) {
                             val imported = library.importText(clipboard.getText()?.text.orEmpty())
-                            query = ""; filter = 2; showPreview(imported, false); grid.scrollToItem(0)
+                            query = ""; filter = 1; showPreview(imported, false); grid.scrollToItem(0)
                         } }, enabled = ready, modifier = Modifier.heightIn(min = 48.dp)) {
-                            Text("粘贴 JSON 导入", style = MaterialTheme.typography.labelLarge)
+                            Text("粘贴 JSON 导入", style = MaterialTheme.typography.labelMedium)
                         }
                     }
                     StudioSearch(query, onQuery = { query = it },
-                        labels = listOf("全部 ${state.themes.size}", "内置 ${builtins.size}", "我的 ${mine.size}"),
+                        labels = listOf("内置 ${builtin.size}", "我的 ${mine.size}"),
                         selected = filter, onSelect = { focus.clearFocus(); filter = it })
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                        Text("排序", style = MaterialTheme.typography.labelLarge,
+                        Text("排序", style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        listOf("推荐", "名称", "我的优先", "当前优先").forEachIndexed { index, label ->
+                        listOf("推荐", "名称", "当前优先").forEachIndexed { index, label ->
                             dev.yingzhou.app.ui.YzChip(label, selected = sort == index,
                                 onClick = { sort = index })
                         }
                     }
-                    if (state.loaded && (query.isNotBlank() || filter != 0))
-                        Text("显示 ${visible.size}/${state.themes.size} 个主题" +
+                    if (state.loaded && query.isNotBlank())
+                        Text("显示 ${visible.size}/${if (filter == 0) builtin.size else mine.size} 个主题" +
                             (current?.let { " · 当前使用「${it.manifest.name}」" } ?: " · 当前为默认主题"),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             items(visible, key = { it.key }) { entry ->
-                val builtin = entry in builtins
                 val active = entry.key == state.active
-                StudioCoverCard(entry, builtin, active, ready,
+                StudioCoverCard(entry,
+                    builtin = dev.yingzhou.app.themes.BuiltinThemes.isBuiltin(entry.manifest.id),
+                    active, ready,
                     preview = { showPreview(entry, false) }, source = { showPreview(entry, true) },
                     export = { export(entry) }, delete = { deleting = entry }, stop = { stopping = true },
                     edit = { makerDraft = ThemeDraft.fromManifest(entry.manifest).copyAsNew() })
             }
             if (visible.isEmpty() && ready) item(span = { GridItemSpan(maxLineSpan) }) {
                 StudioPanel {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (query.isNotBlank() || filter == 1) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(SettingsVisualRules.INNER_GAP_DP.dp)) {
+                        if (query.isNotBlank()) {
                             InlineEmptyState("没有匹配的主题",
-                                if (filter == 1 && query.isBlank()) "内置主题暂未载入，可查看全部或稍后重试。"
-                                else "换个关键词，或查看全部主题。",
+                                "换个关键词，或查看全部主题。",
                                 icon = dev.yingzhou.app.ui.appGlyph("search"),
                                 actionLabel = "查看全部",
-                                onAction = { query = ""; filter = 0; focus.clearFocus() })
+                                onAction = { query = ""; focus.clearFocus() })
                         } else {
                             InlineEmptyState("从文件导入主题",
                                 "支持 .yztheme 和 .yzpack，也可粘贴 JSON 或自己制作。导入只保存，预览后再决定是否应用。",
@@ -286,7 +282,7 @@ internal fun ThemeLibraryScreen(nav: StudioNav, homeVm: HomeViewModel) {
                     val saved = library.importText(draft.toJson())
                     if (apply) library.apply(saved.key)
                     makerDraft = null
-                    query = ""; filter = 2; grid.scrollToItem(0)
+                    query = ""; filter = 1; grid.scrollToItem(0)
                 }
             })
     }

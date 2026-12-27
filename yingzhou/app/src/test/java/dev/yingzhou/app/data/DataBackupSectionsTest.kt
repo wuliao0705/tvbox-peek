@@ -32,6 +32,30 @@ class DataBackupSectionsTest {
         assertTrue(bundle.warnings.isEmpty())
     }
 
+    @Test fun appearanceWallpaperFieldsRoundTrip() {
+        val text = DataBackup.export(
+            emptyList(), emptyList(), emptyList(), 1000,
+            interfaces = emptyList(),
+            settings = DataBackup.SettingsSnapshot(
+                homeBackgroundMode = "wallpaper", wallpaperOpacity = .6f,
+                wallpaperBlur = 9f, wallpaperScrim = .3f, blockOpacity = .45f,
+                readingWallpaper = false, bottomBarLabelMode = "icon"),
+        )
+        val settings = DataBackup.parse(text)!!.settings!!
+        assertEquals("wallpaper", settings.homeBackgroundMode)
+        assertEquals(.6f, settings.wallpaperOpacity)
+        assertEquals(9f, settings.wallpaperBlur)
+        assertEquals(.45f, settings.blockOpacity)
+        assertEquals(false, settings.readingWallpaper)
+        assertEquals("icon", settings.bottomBarLabelMode)
+        // 旧备份无这些字段：解析为 null，恢复时不覆盖当前值。
+        val old = DataBackup.parse(
+            "{\"app\":\"yingzhou\",\"backupVersion\":2,\"history\":[],\"settings\":{}}")!!
+        assertNull(old.settings?.blockOpacity)
+        assertNull(old.settings?.homeBackgroundMode)
+        assertNull(old.settings?.readingWallpaper)
+    }
+
     @Test fun badEntriesWarnAndBadSectionRejects() {
         val text = """{"app":"yingzhou","backupVersion":2,"history":[],
             "interfaces":[{"label":"坏","url":"ftp://x"},

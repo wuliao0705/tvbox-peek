@@ -181,4 +181,145 @@ class SubscriptionTransportTest {
         assertEquals(SubscriptionTransport.Strategy.DEFAULT,
             SubscriptionTransport.strategyOrder(false, SubscriptionTransport.Strategy.PLATFORM).first())
     }
+
+    @Test fun userInfoBecomesBasicAuthAndRedacts() {
+        // 唐门猫源形态 user:pass@host：必须转 Basic 头且地址去凭据。
+        val requests = CopyOnWriteArrayList<Request>()
+        val client = clientWith { chain ->
+            val request = chain.request(); requests += request
+            respond(request, 200, body = "ok")
+        }
+        val transport = SubscriptionTransport(client,
+            PlatformHttpTransport.Downloader { _, _, _, _ -> null })
+        val result = transport.download(
+            "http://user1:pass1@cat.example.com/index.js.md5", emptyMap(), 1024)
+        assertEquals("ok", String(result.bytes))
+        val req = requests.single()
+        assertEquals("", req.url.username)
+        assertEquals("Basic " + java.util.Base64.getEncoder()
+            .encodeToString("user1:pass1".toByteArray()), req.header("Authorization"))
+        assertEquals("http://cat.example.com/index.js.md5",
+            SubscriptionTransport.redactUrl("http://user1:pass1@cat.example.com/index.js.md5"))
+    }
+
+    @Test fun redirectLocationUserInfoBecomesBasic() {
+        // Location 自带 user:pass@：下一跳必须带 Basic 且地址去凭据。
+        val requests = CopyOnWriteArrayList<Request>()
+        val client = clientWith { chain ->
+            val request = chain.request(); requests += request
+            if (request.url.encodedPath.contains("/start"))
+                respond(request, 302, mapOf(
+                    "Location" to "https://user1:pass1@cat.example.com/index.js.md5"))
+            else respond(request, 200, body = "ok")
+        }
+        val transport = SubscriptionTransport(client,
+            PlatformHttpTransport.Downloader { _, _, _, _ -> null })
+        assertEquals("ok", String(transport.download(
+            "https://example.com/start", emptyMap(), 1024).bytes))
+        val second = requests[1]
+        assertEquals("", second.url.username)
+        assertEquals("Basic " + java.util.Base64.getEncoder()
+            .encodeToString("user1:pass1".toByteArray()), second.header("Authorization"))
+    }
+
+    @Test fun cancelStopsPlatformEngineWait() {
+        // 平台引擎阻塞时取消：调用方立刻退出，不等满总时限。
+        val platformStarted = java.util.concurrent.CountDownLatch(1)
+        val client = clientWith { throw handshakeEof() }
+        val transport = SubscriptionTransport(client,
+            PlatformHttpTransport.Downloader { _, _, _, _ ->
+                platformStarted.countDown()
+                Thread.sleep(30_000)
+                PlatformHttpTransport.Response(200, null, "late".toByteArray(), null, "h2")
+            }, budgetNanos = TimeUnit.SECONDS.toNanos(40))
+        val error = java.util.concurrent.atomic.AtomicReference<Throwable?>()
+        val thread = Thread {
+            try { transport.download("https://example.com/a.json", emptyMap(), 1024) }
+            catch (e: Throwable) { error.set(e) }
+        }
+        thread.start()
+        assertTrue(platformStarted.await(5, TimeUnit.SECONDS))
+        transport.cancelActiveDownloads()
+        thread.join(5_000)
+        assertFalse(thread.isAlive)
+        assertTrue(error.get() is kotlinx.coroutines.CancellationException)
+    }
+
+    @Test fun cancelActiveDownloadsStopsInFlight() {
+        // 导入取消：阻塞中的 call 被掐断并抛 CancellationException，不等超时。
+        val started = java.util.concurrent.CountDownLatch(1)
+        val client = clientWith { chain ->
+            started.countDown()
+            // 模拟真机 socket 阻塞：call.cancel() 后抛 Canceled。
+            repeat(100) {
+                if (chain.call().isCanceled()) throw java.io.IOException("Canceled")
+                Thread.sleep(100)
+            }
+            respond(chain.request(), 200, body = "late")
+        }
+        val transport = SubscriptionTransport(client,
+            PlatformHttpTransport.Downloader { _, _, _, _ -> null })
+        val error = java.util.concurrent.atomic.AtomicReference<Throwable?>()
+        val thread = Thread {
+            try { transport.download("https://example.com/a.json", emptyMap(), 1024) }
+            catch (e: Throwable) { error.set(e) }
+        }
+        thread.start()
+        assertTrue(started.await(5, TimeUnit.SECONDS))
+        transport.cancelActiveDownloads()
+        thread.join(5_000)
+        assertFalse(thread.isAlive)
+        assertTrue(error.get() is kotlinx.coroutines.CancellationException)
+    }
+
+    @Test fun timeoutAndDnsEscalateOnlyToPlatform() {
+        // 超时/DNS 只升平台引擎（换 DNS/QUIC/路由），不升兼容 TLS
+        // 再超时一轮；证书失败永不升。
+        val timeout = java.net.SocketTimeoutException("connect timed out")
+        assertTrue(SubscriptionTransport.shouldEscalate(timeout, "连接", nextIsPlatform = true))
+        assertFalse(SubscriptionTransport.shouldEscalate(timeout, "连接", nextIsPlatform = false))
+        assertTrue(SubscriptionTransport.shouldEscalate(
+            UnknownHostException("x"), "DNS", nextIsPlatform = true))
+        assertFalse(SubscriptionTransport.shouldEscalate(
+            UnknownHostException("x"), "DNS", nextIsPlatform = false))
+        val certFailure = SSLHandshakeException("cert").apply { initCause(CertificateException()) }
+        assertFalse(SubscriptionTransport.shouldEscalate(certFailure, "TLS", nextIsPlatform = true))
+        // 连接中断全阶梯都升。
+        assertTrue(SubscriptionTransport.shouldEscalate(handshakeEof(), "TLS", nextIsPlatform = false))
+    }
+
+    @Test fun connectTimeoutFallsBackToPlatformEngine() {
+        // 真机形态：OkHttp 连接超时（非握手 EOF），旧版外层重试同一
+        // 策略、永远轮不到平台引擎。
+        val platformCalls = AtomicInteger(0)
+        val client = clientWith { throw java.net.SocketTimeoutException("connect timed out") }
+        val transport = SubscriptionTransport(client,
+            PlatformHttpTransport.Downloader { _, _, _, _ ->
+                platformCalls.incrementAndGet()
+                PlatformHttpTransport.Response(200, null, "ok".toByteArray(), null, "h3")
+            })
+        assertEquals("ok", String(transport.download(
+            "https://example.com/a.json", emptyMap(), 1024).bytes))
+        assertEquals(1, platformCalls.get())
+    }
+
+    @Test fun platform403StillEntersUaLadder() {
+        // 平台引擎拿到 403（WAF 按 UA 拦）必须进 UA 梯队重试，
+        // 不能被错误页正文/状态处理挡掉。
+        val platformUas = CopyOnWriteArrayList<String>()
+        val client = clientWith { throw handshakeEof() }
+        val transport = SubscriptionTransport(client,
+            PlatformHttpTransport.Downloader { _, headers, _, _ ->
+                platformUas += headers.entries
+                    .firstOrNull { it.key.equals("User-Agent", true) }?.value.orEmpty()
+                if (platformUas.size == 1) PlatformHttpTransport.Response(
+                    403, null, ByteArray(0), null, "h2", retryAfter = "1")
+                else PlatformHttpTransport.Response(200, null, "ok".toByteArray(), null, "h2")
+            })
+        assertEquals("ok", String(transport.download(
+            "https://example.com/a.json", emptyMap(), 1024).bytes))
+        assertEquals(2, platformUas.size)
+        assertTrue(platformUas[0].startsWith("Mozilla/5.0"))
+        assertEquals(SubscriptionTransport.UA_LADDER[1], platformUas[1])
+    }
 }

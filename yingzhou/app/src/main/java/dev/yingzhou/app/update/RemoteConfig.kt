@@ -38,6 +38,10 @@ data class LatestRelease(
     val sha256: String,
     val notes: String,
     val force: Boolean,
+    /** 安装包大小（字节，0=未知）：只作展示与下载校验预期，不进 checksum 规范串。 */
+    val sizeBytes: Long = 0,
+    /** 发布时间（秒，0=未知）：只作展示。 */
+    val publishedAt: Long = 0,
 )
 
 data class RemoteConfig(
@@ -186,6 +190,8 @@ object RemoteConfigParser {
                 sha256 = sha,
                 notes = sanitizeDisplay(o.optString("notes", ""), 2000),
                 force = o.optBoolean("force", false),
+                sizeBytes = o.optLong("sizeBytes", 0).coerceAtLeast(0),
+                publishedAt = o.optLong("publishedAt", 0).coerceAtLeast(0),
             )
         }
         // minVersionCode 高于最新版会造成强制更新死循环（更完仍低于门槛）。

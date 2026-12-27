@@ -24,12 +24,13 @@ class PluginSlotsTest {
     }
 
     @Test fun slotOrderAndBottomBarLimit() {
-        val many = (1..4).map {
+        val many = (1..6).map {
             plugin("com.demo.p$it", true,
                 listOf(PluginSlotDecl("bottom_bar", "入口$it", "plug", it * 10)))
         }
         val visible = PluginSlots.visible(many, "bottom_bar")
-        assertEquals(2, visible.size)
+        // 重置后 bottom_bar 上限 5（五区块满栏）。
+        assertEquals(5, visible.size)
         assertEquals("入口1", visible[0].title)
     }
 

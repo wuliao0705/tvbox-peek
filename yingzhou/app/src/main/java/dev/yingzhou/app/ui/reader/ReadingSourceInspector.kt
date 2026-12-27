@@ -1,4 +1,5 @@
 package dev.yingzhou.app.ui.reader
+import androidx.compose.foundation.shape.RoundedCornerShape
 
 import dev.yingzhou.app.ui.yzOutlinedTextFieldColors
 
@@ -48,9 +49,9 @@ internal fun ReadingSourceEditor(source: SearchSource, record: ImportRecord?, di
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             OutlinedTextField(name, { name = it.take(max) }, Modifier.fillMaxWidth(), label = { Text("书源名称") },
-                singleLine = true, isError = !valid, colors = yzOutlinedTextFieldColors(), shape = YzShape.prowControl)
+                singleLine = true, isError = !valid, colors = yzOutlinedTextFieldColors(), shape = RoundedCornerShape(12.dp))
             if (record != null) {
-                OutlinedTextField(group, { group = it.take(512) }, Modifier.fillMaxWidth(), label = { Text("分组") }, singleLine = true, colors = yzOutlinedTextFieldColors(), shape = YzShape.prowControl)
+                OutlinedTextField(group, { group = it.take(512) }, Modifier.fillMaxWidth(), label = { Text("分组") }, singleLine = true, colors = yzOutlinedTextFieldColors(), shape = RoundedCornerShape(12.dp))
                 RuleDescription(record)
             } else Text("只修改显示名称，保留本地 Python 文件和阅读进度。", style = MaterialTheme.typography.bodySmall)
         }

@@ -131,8 +131,8 @@ class YzInnerFoundationTest {
         assertTrue(yzHeaderSubtitleVisible("3 个源", .5f))
         assertFalse(yzHeaderSubtitleVisible("3 个源", .98f))
         assertFalse(yzHeaderSubtitleVisible("3 个源", 1f))
-        assertEquals(8f, yzHeaderPadDp(0f), .01f)
-        assertEquals(4f, yzHeaderPadDp(1f), .01f)
-        assertEquals(6f, yzHeaderPadDp(.5f), .01f)
+        assertEquals(2f, yzHeaderPadDp(0f), .01f)
+        assertEquals(2f, yzHeaderPadDp(1f), .01f)
+        assertEquals(2f, yzHeaderPadDp(.5f), .01f)
     }
 }

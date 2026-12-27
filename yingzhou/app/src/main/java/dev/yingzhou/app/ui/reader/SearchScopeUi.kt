@@ -1,4 +1,5 @@
 package dev.yingzhou.app.ui.reader
+import androidx.compose.foundation.shape.RoundedCornerShape
 
 import dev.yingzhou.app.ui.yzOutlinedTextFieldColors
 
@@ -132,7 +133,7 @@ internal fun SearchSinglePickerSheet(
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             OutlinedTextField(query, { query = it.take(120) },
                 Modifier.fillMaxWidth().padding(vertical = 8.dp), singleLine = true,
-                shape = YzShape.prowControl, placeholder = { Text("搜索书源或分组") },
+                shape = RoundedCornerShape(12.dp), placeholder = { Text("搜索书源或分组") },
                 leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("search"), null) }, colors = yzOutlinedTextFieldColors())
             LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(vertical = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -168,7 +169,7 @@ internal fun PasteBookUrlDialog(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 OutlinedTextField(text, { text = it.take(2000) }, Modifier.fillMaxWidth(),
-                    minLines = 2, maxLines = 4, shape = YzShape.prowControl,
+                    minLines = 2, maxLines = 4, shape = RoundedCornerShape(12.dp),
                     placeholder = { Text("https://…") }, enabled = !busy, colors = yzOutlinedTextFieldColors())
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 if (busyEscape) dev.yingzhou.app.ui.BusyEscapeHint()

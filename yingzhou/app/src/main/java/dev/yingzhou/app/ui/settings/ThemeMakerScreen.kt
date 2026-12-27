@@ -172,6 +172,10 @@ internal fun ThemeMakerDialog(
                     }
                     item {
                         MakerSection("布局") {
+                            MakerLabel("首页形态")
+                            OptionChips(HomeThemeOptions.forms.map { it.value to it.label }, draft.homeForm) {
+                                draft = draft.copy(homeForm = it)
+                            }
                             MakerLabel("轮播")
                             OptionChips(HomeThemeOptions.heroes.map { it.value to it.label }, draft.heroStyle) {
                                 draft = draft.copy(heroStyle = it)

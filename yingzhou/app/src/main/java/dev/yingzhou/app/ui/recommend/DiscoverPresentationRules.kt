@@ -1,5 +1,8 @@
 package dev.yingzhou.app.ui.recommend
 
+import dev.yingzhou.app.data.BadgeSettings
+import dev.yingzhou.app.data.BadgeSettingsState
+import dev.yingzhou.app.data.MediaBadges
 import dev.yingzhou.app.data.Vod
 import dev.yingzhou.app.recommendation.DiscoverKind
 import dev.yingzhou.app.recommendation.DiscoverTitle
@@ -13,6 +16,24 @@ internal fun discoverDisplayRating(raw: String): String {
     val value = Regex("""\d+(?:\.\d+)?""").find(raw.trim())?.value?.toDoubleOrNull() ?: return ""
     if (!value.isFinite() || value <= 0.0 || value > 10.0) return ""
     return String.format(Locale.ROOT, "%.1f", value)
+}
+
+/** 推荐卡徽章全显：TMDB/豆瓣评分按 provider 真标，片名/extra 明写规格
+ * 一并识别；DiscoverTitle 无产地/画质字段，不编造。开关/置顶真生效。 */
+internal fun discoverBadges(
+    title: DiscoverTitle,
+    settings: BadgeSettings = BadgeSettingsState.current,
+): List<String> {
+    val all = mutableListOf<dev.yingzhou.app.data.MediaBadge>()
+    MediaBadges.scoreBadge(title.provider, title.rating, settings)?.let { all += it }
+    all += MediaBadges.detect(title.title, title.extra, settings = settings)
+    // 多平台徽章与 forVod 同口径：extra 明写几个平台显几个。
+    all += MediaBadges.platformBadges(title.title, title.extra, settings = settings)
+    MediaBadges.episodeBadge(title.extra, settings)?.let { ep ->
+        all.removeAll { it.kind == dev.yingzhou.app.data.BadgeKind.UPDATING }
+        all += ep
+    }
+    return settings.normalized().arrange(all).map { it.label }
 }
 
 /** 年份展示：从日期/年份串里只取四位年份，取不到空白。 */
