@@ -1,13 +1,6 @@
 app/libs/libtorrent4j-arm64.aar
 app/src/main/assets/demo/demo.mp4
 app/src/main/assets/demo/poster.jpg
-app/src/main/assets/themes/yingzhou.celadon-study.yzpack
-app/src/main/assets/themes/yingzhou.neon-market.yzpack
-app/src/main/assets/themes/yingzhou.paper-cinema.yzpack
-app/src/main/assets/themes/yingzhou.deepsea-radio.yzpack
-app/src/main/assets/themes/yingzhou.disc-shelf.yzpack
-app/src/main/assets/themes/yingzhou.midnight.yzpack
-app/src/main/assets/themes/yingzhou.mist-white.yzpack
 gradle/wrapper/gradle-wrapper.jar
 app/src/main/res/mipmap-mdpi/ic_launcher.webp
 app/src/main/res/mipmap-mdpi/ic_launcher_round.webp

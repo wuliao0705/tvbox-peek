@@ -86,8 +86,8 @@ android {
         applicationId = "dev.yingzhou.app"
         minSdk = 24
         targetSdk = 36
-        versionCode = 73
-        versionName = "0.16.39"
+        versionCode = 78
+        versionName = "0.16.44"
         // 界面文案只有简体中文；库资源只保留 en/zh-rCN，避免几十种
         // 语言的 appcompat/material/media3 字符串与布局进包。
         // 2026-12-23 路4 由 "zh" 收窄为 "zh-rCN"："zh" 会连带保留
