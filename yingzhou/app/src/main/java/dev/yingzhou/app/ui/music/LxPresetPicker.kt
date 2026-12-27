@@ -61,7 +61,7 @@ fun LxPresetPicker(
                         result.onSuccess { plugin ->
                             url = ""
                             onImported()
-                            onMessage("已导入音源：" + plugin.name)
+                            onMessage("已导入音源：" + plugin.meta.name)
                         }.onFailure { e ->
                             onMessage("导入失败：" + (e.message ?: e.javaClass.simpleName))
                         }
