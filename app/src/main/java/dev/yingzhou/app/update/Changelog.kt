@@ -5,6 +5,10 @@ data class ChangelogEntry(val versionName: String, val versionCode: Int, val ite
 
 object Changelog {
     val entries: List<ChangelogEntry> = listOf(
+        ChangelogEntry("0.16.46", 80, listOf(
+            "真修复回退：构建只用嵌套定版树，不再套旧补丁",
+            "底栏七键主页/阅读/直播/音乐/导入源/海阔/设置，无插件中心",
+        )),
         ChangelogEntry("0.16.45", 79, listOf(
             "修复 0.16.44 回退旧版：根目录与嵌套树同步定版",
             "恢复海阔单独区块与定版底栏，删除插件中心残留",
