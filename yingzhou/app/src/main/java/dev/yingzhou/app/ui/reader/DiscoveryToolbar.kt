@@ -78,7 +78,7 @@ internal fun AzFilter(facets: List<DiscoveryFacet>, active: Int, enabled: Boolea
             stateDescription = facets.getOrNull(active)?.title.orEmpty()
         }) { AzSymbol() }
         DropdownMenu(open, { open = false }, modifier = Modifier.width(width.dp).heightIn(max = 396.dp),
-            scrollState = scroll, shape = RoundedCornerShape(16.dp), containerColor = c.surfaceContainerHigh) {
+            scrollState = scroll, shape = RoundedCornerShape(12.dp), containerColor = c.surfaceContainerHigh) {
             facets.forEachIndexed { i, facet ->
                 val checked = i == active
                 Row(Modifier.padding(horizontal = 6.dp, vertical = 2.dp).fillMaxWidth()
@@ -137,14 +137,15 @@ internal fun SourceFilterStrip(filters: DiscoveryFilters, values: Map<String,Str
         }
         var layoutOpen by remember { mutableStateOf(false) }
         Box {
-            Text("布局: ${if (twoColumns) "双列" else "紧凑"}",
+            // 标签报实际显示：双列偏好被窄屏/大字体压住时显示紧凑，不报假双列。
+            Text("布局: ${if (twoColumns && gridAllowed) "双列" else "紧凑"}",
                 Modifier.clip(RoundedCornerShape(8.dp))
                     .heightIn(min = 48.dp).selectable(false, true, Role.Button) { layoutOpen = true }
                     .padding(vertical = 12.dp),
                 style = MaterialTheme.typography.bodyMedium, color = c.onSurface, maxLines = 1)
             DropdownMenu(layoutOpen, { layoutOpen = false }) {
-                DropdownMenuItem(text = { Text(readerChoiceLabel("紧凑", !twoColumns)) }, onClick = { layoutOpen = false; onLayout(false) })
-                DropdownMenuItem(text = { Text(readerChoiceLabel("双列", twoColumns)) }, enabled = gridAllowed || twoColumns,
+                DropdownMenuItem(text = { Text(readerChoiceLabel("紧凑", !(twoColumns && gridAllowed))) }, onClick = { layoutOpen = false; onLayout(false) })
+                DropdownMenuItem(text = { Text(readerChoiceLabel("双列", twoColumns && gridAllowed)) }, enabled = gridAllowed,
                     onClick = { layoutOpen = false; onLayout(true) })
             }
         }
@@ -167,7 +168,7 @@ internal fun SourceFilterStrip(filters: DiscoveryFilters, values: Map<String,Str
             val selected = item.id == active
             Box(Modifier.heightIn(min = 48.dp).selectable(selected, enabled, Role.Tab) { change(item, null) },
                 contentAlignment = Alignment.Center) {
-                Text(readerChoiceLabel(item.label, selected), Modifier.widthIn(max = 180.dp).clip(RoundedCornerShape(50))
+                Text(readerChoiceLabel(item.label, selected), Modifier.widthIn(max = 180.dp).clip(RoundedCornerShape(999.dp))
                     .background(if (selected) c.primary else Color.Transparent)
                     .padding(vertical = 8.dp, horizontal = 12.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.bodyMedium,

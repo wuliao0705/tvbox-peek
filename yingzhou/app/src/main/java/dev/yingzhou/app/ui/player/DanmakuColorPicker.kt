@@ -186,10 +186,10 @@ private fun ColorPreview(o: PlaybackDisplayOptions) {
     Canvas(Modifier.fillMaxWidth().height(60.dp).clip(MaterialTheme.shapes.medium)
         .background(Color(0xFF243143)).semantics { contentDescription = sample }) {
         val px = o.danmakuTextSp.sp.toPx().coerceAtMost(size.height / 1.4f)
-        ink.size(px)
+        ink.size(px, o.danmakuStroke)
         val available = (size.width - 16.dp.toPx()).coerceAtLeast(1f)
         val measured = ink.measure(sample)
-        if (measured > available) ink.size(px * available / measured)
+        if (measured > available) ink.size(px * available / measured, o.danmakuStroke)
         val width = ink.measure(sample)
         ink.draw(drawContext.canvas.nativeCanvas, sample, (size.width - width) / 2f,
             center.y + ink.centerBaseline(), -1, ink.gradient(width, o), o)

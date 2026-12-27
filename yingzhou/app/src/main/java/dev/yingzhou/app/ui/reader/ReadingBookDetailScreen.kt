@@ -6,6 +6,10 @@ import dev.yingzhou.app.ui.YzShape
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -323,7 +327,9 @@ internal fun ReadingBookDetailScreen(initialTarget: SourceSearchResult, initialS
     val surface = pageAppearanceColor(true, MaterialTheme.colorScheme.surface)
     val stackButtons = LocalDensity.current.fontScale >= 1.5f && LocalConfiguration.current.screenWidthDp < 420
     val readLabel = (if ((saved?.lastReadAt ?: 0L) > 0) "继续" else "开始") + format.verb
-    Scaffold(containerColor = Color.Transparent, topBar = {
+    Scaffold(
+        // 顶部只垫一次：页头/TopAppBar 自带状态栏安全区，Scaffold 不再叠一层空区（哥哥 2026-12-26）。
+        contentWindowInsets = WindowInsets.navigationBars.only(WindowInsetsSides.Bottom),containerColor = Color.Transparent, topBar = {
         TopAppBar(colors = TopAppBarDefaults.topAppBarColors(containerColor = surface), title = {
             Text(if (showDirectory) format.directory else "作品详情", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }, navigationIcon = {
@@ -392,7 +398,7 @@ internal fun ReadingBookDetailScreen(initialTarget: SourceSearchResult, initialS
         })
     }, bottomBar = {
         if (!showDirectory) Surface(color = surface, tonalElevation = 1.dp) {
-            val actions: @Composable (Modifier) -> Unit = { size ->
+            val shelfAction: @Composable (Modifier) -> Unit = { size ->
                 OutlinedButton(onClick = {
                     if (saved != null) removingShelf = true
                     // 试读转正只走这个明确加入动作（canPromote 门控书架已加载）。
@@ -406,12 +412,20 @@ internal fun ReadingBookDetailScreen(initialTarget: SourceSearchResult, initialS
                 }, size.heightIn(min = 48.dp), shape = RoundedCornerShape(12.dp), enabled = !busy && shelfState.loaded) {
                     Text(if (saved != null) "已在书架 · 移出" else if (busy) "正在保存" else "加入书架")
                 }
+            }
+            val readAction: @Composable (Modifier) -> Unit = { size ->
                 Button(onClick = { resume() }, size.heightIn(min = 48.dp), shape = RoundedCornerShape(12.dp),
                     enabled = chapters.isNotEmpty() && shelfState.loaded) { Text(readLabel) }
             }
             val bar = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp)
-            if (stackButtons) Column(bar, verticalArrangement = Arrangement.spacedBy(6.dp)) { actions(Modifier.fillMaxWidth()) }
-            else Row(bar, horizontalArrangement = Arrangement.spacedBy(12.dp)) { actions(Modifier.weight(1f)) }
+            if (stackButtons) Column(bar, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                readAction(Modifier.fillMaxWidth()); shelfAction(Modifier.fillMaxWidth())
+            } else Row(bar, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                // 主行动（开始/继续阅读）更宽靠右拇指区，加入书架次级靠左。
+                val (shelfWeight, readWeight) = ReaderZoneUpgrade.detailActionWeights(false)
+                shelfAction(Modifier.weight(shelfWeight))
+                readAction(Modifier.weight(readWeight))
+            }
         }
     }) { padding -> Column(Modifier.fillMaxSize().padding(padding)) {
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -636,12 +650,12 @@ internal fun ReadingBookDetailScreen(initialTarget: SourceSearchResult, initialS
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(editName, { editName = it.take(120) },
-                        label = { Text("书名") }, singleLine = true, modifier = Modifier.fillMaxWidth(), colors = yzOutlinedTextFieldColors(), shape = YzShape.prowControl)
+                        label = { Text("书名") }, singleLine = true, modifier = Modifier.fillMaxWidth(), colors = yzOutlinedTextFieldColors(), shape = RoundedCornerShape(12.dp))
                     OutlinedTextField(editAuthor, { editAuthor = it.take(80) },
-                        label = { Text("作者") }, singleLine = true, modifier = Modifier.fillMaxWidth(), colors = yzOutlinedTextFieldColors(), shape = YzShape.prowControl)
+                        label = { Text("作者") }, singleLine = true, modifier = Modifier.fillMaxWidth(), colors = yzOutlinedTextFieldColors(), shape = RoundedCornerShape(12.dp))
                     OutlinedTextField(editIntro, { editIntro = it.take(4000) },
                         label = { Text("简介") }, minLines = 3, maxLines = 6,
-                        modifier = Modifier.fillMaxWidth(), colors = yzOutlinedTextFieldColors(), shape = YzShape.prowControl)
+                        modifier = Modifier.fillMaxWidth(), colors = yzOutlinedTextFieldColors(), shape = RoundedCornerShape(12.dp))
                 }
             },
             confirmButton = { TextButton(
@@ -711,7 +725,7 @@ private fun ReadingDetailHero(book: Vod, sourceName: String, format: ReadingForm
         // 只显示源能力字段（无定义时按非空）；合成 remarks 不再重复分类/字数。
         val facts = readingDetailFacts(book, capabilities)
         val cover: @Composable () -> Unit = {
-            ReadingCover(book.vodPic, book.vodName, Modifier.width(96.dp).height(128.dp), book.vodPicHeaders)
+            ReadingCover(book.vodPic, book.vodName, Modifier.width(88.dp).height(118.dp), book.vodPicHeaders)
         }
         val details: @Composable ColumnScope.() -> Unit = {
             Text(book.vodName.ifBlank { "未命名作品" },
@@ -722,8 +736,21 @@ private fun ReadingDetailHero(book: Vod, sourceName: String, format: ReadingForm
             Text(listOf(sourceName.ifBlank { "原书源" }, format.label).filter { it.isNotBlank() }
                 .distinct().joinToString(" · "), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            facts.forEach { Text(it, style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            // 事实行芯片化：作者/字数/状态等横滑一排，不再逐行堆高详情头。
+            if (facts.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                facts.forEach { fact ->
+                    Surface(shape = RoundedCornerShape(999.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        border = androidx.compose.foundation.BorderStroke(1.dp,
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = .55f))) {
+                        Text(fact, Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                            style = MaterialTheme.typography.labelSmall, maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
             // 标签胶囊只取 remarks 新增段（分类/字数已在事实行），源未声明
             // kind 时不拿 remarks 猜分类标签。
             val tags = if (!capabilities.parseOk ||
@@ -732,7 +759,7 @@ private fun ReadingDetailHero(book: Vod, sourceName: String, format: ReadingForm
             if (tags.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 tags.forEach { tag ->
-                    Surface(shape = RoundedCornerShape(6.dp),
+                    Surface(shape = RoundedCornerShape(999.dp),
                         color = MaterialTheme.colorScheme.surfaceContainerHigh) {
                         Text(tag, Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                             style = MaterialTheme.typography.labelSmall, maxLines = 1,
@@ -742,7 +769,7 @@ private fun ReadingDetailHero(book: Vod, sourceName: String, format: ReadingForm
             }
         }
         // 详情头：封面放大模糊作底 + 渐变融进页面，封面/书名压其上（映舟自己的层级）。
-        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))) {
+        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))) {
             if (book.vodPic.isNotBlank()) {
                 val coverContext = LocalContext.current
                 val backdropModel = remember(coverContext, book.vodPic, book.vodPicHeaders) {
@@ -763,10 +790,10 @@ private fun ReadingDetailHero(book: Vod, sourceName: String, format: ReadingForm
                     MaterialTheme.colorScheme.surface.copy(alpha = .92f),
                     MaterialTheme.colorScheme.surface,
                 ))))
-            Column(Modifier.fillMaxWidth().padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.fillMaxWidth().padding(ReaderHierarchy.CARD_PADDING_DP.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (stacked) { cover(); details() }
-                else Row(horizontalArrangement = Arrangement.spacedBy(16.dp),
+                else Row(horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.Top) {
                     cover()
                     Column(Modifier.weight(1f),

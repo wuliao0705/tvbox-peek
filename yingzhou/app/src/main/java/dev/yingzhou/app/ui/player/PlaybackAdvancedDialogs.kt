@@ -40,21 +40,25 @@ import kotlin.math.roundToInt
 @Composable
 fun AdvancedTimerDialog(currentDeadline: Long, currentMode: SleepTimerMode,
     onSetMinutes: (Int) -> Unit, onSetEndOfEpisode: () -> Unit,
-    onCancelTimer: () -> Unit, onDismiss: () -> Unit) {
-    var text by remember { mutableStateOf("30") }
+    onCancelTimer: () -> Unit, onDismiss: () -> Unit,
+    // 服务保存的所选分钟：已设定时时输入框/快捷档显原档，不恒显 30。
+    currentMinutes: Int = 0) {
+    var text by remember { mutableStateOf(
+        if (currentMode == SleepTimerMode.MINUTES && currentMinutes in 1..720)
+            currentMinutes.toString() else "30") }
     var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     LaunchedEffect(currentDeadline) {
         while (true) { now = SystemClock.elapsedRealtime(); delay(1000L) }
     }
     val minutes = text.toIntOrNull()?.takeIf { it in 1..720 }
     PlayerSettingsDialog(onDismissRequest = onDismiss, title = { Text("定时关闭") }, text = {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(when {
                 currentMode == SleepTimerMode.END_OF_EPISODE ->
                     "已设置：播完本集后暂停，不自动播放下一集"
                 currentDeadline <= 0L -> "当前未设置定时关闭"
                 PlaybackBehaviorRules.timerRemainingMs(currentDeadline, now) > 0L ->
-                    "剩余 ${PlaybackBehaviorRules.timerRemainingLabel(currentDeadline, now)}"
+                    "已设置 $currentMinutes 分钟 · 剩余 ${PlaybackBehaviorRules.timerRemainingLabel(currentDeadline, now)}，到期直接暂停"
                 else -> "计时已到期"
             })
             // 播完本集（学 MyDouyin）：点即按当前集设置并关闭对话框，
@@ -93,6 +97,7 @@ fun AdvancedTimerDialog(currentDeadline: Long, currentMode: SleepTimerMode,
         dismissButton = { TextButton(onClick = onDismiss) { Text("返回") } })
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SkipSegmentsDialog(current: SkipSegments, onApply: (SkipSegments) -> Unit, onDismiss: () -> Unit) {
     val initial = remember { current.normalized() }
@@ -101,8 +106,24 @@ fun SkipSegmentsDialog(current: SkipSegments, onApply: (SkipSegments) -> Unit, o
     val introValue = intro.toIntOrNull()?.takeIf { it in 0..3600 }
     val outroValue = outro.toIntOrNull()?.takeIf { it in 0..3600 }
     PlayerSettingsDialog(onDismissRequest = onDismiss, title = { Text("跳过片头片尾") }, text = {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("对当前来源的这部影片生效；0 表示不跳过。")
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("对当前来源的这部影片生效并按剧记忆；0 表示不跳过。应用后立即生效：当前位置在片头内会当场跳过，已进片尾区会当场进下一集/暂停。")
+            Text("片头快捷", style = MaterialTheme.typography.labelLarge)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(0, 30, 60, 90).forEach { value ->
+                    YzChip(if (value == 0) "不跳" else "$value 秒",
+                        selected = introValue == value,
+                        onClick = { intro = value.toString() })
+                }
+            }
+            Text("片尾快捷", style = MaterialTheme.typography.labelLarge)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(0, 30, 60, 90).forEach { value ->
+                    YzChip(if (value == 0) "不跳" else "$value 秒",
+                        selected = outroValue == value,
+                        onClick = { outro = value.toString() })
+                }
+            }
             OutlinedTextField(intro, { intro = it }, modifier = Modifier.fillMaxWidth(), singleLine = true,
                 label = { Text("片头秒数（0～3600）") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 isError = introValue == null, supportingText = { if (introValue == null) Text("请输入 0～3600 的整数") }, colors = yzOutlinedTextFieldColors(), shape = YzShape.prowControl)
@@ -122,7 +143,7 @@ fun SkipSegmentsDialog(current: SkipSegments, onApply: (SkipSegments) -> Unit, o
 fun SubtitleStyleDialog(options: PlaybackAdvancedOptions, onApply: (PlaybackAdvancedOptions) -> Unit, onDismiss: () -> Unit) {
     var draft by remember { mutableStateOf(options.normalized()) }
     PlayerSettingsDialog(onDismissRequest = onDismiss, title = { Text("字幕样式") }, text = {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(Modifier.fillMaxWidth().background(Color(0xFF20232B)).padding(16.dp), contentAlignment = Alignment.Center) {
                 Text("字幕效果预览", color = Color(draft.subtitleColor), fontSize = draft.subtitleSizeSp.sp,
                     modifier = Modifier.background(Color(draft.subtitleBackground)).padding(horizontal = 6.dp, vertical = 2.dp))

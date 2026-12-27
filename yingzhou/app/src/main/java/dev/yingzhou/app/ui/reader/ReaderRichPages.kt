@@ -62,6 +62,8 @@ internal fun ReaderRichPages(
     actions: String = item.data.actions,
     entryAtEnd: Boolean = false,
     incomplete: Boolean = false,
+    pageJump: Int = 0,
+    onPageJumpHandled: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -87,8 +89,10 @@ internal fun ReaderRichPages(
     val ink = MaterialTheme.colorScheme.onBackground.toArgb()
     val accent = MaterialTheme.colorScheme.primary.toArgb()
     val style = remember(settings, paged, density.fontScale, ink, accent) {
-        JSONObject().put("size", settings.size.coerceIn(14f, 34f) * density.fontScale)
-            .put("spacing", settings.spacing.coerceIn(1.2f, 2.5f)).put("serif", settings.serif)
+        // 与排版面板/纯文本页同口径（字号 14~40、行距 1.0~2.8），
+        // 不再在富文本页悄悄截断用户设定，同一本书两种正文两种字号。
+        JSONObject().put("size", settings.size.coerceIn(14f, 40f) * density.fontScale)
+            .put("spacing", settings.spacing.coerceIn(1.0f, 2.8f)).put("serif", settings.serif)
             .put("paged", paged).put("ink", rgb(ink)).put("accent", rgb(accent))
             .put("para", settings.paragraphSpacing).put("letter", settings.letterSpacing)
             .put("weight", settings.fontWeight).put("indent", settings.indent)
@@ -127,6 +131,14 @@ internal fun ReaderRichPages(
     }
     LaunchedEffect(session) {
         snapshotFlow { session.anchor }.collectLatest { delay(300); session.flush() }
+    }
+    // 音量键翻页（富文本）：目标页换算比例 seek，与纯文本同口径。
+    LaunchedEffect(pageJump) {
+        if (pageJump > 0) {
+            val target = pageJump.coerceIn(1, pages.coerceAtLeast(1))
+            session.seek(if (pages > 1) (target - 1f) / (pages - 1) else 0f)
+            onPageJumpHandled()
+        }
     }
     LaunchedEffect(session, document.images) {
         // Bounded concurrent image work uses the original reader channel, source lease and headers.

@@ -61,8 +61,12 @@ import dev.yingzhou.app.ui.yzSelectedEdgeBrush
 @Composable
 fun PushPlaySheet(onDismiss: () -> Unit, onImportInterface: (String) -> Unit) {
     val vm: PushPlayViewModel = viewModel(key = "push-play")
+    // 2026-12-26 哥哥录屏：面板会一直跳来跳去。根因是弹层
+    // 拖拽手势与中间滚动区的嵌套滚动打架——在内容区上下滑，
+    // 整块面板被拖下去又弹回。推送是定高工作面板，关掉弹层
+    // 手势（关闭走右上关闭键/点遮罩/返回），面板纹丝不动。
     ModalBottomSheet(onDismissRequest = { vm.cancel(); onDismiss() },
-        shape = YzShape.prowSheet,
+        shape = YzShape.prowSheet, sheetGesturesEnabled = false,
         containerColor = pageAppearanceColor(true, MaterialTheme.colorScheme.surface), contentColor = MaterialTheme.colorScheme.onSurface,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         PushPlayScreen(onDismiss, onImportInterface, vm)
@@ -123,7 +127,7 @@ fun PushPlayScreen(onDismiss: () -> Unit, onImportInterface: (String) -> Unit,
     val services = vm.services
     if (parserMenu && state.mode == PushMode.PARSE) {
         ModalBottomSheet(onDismissRequest = { parserMenu = false },
-            shape = YzShape.prowSheet,
+            shape = YzShape.prowSheet, sheetGesturesEnabled = false,
             containerColor = pageAppearanceColor(true, MaterialTheme.colorScheme.surface),
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
             Column(Modifier.fillMaxWidth().fillMaxHeight(.72f).navigationBarsPadding()
@@ -196,7 +200,9 @@ fun PushPlayScreen(onDismiss: () -> Unit, onImportInterface: (String) -> Unit,
             }
         }
     }
-    BoxWithConstraints(Modifier.fillMaxWidth().fillMaxHeight(.92f).imePadding().navigationBarsPadding()) {
+        // 定高不随键盘缩放：imePadding 只加在吸底区（见下），外层
+    // 高度恒定，compactHeight 不因键盘开合来回切、说明区不跳位。
+    BoxWithConstraints(Modifier.fillMaxWidth().fillMaxHeight(.92f).navigationBarsPadding()) {
     // 可用高不足（横屏/键盘）时紧凑布局：模式说明移入滚动区，优先保输入与播放钮；
     // 紧凑与否只看可用高、五模式一致，不按模式变高。
     val compactHeight = maxHeight < 560.dp
@@ -562,12 +568,22 @@ fun PushPlayScreen(onDismiss: () -> Unit, onImportInterface: (String) -> Unit,
         }
         YzHairline(Modifier.padding(horizontal = YzSpace.page))
         // 吸底：状态/错误/取消/播放常驻，切模式不跳。
-        Column(Modifier.fillMaxWidth().padding(horizontal = YzSpace.page, vertical = 12.dp),
+        Column(Modifier.fillMaxWidth().imePadding()
+            .padding(horizontal = YzSpace.page, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-            if (state.progress.isNotBlank()) Text(state.progress, style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            // 状态槽恒预留一行高：busy/进度文案来去时吸底区高度
+            // 不变，播放钮不上下跳。
+            Box(Modifier.fillMaxWidth().heightIn(min = 20.dp),
+                contentAlignment = Alignment.CenterStart) {
+                if (state.busy) LinearProgressIndicator(
+                    Modifier.fillMaxWidth().align(Alignment.TopStart))
+                if (state.progress.isNotBlank()) Text(state.progress,
+                    style = MaterialTheme.typography.bodySmall, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 6.dp)
+                        .semantics { liveRegion = LiveRegionMode.Polite })
+            }
             if (error.isNotBlank()) Surface(color = MaterialTheme.colorScheme.errorContainer,
                 contentColor = MaterialTheme.colorScheme.onErrorContainer, shape = YzShape.prowCard,
                 border = androidx.compose.foundation.BorderStroke(1.dp,

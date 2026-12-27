@@ -34,7 +34,7 @@ import dev.yingzhou.app.ui.appGlyph
 // 作者：无聊
 // 优化53 路A 内页统一单选行：播放与详情所有「多选一」内页
 // （轨道/顺序/解码缓冲/内核/弹幕历史/播放源）共用同一选中语言——
-// 选中 = 实心主色底 + 反色 ✓ 徽标 + 粗体，一眼可辨，不再靠浅底、
+// 选中 = 暖金主色容器底 + 主色描边 + ✓ 徽标 + 粗体（不大块实心金），一眼可辨，不再靠浅底、
 // 描边或单选圆点猜；未选 = 不透明容器底（弹层内不透底防重影）。
 // 整行可点（旧解码行只有圆点可点），行高走内页规格 ≥56dp。
 // badgeLabel 给「当前」这类需要文字徽标的场景，徽标内仍带 ✓。
@@ -54,8 +54,9 @@ internal fun PlayerSelectionRow(
     Row(
         Modifier.fillMaxWidth()
             .clip(shape)
-            .background(if (selected) c.primary else c.surfaceContainerLow)
-            .border(1.dp, if (selected) c.primary else c.outlineVariant, shape)
+            .background(if (selected) c.primaryContainer else c.surfaceContainer.copy(alpha = .55f))
+            .border(if (selected) 1.5.dp else 1.dp,
+                if (selected) c.primary else c.outlineVariant.copy(alpha = .5f), shape)
             .alpha(if (enabled || selected) 1f else .55f)
             .selectable(selected = selected, enabled = enabled,
                 role = Role.RadioButton, onClick = onClick)
@@ -72,37 +73,37 @@ internal fun PlayerSelectionRow(
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(title, style = MaterialTheme.typography.bodyLarge,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                color = if (selected) c.onPrimary else c.onSurface,
+                color = if (selected) c.onPrimaryContainer else c.onSurface,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (subtitle.isNotBlank()) Text(subtitle,
                 style = MaterialTheme.typography.bodySmall,
-                color = if (selected) c.onPrimary.copy(alpha = .85f)
+                color = if (selected) c.onPrimaryContainer.copy(alpha = .85f)
                         else c.onSurfaceVariant,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         if (trailingText.isNotBlank()) Text(trailingText,
             style = MaterialTheme.typography.labelMedium,
-            color = if (selected) c.onPrimary.copy(alpha = .85f)
+            color = if (selected) c.onPrimaryContainer.copy(alpha = .85f)
                     else c.onSurfaceVariant,
             maxLines = 1, softWrap = false)
         if (selected) {
             if (badgeLabel != null) {
-                Row(Modifier.clip(YzShape.prowBadge).background(c.onPrimary)
+                Row(Modifier.clip(YzShape.prowBadge).background(c.primary)
                     .padding(horizontal = 8.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                     Icon(appGlyph("check"), null, Modifier.size(14.dp),
-                        tint = c.primary)
+                        tint = c.onPrimary)
                     Text(badgeLabel, style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold, color = c.primary,
+                        fontWeight = FontWeight.Bold, color = c.onPrimary,
                         maxLines = 1, softWrap = false)
                 }
             } else {
                 Box(Modifier.size(24.dp).clip(CircleShape)
-                    .background(c.onPrimary),
+                    .background(c.primary),
                     contentAlignment = Alignment.Center) {
                     Icon(appGlyph("check"), null, Modifier.size(16.dp),
-                        tint = c.primary)
+                        tint = c.onPrimary)
                 }
             }
         }

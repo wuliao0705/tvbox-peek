@@ -20,7 +20,10 @@ import dev.yingzhou.app.player.advanced.TrackMemoryMode
 @OptIn(UnstableApi::class)
 @Composable
 fun PlaybackTrackDialog(player: Player, type: Int, onDismiss: () -> Unit,
-    onChoiceSaved: (SavedTrackChoice) -> Unit = {}) {
+    onChoiceSaved: (SavedTrackChoice) -> Unit = {},
+    kernelId: String = "exo") {
+    // IJK/MPV 适配层不暴露轨道表：明说不支持选轨，不冒充「无轨道」。
+    val kernelHasTracks = kernelId.lowercase() in setOf("exo", "exo-media3")
     var revision by remember(player) { mutableIntStateOf(0) }
     var message by remember(player, type) { mutableStateOf<String?>(null) }
     DisposableEffect(player) {
@@ -60,8 +63,18 @@ fun PlaybackTrackDialog(player: Player, type: Int, onDismiss: () -> Unit,
     PlayerSettingsDialog(onDismissRequest = onDismiss, title = { Text(PlaybackTrackSelection.title(type)) }, text = {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (!PlaybackTrackSelection.validType(type)) Text("不支持此轨道类型")
-            if (!canSet) Text("播放器当前不允许切换轨道", style = MaterialTheme.typography.bodySmall)
-            PlayerSelectionRow("自动", subtitle = "保留其他类型的轨道设置",
+            if (!kernelHasTracks) Text(
+                "当前 ${FunctionPanelRules.kernelDisplayLabel(kernelId)} 内核不提供轨道列表，无法在此选轨；切到 Media3 内核后可选" +
+                    if (type == C.TRACK_TYPE_VIDEO) "清晰度。" else "音轨/字幕。",
+                style = MaterialTheme.typography.bodySmall)
+            else if (!canSet) Text("播放器当前不允许切换轨道", style = MaterialTheme.typography.bodySmall)
+            PlayerSelectionRow(
+                if (type == C.TRACK_TYPE_VIDEO) "自适应" else "自动",
+                subtitle = when (type) {
+                    C.TRACK_TYPE_VIDEO -> "按网速自动升降清晰度，固定某档后不再自适应"
+                    C.TRACK_TYPE_TEXT -> "按语言偏好自动选字幕，并按剧记忆"
+                    else -> "自动选音轨，并按剧记忆"
+                },
                 selected = parameters?.let { PlaybackTrackSelection.isAutomatic(it, type) } == true,
                 enabled = canSet) {
                 apply(SavedTrackChoice(TrackMemoryMode.AUTO)) { PlaybackTrackSelection.automatic(player.trackSelectionParameters, type) }
@@ -71,7 +84,10 @@ fun PlaybackTrackDialog(player: Player, type: Int, onDismiss: () -> Unit,
                 enabled = canSet) {
                 apply(SavedTrackChoice(TrackMemoryMode.OFF)) { PlaybackTrackSelection.subtitlesOff(player.trackSelectionParameters) }
             }
-            if (choices.isEmpty()) Text("当前媒体尚无可用${PlaybackTrackSelection.title(type)}；准备完成或切换媒体后会自动刷新。",
+            if (kernelHasTracks && choices.isEmpty()) Text(
+                "当前媒体没有可用${PlaybackTrackSelection.title(type)}轨道" +
+                    if (type == C.TRACK_TYPE_TEXT) "（无内嵌/外挂字幕），准备完成或换集后会自动刷新。"
+                    else "，准备完成或切换媒体后会自动刷新。",
                 style = MaterialTheme.typography.bodySmall)
             choices.forEachIndexed { ordinal, choice ->
                 val pinned = parameters?.overrides?.get(choice.group)?.trackIndices?.contains(choice.index) == true

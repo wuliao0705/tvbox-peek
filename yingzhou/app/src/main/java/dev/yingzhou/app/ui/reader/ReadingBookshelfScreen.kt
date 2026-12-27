@@ -8,6 +8,10 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -17,6 +21,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -111,17 +116,19 @@ internal fun ReadingBookshelfScreen(store: ReadingShelfStore, onExit: () -> Unit
             else -> tag = ""
         }
     }
-    Scaffold(containerColor = Color.Transparent, topBar = { TopAppBar(colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent), title = { Text(if (managing) "已选 ${selected.size} 本" else "书架", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold) },
+    Scaffold(
+        // 顶部只垫一次：页头/TopAppBar 自带状态栏安全区，Scaffold 不再叠一层空区（哥哥 2026-12-26）。
+        contentWindowInsets = WindowInsets.navigationBars.only(WindowInsetsSides.Bottom),containerColor = Color.Transparent, topBar = { TopAppBar(colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent), title = { Text(if (managing) "已选 ${selected.size} 本" else "书架", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold) },
         navigationIcon = { if (managing) IconButton(onClick = { managing = false; selected = emptySet() }) {
             Icon(dev.yingzhou.app.ui.appGlyph("close"), "退出管理")
         } }, actions = {
             // 顶栏只留全局搜索 + 更多：同步/布局/排序/分组收进菜单，避免四钮挤占且与菜单重复。
             val searchInteraction = remember { MutableInteractionSource() }
             IconButton(onClick = onSearch, interactionSource = searchInteraction,
-                modifier = Modifier.size(48.dp).yzPressScale(searchInteraction, .9f)) { Icon(dev.yingzhou.app.ui.appGlyph("search"), "搜索书籍") }
+                modifier = Modifier.size(48.dp).yzPressScale(searchInteraction, .9f)) { ReaderIconTile("search", "搜索书籍", sizeDp = 36) }
             val menuInteraction = remember { MutableInteractionSource() }
             IconButton(onClick = { menu = true }, interactionSource = menuInteraction,
-                modifier = Modifier.size(48.dp).yzPressScale(menuInteraction, .9f)) { Icon(dev.yingzhou.app.ui.appGlyph("more"), "书架更多") }
+                modifier = Modifier.size(48.dp).yzPressScale(menuInteraction, .9f)) { ReaderIconTile("more", "书架更多", sizeDp = 36) }
             DropdownMenu(menu, { menu = false }) {
                 DropdownMenuItem(text = { Text(if (grid) "切换列表" else "切换封面网格") }, leadingIcon = {
                     Icon(dev.yingzhou.app.ui.appGlyph(if (grid) "list" else "grid"), null)
@@ -206,13 +213,15 @@ internal fun ReadingBookshelfScreen(store: ReadingShelfStore, onExit: () -> Unit
             dev.yingzhou.app.ui.YzOfflineBanner(
                 Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
         }
-        OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), singleLine = true, shape = YzShape.prowControl,
+        OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), singleLine = true, shape = RoundedCornerShape(12.dp),
             placeholder = { Text("按书名、作者、书源或标签筛选") }, leadingIcon = { Icon(dev.yingzhou.app.ui.appGlyph("filter"), null) }, trailingIcon = {
                 if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(dev.yingzhou.app.ui.appGlyph("close"), "清空搜索") }
             }, colors = yzOutlinedTextFieldColors())
         val groupCounts = remember(state.books) { state.books.groupingBy { it.group }.eachCount() }
         val groupLabels = remember(state.groups) { (listOf("全部") + state.groups).distinct() }
-        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        val groupRowState = rememberLazyListState()
+        LazyRow(state = groupRowState, flingBehavior = rememberSnapFlingBehavior(groupRowState),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(groupLabels, key = { it }) { label ->
                 val count = if (label == "全部") state.books.size else groupCounts[label] ?: 0
                 ReaderChoiceChip("$label · $count", selected = group == label,
@@ -220,7 +229,10 @@ internal fun ReadingBookshelfScreen(store: ReadingShelfStore, onExit: () -> Unit
             }
         }
         // 标签筛选：来自在架书的分类，点选与分组/关键词叠加，再点取消。
-        if (tags.isNotEmpty()) LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 2.dp),
+        val tagRowState = rememberLazyListState()
+        if (tags.isNotEmpty()) LazyRow(state = tagRowState,
+            flingBehavior = rememberSnapFlingBehavior(tagRowState),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 2.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(tags, key = { it.first }) { (name, count) ->
                 ReaderChoiceChip("$name · $count", selected = tag == name,
@@ -235,16 +247,16 @@ internal fun ReadingBookshelfScreen(store: ReadingShelfStore, onExit: () -> Unit
         if (continueBook != null && query.isBlank() && tag.isBlank() && !managing && group == "全部") {
             Surface(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
-                    .clip(RoundedCornerShape(16.dp))
+                    .clip(RoundedCornerShape(ReaderHierarchy.CARD_RADIUS_DP.dp))
                     .combinedClickable(onClick = { onRead(continueBook) },
                         onLongClick = { onBook(continueBook) }),
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(ReaderHierarchy.CARD_RADIUS_DP.dp),
                 color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = .55f),
             ) {
-                Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp),
+                Row(Modifier.padding(ReaderHierarchy.CARD_PADDING_DP.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     ReadingCover(continueBook.vod.vodPic, continueBook.vod.vodName,
-                        Modifier.width(64.dp).height(86.dp), continueBook.vod.vodPicHeaders)
+                        Modifier.width(56.dp).height(76.dp), continueBook.vod.vodPicHeaders)
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text("继续阅读", style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.primary,
@@ -259,9 +271,35 @@ internal fun ReadingBookshelfScreen(store: ReadingShelfStore, onExit: () -> Unit
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        // 真实进度：已知总章数才画条+百分比，未知只给来源/分组。
+                        val progress = ReaderZoneUpgrade.readingProgress(
+                            continueBook.chapterIndex, continueBook.knownChapters)
+                        if (progress != null) {
+                            LinearProgressIndicator(progress = { progress },
+                                Modifier.fillMaxWidth().height(4.dp)
+                                    .clip(RoundedCornerShape(999.dp)),
+                                color = MaterialTheme.colorScheme.primary,
+                                trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = .14f))
+                            Text(ReaderZoneUpgrade.progressLabel(
+                                continueBook.chapterIndex, continueBook.knownChapters),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        Text("${continueBook.sourceName.ifBlank { "原书源" }} · ${continueBook.group}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    Icon(dev.yingzhou.app.ui.appGlyph("play"), "继续阅读",
-                        Modifier.size(28.dp), tint = MaterialTheme.colorScheme.primary)
+                    // 主行动座：暖金圆座+线性播放图标，与全区20dp图标同规格。
+                    Surface(shape = androidx.compose.foundation.shape.CircleShape,
+                        color = MaterialTheme.colorScheme.primary) {
+                        Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+                            Icon(dev.yingzhou.app.ui.appGlyph("play"), "继续阅读",
+                                Modifier.size(ReaderZoneUpgrade.ICON_DP.dp),
+                                tint = MaterialTheme.colorScheme.onPrimary)
+                        }
+                    }
                 }
             }
         }
@@ -307,9 +345,9 @@ internal fun ReadingBookshelfScreen(store: ReadingShelfStore, onExit: () -> Unit
                 val fontScale = LocalDensity.current.fontScale
                 LazyVerticalGrid(GridCells.Adaptive(minSize = shelfGridMinCellDp(fontScale).dp),
                     Modifier.weight(1f), state = gridState, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    items(books, key = { it.key }, contentType = { "book" }) { book ->
-                        Column {
+                    horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    itemsIndexed(books, key = { _, it -> it.key }, contentType = { _, _ -> "book" }) { index, book ->
+                        Column(Modifier.animateItem().readerEnterStagger(index)) {
                             val cardInteraction = remember { MutableInteractionSource() }
                             Box(Modifier.fillMaxWidth().yzPressScale(cardInteraction, .97f)
                                 .combinedClickable(interactionSource = cardInteraction, indication = null,
@@ -327,7 +365,22 @@ internal fun ReadingBookshelfScreen(store: ReadingShelfStore, onExit: () -> Unit
                                     }
                                 }
                             }
-                            Text((if (book.hasUpdate) "有更新 · " else "") + (if (book.pinned) "置顶 · " else "") + book.vod.vodName, Modifier.padding(top = 8.dp),
+                            val badges = ReaderZoneUpgrade.shelfBadges(book.hasUpdate, book.pinned)
+                            if (badges.isNotEmpty()) Row(Modifier.padding(top = 8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                badges.forEach { badge ->
+                                    Surface(shape = RoundedCornerShape(999.dp),
+                                        color = MaterialTheme.colorScheme.primary.copy(alpha = .14f),
+                                        border = BorderStroke(1.dp,
+                                            MaterialTheme.colorScheme.primary.copy(alpha = .55f))) {
+                                        Text(badge, Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                    }
+                                }
+                            }
+                            Text(book.vod.vodName, Modifier.padding(top = if (badges.isEmpty()) 8.dp else 4.dp),
                                 maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                             Text(if (book.hasUpdate && book.vod.latest.isNotBlank()) "最新 · ${book.vod.latest}" else book.chapterName.ifBlank { "尚未开始阅读" }, Modifier.padding(top = 2.dp),
                                 maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall,
@@ -398,11 +451,11 @@ internal fun ReadingBookshelfScreen(store: ReadingShelfStore, onExit: () -> Unit
         }
     }, confirmButton = { TextButton(onClick = { moving = false }) { Text("关闭") } })
     if (groups) AlertDialog(onDismissRequest = { groups = false; renaming = null }, title = { Text("分组管理") }, text = { Column {
-        OutlinedTextField(newGroup, { newGroup = it.take(40) }, label = { Text("新分组名称") }, colors = yzOutlinedTextFieldColors(), shape = YzShape.prowControl)
+        OutlinedTextField(newGroup, { newGroup = it.take(40) }, label = { Text("新分组名称") }, colors = yzOutlinedTextFieldColors(), shape = RoundedCornerShape(12.dp))
         state.groups.forEach { name ->
             if (renaming == name) Row(verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(renameText, { renameText = it.take(40) }, Modifier.weight(1f),
-                    label = { Text("重命名「$name」") }, singleLine = true, colors = yzOutlinedTextFieldColors(), shape = YzShape.prowControl)
+                    label = { Text("重命名「$name」") }, singleLine = true, colors = yzOutlinedTextFieldColors(), shape = RoundedCornerShape(12.dp))
                 TextButton(enabled = renameText.isNotBlank() && !busy, onClick = {
                     val target = renameText.trim()
                     run { store.renameGroup(name, target); if (group == name) group = target; renaming = null }
@@ -439,8 +492,21 @@ private fun ShelfBookRow(book: ShelfBook, managing: Boolean, checked: Boolean, c
                 .height(if (compact) 70.dp else 86.dp), book.vod.vodPicHeaders)
         Column(Modifier.weight(1f).padding(start = 12.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text((if (book.hasUpdate) "有更新 · " else "") +
-                (if (book.pinned) "置顶 · " else "") + book.vod.vodName,
+            val badges = ReaderZoneUpgrade.shelfBadges(book.hasUpdate, book.pinned)
+            if (badges.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                badges.forEach { badge ->
+                    Surface(shape = RoundedCornerShape(999.dp),
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = .14f),
+                        border = BorderStroke(1.dp,
+                            MaterialTheme.colorScheme.primary.copy(alpha = .55f))) {
+                        Text(badge, Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    }
+                }
+            }
+            Text(book.vod.vodName,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold, maxLines = 2,
                 overflow = TextOverflow.Ellipsis)
@@ -476,7 +542,7 @@ private fun ShelfStatusPanel(modifier: Modifier, icon: @Composable () -> Unit, t
 
 @Composable
 internal fun ReadingCover(url: String, name: String, modifier: Modifier = Modifier, headers: String = "") {
-    Surface(modifier.clip(RoundedCornerShape(6.dp)), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+    Surface(modifier.clip(RoundedCornerShape(ReaderZoneUpgrade.COVER_RADIUS_DP.dp)), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
         Box(contentAlignment = Alignment.Center) {
             Text(name.take(8), Modifier.padding(8.dp), style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis)

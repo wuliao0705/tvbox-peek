@@ -4,6 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -535,7 +537,9 @@ fun PluginPageScreen(pluginId: String, slot: String, fallbackTitle: String,
         .takeIf { it.isNotBlank() &&
             it != dev.yingzhou.app.ui.ZoneDockRules.RETURN_HOME_LABEL &&
             it != "首页" } ?: "区块"
-    Scaffold(containerColor = Color.Transparent, topBar = {
+    Scaffold(
+        // 顶部只垫一次：页头/TopAppBar 自带状态栏安全区，Scaffold 不再叠一层空区（哥哥 2026-12-26）。
+        contentWindowInsets = WindowInsets(0, 0, 0, 0), containerColor = Color.Transparent, topBar = {
         dev.yingzhou.app.ui.settings.SettingsSubPageHeader(
             title = fallbackTitle.ifBlank { "插件" },
             subtitle = "插件页面 · 宿主原生渲染",

@@ -18,10 +18,10 @@ internal object ShelfLayoutRules {
     const val DETAIL_MAX_WIDTH_DP = 880
 
     /** 货架与货架之间额外上间距：叠加网格行距后明显大于卡行距。 */
-    const val SHELF_TOP_GAP_DP = 14
+    const val SHELF_TOP_GAP_DP = 8
 
     /** 货架头到卡行间距（标题层与内容层分开，不贴脸）。 */
-    const val SHELF_HEADER_GAP_DP = 12
+    const val SHELF_HEADER_GAP_DP = 6
 
     /** 内容左右留白：窄屏用页面边距，宽屏收进最大宽并居中。 */
     fun sidePaddingDp(widthDp: Int, pagePaddingDp: Int, maxWidthDp: Int): Int {
@@ -39,43 +39,43 @@ internal object ShelfLayoutRules {
         InnerPageRules.gridColumns(widthDp, baseColumns)
 
     /**
-     * 货架海报卡宽：竖屏 112（首张领航 134），横屏/宽屏逐档放大，
-     * 但不超过视口 42%，保证下一张露头暗示可横滑。
+     * 货架海报卡宽：竖屏 92（首张领航 108，哥哥定明显收小），
+     * 横屏/宽屏逐档放大，但不超过视口 34%，三张整卡外下一张露头。
      */
     fun railPosterWidthDp(widthDp: Int, lead: Boolean): Int {
         val base = when {
-            widthDp >= 960 -> if (lead) 176 else 148
-            widthDp >= 600 -> if (lead) 156 else 132
-            else -> if (lead) 134 else 112
+            widthDp >= 960 -> if (lead) 144 else 124
+            widthDp >= 600 -> if (lead) 128 else 112
+            else -> if (lead) 108 else 92
         }
-        return peekCapped(widthDp, base, floorDp = 96)
+        return peekCapped(widthDp, base, floorDp = 80)
     }
 
-    /** 横卡货架卡宽（16:9）：竖屏 208，横屏/宽屏逐档放大，露头上限 62%。 */
+    /** 横卡货架卡宽（16:9）：竖屏 176，横屏/宽屏逐档放大，露头上限 56%。 */
     fun railLandscapeWidthDp(widthDp: Int): Int {
         val base = when {
-            widthDp >= 960 -> 288
-            widthDp >= 600 -> 248
-            else -> 208
+            widthDp >= 960 -> 248
+            widthDp >= 600 -> 216
+            else -> 176
         }
         if (widthDp <= 0) return base
-        return minOf(base, maxOf(176, widthDp * 62 / 100))
+        return minOf(base, maxOf(152, widthDp * 56 / 100))
     }
 
-    /** 榜单货架卡宽：名次+小海报+标题/简介，宽屏放宽给简介两行。 */
+    /** 榜单货架卡宽：名次+小海报+标题/简介，宽屏放宽给简介两行（同步收小）。 */
     fun railRankWidthDp(widthDp: Int): Int {
         val base = when {
-            widthDp >= 960 -> 292
-            widthDp >= 600 -> 260
-            else -> 232
+            widthDp >= 960 -> 260
+            widthDp >= 600 -> 232
+            else -> 204
         }
         if (widthDp <= 0) return base
-        return minOf(base, maxOf(208, widthDp * 72 / 100))
+        return minOf(base, maxOf(184, widthDp * 64 / 100))
     }
 
     private fun peekCapped(widthDp: Int, base: Int, floorDp: Int): Int {
         if (widthDp <= 0) return base
-        return minOf(base, maxOf(floorDp, widthDp * 42 / 100))
+        return minOf(base, maxOf(floorDp, widthDp * 34 / 100))
     }
 
     /**

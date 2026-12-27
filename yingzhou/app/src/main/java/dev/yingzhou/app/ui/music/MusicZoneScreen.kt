@@ -10,6 +10,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -46,7 +48,6 @@ import dev.yingzhou.app.music.MusicSong
 import dev.yingzhou.app.music.MusicBackAction
 import dev.yingzhou.app.music.MusicCover
 import dev.yingzhou.app.music.MusicDailyRecommend
-import dev.yingzhou.app.music.NasServer
 import dev.yingzhou.app.music.MusicNavRules
 import dev.yingzhou.app.music.MusicTopGroup
 import dev.yingzhou.app.music.MusicZoneTab
@@ -62,6 +63,7 @@ import dev.yingzhou.app.ui.YzElevation
 import dev.yingzhou.app.ui.YzShape
 import dev.yingzhou.app.ui.YzSpace
 import dev.yingzhou.app.ui.YzWakeMark
+import dev.yingzhou.app.ui.yzLiquidGlassBackdrop
 import dev.yingzhou.app.ui.appearance.ZoneLoadingRow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
@@ -69,10 +71,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
  * 映舟·夜航船头形：直接取共享 YzShape 令牌（方向恒向右，不镜像、
  * 不自绘对角圆角）；音乐个性留在水痕、编号排版与封面光影。
  */
-internal val MusicBow = YzShape.prow
-internal val MusicBowSmall = YzShape.prowPoster
-internal val MusicBowCard = YzShape.prowCard
-internal val MusicBowControl = YzShape.prowControl
+// 一种主题：对称圆角12–14，与阅读/直播/导入源同令牌（不再船头不对称）。
+internal val MusicBow = androidx.compose.foundation.shape.RoundedCornerShape(MusicZoneUpgrade.CARD_RADIUS_DP.dp)
+internal val MusicBowSmall = androidx.compose.foundation.shape.RoundedCornerShape(MusicZoneUpgrade.COVER_RADIUS_DP.dp)
+internal val MusicBowCard = androidx.compose.foundation.shape.RoundedCornerShape(MusicZoneUpgrade.CARD_RADIUS_DP.dp)
+internal val MusicBowControl = androidx.compose.foundation.shape.RoundedCornerShape(MusicZoneUpgrade.CONTROL_RADIUS_DP.dp)
 
 /** 渐变描边（专区/详情共用）：左上受光、右下回落的玻璃光影边。 */
 @Composable
@@ -97,10 +100,15 @@ internal fun Modifier.musicGlassCard(
     val c = MaterialTheme.colorScheme
     // 不画阴影：区块/列表卡靠面色差与渐变描边分层（审计 P0-2 过绘制），
     // 阴影只留主打卡与悬浮迷你条。
+    // 与四专区液态玻璃同配方：基底随区块清晰度透壁纸（yzCardBrush
+    // 已乘 BlockAlpha），再叠斜向受光+底缘微光+渐变高光描边；
+    // 列表卡仍不画阴影防过绘制，阴影只留主打/迷你条。
     return clip(shape)
         .background(dev.yingzhou.app.ui.yzCardBrush(
             c.surfaceContainerHigh, c.surfaceContainer))
-        .musicGradientBorder(shape)
+        .background(dev.yingzhou.app.ui.yzLiquidSheenBrush())
+        .background(dev.yingzhou.app.ui.yzLiquidGlowBrush(c))
+        .border(1.dp, dev.yingzhou.app.ui.yzLiquidEdgeBrush(c), shape)
 }
 
 /** 封面渐入：换封面 300ms 淡入，只动 alpha 不改布局（列表滚动不跳）。 */
@@ -146,12 +154,7 @@ internal fun MusicWaterLines(modifier: Modifier = Modifier, color: Color) {
     }
 }
 
-/**
- * 音乐区本地 chip（内页重设53统一口径）：可点 chip 触控高 ≥48dp，
- * 选中态实心主色面 + ✓ + onPrimary 字（旧版 38dp+描边+圆点）；
- * 纯标签（无 onClick，如平台/能力标）保持紧凑高、不冒充可点。
- * 不动共享 YzChip，回调不变。
- */
+/** 音乐 chip：委托四专区统一 YzZoneChip（玻璃金选中），不再实心金平涂。 */
 @Composable
 internal fun MusicChip(
     label: String,
@@ -159,62 +162,12 @@ internal fun MusicChip(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     onClick: (() -> Unit)? = null,
-) {
-    val c = MaterialTheme.colorScheme
-    Row(
-        modifier
-            .then(if (onClick != null)
-                Modifier.minimumInteractiveComponentSize() else Modifier)
-            .clip(MusicBowControl)
-            .background(if (selected) c.primary
-            else c.surfaceContainerHigh.copy(alpha = .55f))
-            .border(1.dp,
-                if (selected) c.primary
-                else c.outlineVariant.copy(alpha = YzAlpha.hairline),
-                MusicBowControl)
-            .then(if (onClick != null) Modifier
-                .semantics { this.selected = selected }
-                .clickable(role = Role.Button, enabled = enabled,
-                    onClick = onClick) else Modifier)
-            .heightIn(min = if (onClick != null)
-                MUSIC_INNER_MIN_TOUCH_DP.dp else 32.dp)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        if (selected) Text("✓", style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.Bold, color = c.onPrimary)
-        Text(label, style = MaterialTheme.typography.labelMedium,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-            color = when {
-                !enabled -> c.onSurfaceVariant.copy(alpha = YzAlpha.disabled)
-                selected -> c.onPrimary
-                else -> c.onSurfaceVariant
-            },
-            maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
-}
+) = dev.yingzhou.app.ui.YzZoneChip(label, selected, modifier, enabled, onClick)
 
-/** 区块内小标题（我的/音源/NAS/偏好共用）：标题 + 弱化说明同行。 */
+/** 区块标题：委托四专区统一 YzZoneSectionTitle。 */
 @Composable
-internal fun MusicBlockTitle(title: String, note: String = "") {
-    Row(verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(title, style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold, maxLines = 1)
-        if (note.isNotBlank()) Text(note,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, false))
-        Box(Modifier.weight(1f).height(1.dp).background(
-            Brush.horizontalGradient(listOf(
-                MaterialTheme.colorScheme.primary.copy(alpha = .30f),
-                MaterialTheme.colorScheme.outlineVariant
-                    .copy(alpha = YzAlpha.hairline),
-                Color.Transparent))))
-    }
-}
+internal fun MusicBlockTitle(title: String, note: String = "") =
+    dev.yingzhou.app.ui.YzZoneSectionTitle(title, note)
 
 /**
  * 状态提示卡（空/错/提示统一面）：玻璃发丝描边 + 图标座 + 文案 +
@@ -249,8 +202,9 @@ internal fun MusicNoticeCard(
             SvgIcon(icon, null, Modifier.size(18.dp),
                 tint = if (isError) c.error else c.primary)
         }
+        // 提示文案压玻璃/壁纸上用 onSurface，variant 小字易糊。
         Text(text, style = MaterialTheme.typography.bodySmall,
-            color = c.onSurfaceVariant, modifier = Modifier.weight(1f))
+            color = c.onSurface, modifier = Modifier.weight(1f))
         if (actionLabel.isNotBlank() && onAction != null) {
             MusicChip(actionLabel, selected = false, onClick = onAction)
         }
@@ -324,6 +278,17 @@ internal fun musicHeroMode(
     else -> MusicHeroMode.EMPTY
 }
 
+/**
+ * 切回发现/榜单时是否重拉：两边都空且不在加载中才重拉——
+ * 在音源专区刚导入音源回来立刻有榜单/歌单，不用手动点重试；
+ * 已有数据不重复请求，加载中不叠请求。
+ */
+internal fun musicShouldReloadDiscover(
+    tab: MusicZoneTab, groupsEmpty: Boolean, sheetsEmpty: Boolean,
+    loading: Boolean,
+): Boolean = (tab == MusicZoneTab.DISCOVER || tab == MusicZoneTab.CHARTS) &&
+    groupsEmpty && sheetsEmpty && !loading
+
 /** 迷你条进度环分数：时长未知返回 -1（不画环），其余钳制 0..1。 */
 internal fun miniBarProgressFraction(positionMs: Long, durationMs: Long): Float =
     if (durationMs <= 0L) -1f
@@ -349,12 +314,13 @@ internal fun lyricPreview(
 // （底栏常驻），独立重写。发现页按酷我/酷狗式结构：搜索胶囊 /
 // 快捷入口 / 推荐歌单网格 / 排行榜（带名次歌曲行+榜单卡行）/
 // 为你推荐横滑 / 最近播放。搜索为发现页下级页，推荐歌单另有全部子页，
-// 音源管理与优先音质收进「我的」。
+// 音源专区与历史收听收进「我的」。
 // 2026-12-17 密度层级重做：今日主打横幅置顶、快捷入口压成单行图标行、
 // 推荐歌单提到榜单前、榜单歌曲收进整卡、分组榜单横滑、歌单详情封面头、
 // 歌单库双列网格、迷你条胶囊化+圆形暂停钮（布局结构改，非换皮）。
 // 点歌曲进歌曲详情全屏页（MusicSongDetail.kt：封面大图/歌词页/控制）。
-// 只有洛雪取链源时榜单走内置酷我兜底，不再只报错。
+// 内置 Audius/Openverse 实时源 + 酷我公开搜索/榜单（有洛雪取链）
+// 与导入的 MusicFree/洛雪并行，导入源挂了内置榜单兜底不空页。
 
 @Composable
 fun MusicZoneScreen(
@@ -369,7 +335,7 @@ fun MusicZoneScreen(
     var showFavorites by remember { mutableStateOf(false) }
     var showHistory by remember { mutableStateOf(false) }
     var showDaily by remember { mutableStateOf(false) }
-    var openNas by remember { mutableStateOf<NasServer?>(null) }
+    var showSources by remember { mutableStateOf(false) }
     var showSearch by remember { mutableStateOf(false) }
     var showSheets by remember { mutableStateOf(false) }
     var showSongDetail by remember { mutableStateOf(false) }
@@ -382,14 +348,14 @@ fun MusicZoneScreen(
     }.collectAsStateWithLifecycle(false)
     val inSubPage = openSheet != null || showFavorites || showHistory ||
         showSearch || showSheets || openUserPlaylist != null ||
-        showDaily || openNas != null
+        showDaily || showSources
     fun clearSubPages() {
         openSheet = null; showFavorites = false; showHistory = false
         showSearch = false; showSheets = false; openUserPlaylist = null
-        showDaily = false; openNas = null
+        showDaily = false; showSources = false
     }
     fun goTab(next: MusicZoneTab) { clearSubPages(); tab = next }
-    fun goSources() = goTab(MusicZoneTab.MINE)
+    fun goSources() { clearSubPages(); tab = MusicZoneTab.MINE; showSources = true }
     // 发现页数据上提：首页与排行榜/推荐歌单全部子页共用同一份真数据，不重复请求。
     var groups by remember { mutableStateOf<List<MusicTopGroup>>(emptyList()) }
     var sheets by remember { mutableStateOf<List<MusicPlaylist>>(emptyList()) }
@@ -414,7 +380,7 @@ fun MusicZoneScreen(
         discoverNote = topNote
         val (recommend, _) = repository.recommendSheets()
         sheets = recommend
-        // 排行榜区要带名次的真歌曲行：取第一张榜的歌（内置酷我榜同样适用）；
+        // 排行榜区要带名次的真歌曲行：取第一张榜的歌；
         // 本地推荐不足时也用它补足为你推荐，发现页永远有歌可点。
         val firstSheet = topGroups.firstNotNullOfOrNull { it.items.firstOrNull() }
         chartSheet = firstSheet
@@ -429,6 +395,13 @@ fun MusicZoneScreen(
         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
         catch (e: Exception) { discoverNote = "发现页加载失败：" + dev.yingzhou.app.diagnostics.HumanError.sanitize(e.message, "网络异常") + "，下拉或重进可重试" }
         finally { discoverLoading = false }
+    }
+    // 在音源专区导入音源后切回发现/榜单：数据仍空就自动重拉，
+    // 不让新音源对着旧空态、还要手动点重试才生效。
+    LaunchedEffect(tab) {
+        if (musicShouldReloadDiscover(
+                tab, groups.isEmpty(), sheets.isEmpty(), discoverLoading))
+            discoverReload++
     }
     val recommendSongs = remember(localRecommend, chartSongs) {
         (localRecommend + chartSongs).distinctBy { it.key }.take(18)
@@ -447,7 +420,7 @@ fun MusicZoneScreen(
             MusicBackAction.CLOSE_SUBPAGE -> when {
                 openSheet != null -> openSheet = null
                 showDaily -> showDaily = false
-                openNas != null -> openNas = null
+                showSources -> showSources = false
                 showFavorites -> showFavorites = false
                 openUserPlaylist != null -> openUserPlaylist = null
                 showHistory -> showHistory = false
@@ -459,9 +432,12 @@ fun MusicZoneScreen(
         }
     }
 
-    Box(Modifier.fillMaxSize()) {
+    // 整区液态玻璃氛围底（与直播同口径）：半透明光晕不铺实色，
+    // 壁纸从光晕间透出，玻璃卡浮在光上。
+    Box(Modifier.fillMaxSize()
+        .yzLiquidGlassBackdrop(MaterialTheme.colorScheme)) {
         Column(Modifier.fillMaxSize()) {
-            // 优化24：子页（搜索/歌单详情/收藏/历史/NAS 等）自带返回头，
+            // 优化24：子页（搜索/歌单详情/收藏/历史/音源等）自带返回头，
             // 专区页头只在四个页签页出现，不再双页头叠高（15 紧凑口径）。
             if (!inSubPage) MusicZoneTopBar(
                 tab = tab,
@@ -494,14 +470,14 @@ fun MusicZoneScreen(
                 }
             }
             // 优化55：内容层入场动效——页签切换按 ordinal 方向横滑淡入，
-            // 子页（歌单详情/搜索/NAS 等）上推淡入；底栏与迷你条不在
+            // 子页（歌单详情/搜索/音源等）上推淡入；底栏与迷你条不在
             // 此层内，恒定不动（Spotify 层级口径）。
             val branchKey = when {
                 openSheet != null -> "sheet:" + openSheet!!.id
                 showFavorites -> "favorites"
                 showHistory -> "history"
                 showDaily -> "daily"
-                openNas != null -> "nas:" + openNas.hashCode()
+                showSources -> "sources"
                 showSearch -> "search"
                 showSheets -> "sheets"
                 openUserPlaylist != null -> "playlist:" + openUserPlaylist!!.id
@@ -569,11 +545,9 @@ fun MusicZoneScreen(
                         onBack = { showDaily = false },
                         onMessage = { message = it },
                         onOpenSong = { showSongDetail = true })
-                    openNas != null -> NasBrowsePage(
-                        repository, player, openNas!!,
-                        onBack = { openNas = null },
-                        onMessage = { message = it },
-                        onOpenSong = { showSongDetail = true })
+                    showSources -> MusicSourcePage(
+                        repository, onMessage = { message = it },
+                        onBack = { showSources = false })
                     showSearch -> SearchTab(
                         repository, player, onMessage = { message = it },
                         onGoSources = { goSources() },
@@ -638,7 +612,10 @@ fun MusicZoneScreen(
                         onMessage = { message = it })
                     tab == MusicZoneTab.MINE -> MineTab(
                         repository, player,
-                        onOpenNas = { openNas = it },
+                        favorites = favorites, history = history,
+                        onOpenHistory = { showHistory = true },
+                        onOpenFavorites = { showFavorites = true },
+                        onOpenSources = { showSources = true },
                         onMessage = { message = it })
                 }
             }
@@ -669,32 +646,14 @@ fun MusicZoneScreen(
     }
 }
 
-/**
- * 专区顶栏（审计重设计瘦身）：一行眉题+页签名+搜索键，
- * 删副题行（与各页内容重复）与音源键（底栏「我的」即音源管理，
- * 重复入口）；搜索恒最右。标题层级让给发现页主打卡。
- */
+/** 专区顶栏：委托四专区统一 YzZoneHeader，搜索恒最右。 */
 @Composable
 private fun MusicZoneTopBar(
     tab: MusicZoneTab,
     onSearch: () -> Unit,
-) {
-    Row(Modifier.fillMaxWidth().statusBarsPadding()
-        .padding(start = YzSpace.page, end = YzSpace.page - 6.dp,
-            top = 10.dp, bottom = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        YzWakeMark(height = 18.dp)
-        Text("音乐专区", style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text("·", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(tab.label, fontSize = 20.sp, lineHeight = 24.sp,
-            fontWeight = FontWeight.Black,
-            letterSpacing = (-.4).sp, maxLines = 1,
-            modifier = Modifier.weight(1f))
-        YzIconButton("search", "搜索歌曲", onClick = onSearch)
-    }
+) = dev.yingzhou.app.ui.YzZoneHeader(
+    zone = dev.yingzhou.app.ui.YzZone.MUSIC, pageTitle = tab.label) {
+    YzIconButton("search", "搜索歌曲", onClick = onSearch)
 }
 
 /**
@@ -722,25 +681,92 @@ private fun MusicBottomBar(
 }
 
 /**
- * 「我的」页：音源管理 + NAS 曲库 + 播放偏好。
- * 旧「我的音乐」收藏/历史/歌单入口卡已删：收藏/历史在发现页
- * 主打卡三入口、歌单在底栏页签，三处重复入口按删冗余口径收掉。
+ * 「我的」页：历史收听 / 我的收藏 / 音源专区三个紧凑入口 + 播放偏好。
+ * 音源不在这里平铺大卡，点进专门功能区导入、启停、排序与检测；
+ * 个人 NAS 服务器入口已删，不再显示。
  */
 @Composable
 private fun MineTab(
     repository: MusicRepository, player: MusicPlayer,
-    onOpenNas: (NasServer) -> Unit,
+    favorites: List<MusicSong>, history: List<MusicSong>,
+    onOpenHistory: () -> Unit,
+    onOpenFavorites: () -> Unit,
+    onOpenSources: () -> Unit,
     onMessage: (String) -> Unit,
 ) {
+    val plugins = remember(repository) { repository.plugins() }
+    val enabled = plugins.count { it.enabled }
     LazyColumn(
-        Modifier.fillMaxSize(), contentPadding = PaddingValues(start = YzSpace.page, end = YzSpace.page, top = 14.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp)) {
-        item(key = "sources", contentType = "section") {
-            MusicSourceSection(repository, onMessage) }
-        item(key = "nas", contentType = "section") {
-            NasMusicSection(repository, onMessage, onOpenNas) }
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = YzSpace.page, end = YzSpace.page,
+            top = 14.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        item(key = "mine-entries", contentType = "section") {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                MusicBlockTitle("我的音乐", "历史 · 收藏 · 音源")
+                Column(Modifier.fillMaxWidth().musicGlassCard()
+                    .padding(horizontal = 6.dp, vertical = 4.dp)) {
+                    MineEntryRow("history", "历史收听",
+                        if (history.isEmpty()) "听过的歌会记在这里"
+                        else "${history.size} 首 · 最近 ${history.first().title}",
+                        onOpenHistory)
+                    MineEntryDivider()
+                    MineEntryRow("heart", "我的收藏",
+                        if (favorites.isEmpty()) "收藏的歌会记在这里"
+                        else "${favorites.size} 首",
+                        onOpenFavorites)
+                    MineEntryDivider()
+                    MineEntryRow("code", "音源专区",
+                        if (plugins.isEmpty()) "未导入 · 文件 / 链接 / 粘贴导入"
+                        else "已启用 $enabled/${plugins.size} 条 · 导入与检测",
+                        onOpenSources)
+                }
+            }
+        }
         item(key = "playback-prefs", contentType = "section") {
             PlaybackPreferenceSection(repository, player, onMessage) }
+    }
+}
+
+@Composable
+private fun MineEntryRow(
+    icon: String, title: String, sub: String, onClick: () -> Unit,
+) = dev.yingzhou.app.ui.YzZoneEntryRow(icon, title, sub, onClick = onClick)
+
+@Composable
+private fun MineEntryDivider() = dev.yingzhou.app.ui.YzZoneEntryDivider()
+
+/** 音源专门功能区：导入文件/链接/粘贴、启停排序、单条与全部检测。 */
+@Composable
+private fun MusicSourcePage(
+    repository: MusicRepository,
+    onMessage: (String) -> Unit,
+    onBack: () -> Unit,
+) {
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = YzSpace.page, end = YzSpace.page,
+            top = 10.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item(key = "source-head") {
+            Row(Modifier.fillMaxWidth().statusBarsPadding(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                YzIconButton("arrow", "返回我的", onClick = onBack)
+                Column(Modifier.weight(1f)) {
+                    Text("音源专区", fontSize = MUSIC_PAGE_TITLE_SP.sp,
+                        lineHeight = 22.sp, fontWeight = FontWeight.Black,
+                        maxLines = 1)
+                    Text("内置实时源可直接播，导入源听中文曲库",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+        item(key = "source-body", contentType = "section") {
+            MusicSourceSection(repository, onMessage)
+        }
     }
 }
 
@@ -853,8 +879,10 @@ private fun DiscoverTab(
     onOpenCharts: () -> Unit = {},
     onOpenSheets: () -> Unit = {},
 ) {
-    // enabledPlugins 读 prefs 解析 JSON，remember 住不逐重组解析。
-    val enabledSourceCount = remember(repository) {
+    // enabledPlugins 读 prefs 解析 JSON，remember 住不逐重组解析；
+    // 键带 groups/sheets/note：导入音源重拉后计数跟着刷新，
+    // 不再拿旧的 0 把主打卡行动键误导去「去导入音源」。
+    val enabledSourceCount = remember(repository, groups, sheets, note) {
         repository.enabledPlugins().size }
     val currentKey = rememberMusicCurrentKey(player)
     // 审计重设计骨架：今日主打全幅封面卡（播放键压图、三入口并入
@@ -955,7 +983,9 @@ private fun DiscoverTab(
                 )
             }
             item(key = "sheets-row", contentType = "sheets-row") {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                val sheetsState = rememberLazyListState()
+                LazyRow(state = sheetsState, flingBehavior = rememberSnapFlingBehavior(sheetsState),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     items(sheets.take(12), key = { it.id },
                         contentType = { "playlist-card" }) { sheet ->
                         PlaylistCard(sheet, accent = sheet.id.hashCode(),
@@ -1004,7 +1034,9 @@ private fun DiscoverTab(
                 )
             }
             item(key = "recommend-row") {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                val recommendState = rememberLazyListState()
+                LazyRow(state = recommendState, flingBehavior = rememberSnapFlingBehavior(recommendState),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     itemsIndexed(recommendSongs, key = { _, s -> s.key }) { index, song ->
                         RecommendSongCard(song,
                             isCurrent = currentKey == song.key) {
@@ -1105,7 +1137,7 @@ private fun PersonalCell(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        SvgIcon(icon, null, Modifier.size(22.dp), tint = Color.White)
+        MusicIconTile(icon, null, sizeDp = 36)
         Text(label, style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.Bold, color = Color.White,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1127,13 +1159,13 @@ private fun DiscoverSkeleton() {
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box(Modifier.fillMaxWidth().aspectRatio(1f)
                         .clip(MusicBowSmall)
-                        .background(c.surfaceContainerLow)
+                        .background(c.surfaceContainerLow.copy(alpha = .55f))
                         .border(1.dp, c.outlineVariant
                             .copy(alpha = YzAlpha.hairline),
                             MusicBowSmall))
                     Box(Modifier.fillMaxWidth(.8f).height(12.dp)
                         .clip(MusicBowControl)
-                        .background(c.surfaceContainerLow))
+                        .background(c.surfaceContainerLow.copy(alpha = .55f)))
                 }
             }
         }
@@ -1141,15 +1173,15 @@ private fun DiscoverSkeleton() {
             Row(verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Box(Modifier.size(52.dp).clip(MusicBowSmall)
-                    .background(c.surfaceContainerLow))
+                    .background(c.surfaceContainerLow.copy(alpha = .55f)))
                 Column(Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Box(Modifier.fillMaxWidth(.55f).height(13.dp)
                         .clip(MusicBowControl)
-                        .background(c.surfaceContainerLow))
+                        .background(c.surfaceContainerLow.copy(alpha = .55f)))
                     Box(Modifier.fillMaxWidth(.35f).height(11.dp)
                         .clip(MusicBowControl)
-                        .background(c.surfaceContainerLow))
+                        .background(c.surfaceContainerLow.copy(alpha = .55f)))
                 }
             }
         }
@@ -1161,36 +1193,8 @@ private fun MusicSectionTitle(
     title: String, subtitle: String = "",
     actionLabel: String = "", onAction: (() -> Unit)? = null,
     index: String = "",
-) {
-    // 优化24：编号索引收成小眉题（旧 24sp 大字与标题抢层级），
-    // 标题 19sp + 弱化副题 + 水痕引线 + 动作 chip，密度与主页对齐。
-    val colors = MaterialTheme.colorScheme
-    Row(verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (index.isNotBlank()) Text(index,
-            style = MaterialTheme.typography.labelLarge
-                .copy(letterSpacing = 1.6.sp),
-            fontWeight = FontWeight.Black,
-            color = colors.primary.copy(alpha = .60f), maxLines = 1)
-        Text(title,
-            style = MaterialTheme.typography.titleLarge.copy(fontSize = 19.sp),
-            fontWeight = FontWeight.Black, maxLines = 1,
-            overflow = TextOverflow.Ellipsis)
-        if (subtitle.isNotBlank()) Text(subtitle,
-            style = MaterialTheme.typography.labelMedium,
-            color = colors.onSurfaceVariant, maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, false))
-        Box(Modifier.weight(1f).height(1.dp).background(
-            Brush.horizontalGradient(listOf(
-                colors.primary.copy(alpha = .32f),
-                colors.outlineVariant.copy(alpha = YzAlpha.hairline),
-                Color.Transparent))))
-        if (actionLabel.isNotBlank() && onAction != null) {
-            MusicChip(actionLabel, selected = false, onClick = onAction)
-        }
-    }
-}
+) = dev.yingzhou.app.ui.YzZoneSectionTitle(title, subtitle,
+    actionLabel = actionLabel, onAction = onAction)
 
 /**
  * 今日主打全幅封面卡（审计重设计）：封面通栏压图（约四成屏高）、
@@ -1209,7 +1213,8 @@ private fun MusicHeroBanner(
 ) {
     val c = MaterialTheme.colorScheme
     Box(
-        Modifier.fillMaxWidth().height(368.dp)
+        Modifier.fillMaxWidth().height(MusicZoneUpgrade.heroHeightDp(
+            androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp).dp)
             .shadow(YzElevation.raised, MusicBow, clip = false,
                 ambientColor = c.primary.copy(alpha = .30f),
                 spotColor = c.primary.copy(alpha = .18f))
@@ -1249,8 +1254,8 @@ private fun MusicHeroBanner(
             Column(Modifier.padding(horizontal = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(title,
-                    style = MaterialTheme.typography.headlineMedium.copy(
-                        fontSize = 29.sp, lineHeight = 34.sp,
+                    style = MaterialTheme.typography.titleLarge.copy(
+                        fontSize = MUSIC_HERO_TITLE_SP.sp, lineHeight = 25.sp,
                         letterSpacing = (-.5).sp),
                     fontWeight = FontWeight.Black, color = Color.White,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -1314,19 +1319,19 @@ private fun RankedSongRow(
                 else Modifier)
             .clickable(role = Role.Button,
                 onClickLabel = "播放${song.title}") { onClick() }
-            .heightIn(min = 64.dp)
+            .heightIn(min = 60.dp)
             .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         // 大名次数字（审计重设计）：前三名 34sp 立住榜单层级。
-        Text(rank.toString().padStart(2, '0'),
+        Text(MusicZoneUpgrade.rankLabel(rank),
             style = MaterialTheme.typography.headlineSmall.copy(
-                fontSize = if (rank <= 3) 34.sp else 22.sp,
-                lineHeight = if (rank <= 3) 36.sp else 26.sp),
+                fontSize = if (rank <= 3) 20.sp else 16.sp,
+                lineHeight = if (rank <= 3) 24.sp else 20.sp),
             fontWeight = FontWeight.Black, color = rankColor,
-            modifier = Modifier.width(if (rank <= 3) 48.dp else 36.dp))
-        Box(Modifier.size(54.dp).clip(MusicBowSmall)
+            modifier = Modifier.width(if (rank <= 3) 40.dp else 32.dp))
+        Box(Modifier.size(48.dp).clip(MusicBowSmall)
             .background(c.surfaceContainerHigh)
             .musicGradientBorder(MusicBowSmall),
             contentAlignment = Alignment.Center) {
@@ -1349,8 +1354,7 @@ private fun RankedSongRow(
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                     color = if (isCurrent) c.primary else c.onSurface)
             }
-            Text(listOf(song.artist, song.album)
-                .filter { it.isNotBlank() }.distinct().joinToString(" · "),
+            Text(MusicZoneUpgrade.songRowMeta(song.artist, song.album, "", "", ""),
                 style = MaterialTheme.typography.bodySmall,
                 color = c.onSurfaceVariant, maxLines = 1,
                 overflow = TextOverflow.Ellipsis)
@@ -1382,7 +1386,7 @@ private fun SubPageHeader(
         Column(Modifier.weight(1f)) {
             Text(title,
                 style = MaterialTheme.typography.titleLarge
-                    .copy(fontSize = 20.sp),
+                    .copy(fontSize = MUSIC_PAGE_TITLE_SP.sp),
                 fontWeight = FontWeight.Black, maxLines = 1,
                 overflow = TextOverflow.Ellipsis)
             if (subtitle.isNotBlank()) {
@@ -1483,9 +1487,9 @@ private fun SheetsPage(
         if (!loading && sheets.isEmpty()) {
             InlineEmptyState(
                 "暂无推荐歌单",
-                "已导入音源没有返回推荐歌单，可去「我的」页音源管理检查，或用搜索找歌。",
+                "已导入音源没有返回推荐歌单，可去「我的 → 音源专区」检查，或用搜索找歌。",
                 icon = dev.yingzhou.app.ui.appGlyph("grid"),
-                actionLabel = "去音源管理", onAction = onGoSources,
+                actionLabel = "去音源专区", onAction = onGoSources,
                 modifier = Modifier.padding(horizontal = YzSpace.page, vertical = 8.dp),
             )
         }
@@ -1632,10 +1636,7 @@ private fun PlaylistCard(
         Text(sheet.title, style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.SemiBold, maxLines = 2,
             overflow = TextOverflow.Ellipsis)
-        val meta = listOf(
-            sheet.source,
-            if (sheet.songCount > 0) "${sheet.songCount} 首" else "",
-        ).filter { it.isNotBlank() }.distinct().joinToString(" · ")
+        val meta = MusicZoneUpgrade.playlistMeta(sheet.source, sheet.songCount)
         if (meta.isNotBlank()) {
             Text(meta, style = MaterialTheme.typography.labelSmall,
                 color = c.onSurfaceVariant, maxLines = 1,
@@ -1686,8 +1687,13 @@ private fun SearchTab(
             try {
                 val (songs, errs) = repository.search(lastQuery, page + 1)
                 if (songs.isNotEmpty()) {
+                    // 整页都是已显示的重复歌时明说，不让加载更多
+                    // 点完毫无变化像死键（页码照常推进）。
                     page += 1
-                    results = (results + songs).distinctBy { it.key }
+                    val merged = (results + songs).distinctBy { it.key }
+                    if (merged.size == results.size && errs.isEmpty())
+                        errors = listOf("这一页都是已显示的歌曲，再点加载更多看下一页")
+                    results = merged
                 } else if (errs.isEmpty()) {
                     errors = listOf("没有更多结果了")
                 } else errors = errs
@@ -1717,10 +1723,13 @@ private fun SearchTab(
             keyboardActions = KeyboardActions(
                 onSearch = { doSearch(query) }),
             colors = OutlinedTextFieldDefaults.colors(
-                unfocusedContainerColor =
-                    MaterialTheme.colorScheme.surfaceContainerLow,
-                focusedContainerColor =
-                    MaterialTheme.colorScheme.surfaceContainerLow,
+                // 输入面随区块清晰度透壁纸，不再实色 slab 挡壁纸。
+                unfocusedContainerColor = dev.yingzhou.app.ui.appearance
+                    .pageAppearanceColor(false,
+                        MaterialTheme.colorScheme.surfaceContainerLow),
+                focusedContainerColor = dev.yingzhou.app.ui.appearance
+                    .pageAppearanceColor(false,
+                        MaterialTheme.colorScheme.surfaceContainerLow),
                 unfocusedBorderColor = MaterialTheme.colorScheme
                     .outlineVariant.copy(alpha = YzAlpha.hairline),
                 focusedBorderColor = MaterialTheme.colorScheme.primary),
@@ -1788,7 +1797,7 @@ private fun SearchTab(
             }
         }
         // 音源错误汇总成一张卡（旧版逐条红字刷屏）：首条人话 + 家数，
-        // 有结果时降为提示、无结果时给去音源管理动作。
+        // 有结果时降为提示、无结果时给去音源专区动作。
         val humanErrors = errors.map {
             dev.yingzhou.app.music.MusicErrorHumanizer
                 .humanize(it.substringAfter("：", it)) }
@@ -1800,7 +1809,7 @@ private fun SearchTab(
                         "（另有 ${humanErrors.size - 1} 条音源提示）"
                     else "",
                 icon = "source", isError = results.isEmpty(),
-                actionLabel = if (results.isEmpty()) "去音源管理" else "",
+                actionLabel = if (results.isEmpty()) "去音源专区" else "",
                 onAction = if (results.isEmpty()) onGoSources else null,
             )
         }
@@ -1810,7 +1819,7 @@ private fun SearchTab(
                 "没有搜到「$lastQuery」",
                 "换个关键词，或只搜歌名/歌手名试试。",
                 icon = dev.yingzhou.app.ui.appGlyph("search"),
-                actionLabel = "去音源管理", onAction = onGoSources,
+                actionLabel = "去音源专区", onAction = onGoSources,
             )
         }
         if (results.isNotEmpty()) {
@@ -2034,7 +2043,7 @@ private fun MusicListHero(
                     verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(title,
                         style = MaterialTheme.typography.titleLarge
-                            .copy(fontSize = 23.sp, lineHeight = 28.sp),
+                            .copy(fontSize = MUSIC_HERO_TITLE_SP.sp, lineHeight = 25.sp),
                         fontWeight = FontWeight.Black, maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         color = Color.White)
@@ -2356,9 +2365,8 @@ fun SongRow(
             }
             // metaText 可能已带 source（历史页），distinct 去重不再出现两次；
             // 最高声明音质是真数据才拼（未声明不编）。
-            Text(listOf(song.artist, song.album, song.source, metaText,
-                    musicTopQualityLabel(song.qualities))
-                .filter { it.isNotBlank() }.distinct().joinToString(" · "),
+            Text(MusicZoneUpgrade.songRowMeta(song.artist, song.album, song.source,
+                    metaText, musicTopQualityLabel(song.qualities)),
                 style = MaterialTheme.typography.bodySmall,
                 color = c.onSurfaceVariant, maxLines = 1,
                 overflow = TextOverflow.Ellipsis)
@@ -2371,8 +2379,7 @@ fun SongRow(
         Box {
             IconButton(onClick = { showMenu = true },
                 modifier = Modifier.size(MUSIC_INNER_MIN_TOUCH_DP.dp)) {
-                SvgIcon("more", "更多操作", Modifier.size(21.dp),
-                    tint = c.onSurfaceVariant)
+                MusicIconTile("more", "更多操作", sizeDp = 36)
             }
             DropdownMenu(expanded = showMenu,
                 onDismissRequest = { showMenu = false }) {
@@ -2424,10 +2431,8 @@ fun SongRow(
             .then(if (favorite) Modifier.border(1.dp,
                 c.primary.copy(alpha = .55f), MusicBowControl)
                 else Modifier)) {
-            SvgIcon(if (favorite) "heart-filled" else "heart",
-                if (favorite) "取消收藏" else "收藏",
-                Modifier.size(21.dp),
-                tint = if (favorite) c.primary else c.onSurfaceVariant)
+            MusicIconTile(if (favorite) "heart-filled" else "heart",
+                if (favorite) "取消收藏" else "收藏", sizeDp = 36)
         }
     }
 }
@@ -2538,7 +2543,7 @@ fun MusicMiniBar(player: MusicPlayer, onOpen: () -> Unit, modifier: Modifier = M
                 }
                 IconButton(onClick = { player.previous() },
                     modifier = Modifier.size(48.dp)) {
-                    SvgIcon("previous", "上一首", Modifier.size(22.dp))
+                    MusicIconTile("previous", "上一首", sizeDp = 36)
                 }
                 FilledIconButton(onClick = { player.togglePlay() },
                     modifier = Modifier.size(52.dp)
@@ -2559,7 +2564,7 @@ fun MusicMiniBar(player: MusicPlayer, onOpen: () -> Unit, modifier: Modifier = M
                 }
                 IconButton(onClick = { player.next() },
                     modifier = Modifier.size(48.dp)) {
-                    SvgIcon("next", "下一首", Modifier.size(22.dp))
+                    MusicIconTile("next", "下一首", sizeDp = 36)
                 }
             }
     }

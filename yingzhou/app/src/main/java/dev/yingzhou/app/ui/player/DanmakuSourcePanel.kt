@@ -20,6 +20,7 @@ import dev.yingzhou.app.player.DanmakuConfigStore
 import dev.yingzhou.app.player.DanmakuConfigs
 import dev.yingzhou.app.player.DanmakuPrefsStore
 import dev.yingzhou.app.player.DanmakuRepository
+import dev.yingzhou.app.player.DanmakuTemplateRules
 import dev.yingzhou.app.player.DanmuApi
 import dev.yingzhou.app.ui.YzSwitch
 import dev.yingzhou.app.ui.appGlyph
@@ -32,10 +33,9 @@ import kotlinx.coroutines.launch
 // 两处改一处另一处打开即同步；保存/切换/清除后立即按新地址重载
 // 当前播放弹幕，不用退出重进。探活复用 02 的 DanmakuRepository.probe
 // （20 秒预算、本机/公网文案、失败具体原因）。
-// 优化41 重排：旧版五颗按钮两行挤（粘贴/保存/探活/一键本机/清除
+// 优化41 重排：旧版五颗按钮两行挤（粘贴/保存/探活/清除
 // 全部同权重）、输入框默认样式与面板脱节、反馈只是裸文字。新版
-// 主行动「保存并应用」独占一行，粘贴/探活/一键本机降为等宽次级
-// 三格，无可清除内容时不渲染清除钮，反馈进状态横幅。逻辑不变。
+// 主行动「保存并应用」独占一行，粘贴/探活降为等宽次级两格，无可清除内容时不渲染清除钮，反馈进状态横幅。逻辑不变。
 
 @Composable
 internal fun DanmakuSourcePanel(
@@ -55,6 +55,11 @@ internal fun DanmakuSourcePanel(
     var mergeDuplicates by remember {
         mutableStateOf(prefsStore.read().filter.dedupeWindowMs > 0L) }
     var input by remember { mutableStateOf(active) }
+    // 屏蔽词与设置页同一数据源（DanmakuPrefsStore.filter）：面板内可改，
+    // 保存落盘并重载本集弹幕当场生效，不用跳设置页。
+    var blockedText by remember {
+        mutableStateOf(DanmakuTemplateRules.blockedWordsText(
+            prefsStore.read().filter.blockedKeywords)) }
     var feedback by remember { mutableStateOf("") }
     var feedbackError by remember { mutableStateOf(false) }
     var probing by remember { mutableStateOf(false) }
@@ -119,6 +124,36 @@ internal fun DanmakuSourcePanel(
             say(if (on) "重复合并已开启，正在重新加载弹幕" else "重复合并已关闭，正在重新加载弹幕")
             onReloadDanmaku()
         }
+        HorizontalDivider(thickness = 1.dp,
+            color = colors.outlineVariant.copy(alpha = .35f))
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("屏蔽词", style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.SemiBold)
+            Text("含这些词的弹幕不显示，逗号分隔；来源弹幕与聚合弹幕都过滤。",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant)
+            OutlinedTextField(
+                value = blockedText, onValueChange = { blockedText = it },
+                label = { Text("屏蔽词") },
+                placeholder = { Text("剧透，广告，前方高能") },
+                singleLine = false, maxLines = 3,
+                modifier = Modifier.fillMaxWidth(),
+                colors = yzOutlinedTextFieldColors(), shape = YzShape.prowControl,
+            )
+            OutlinedButton(onClick = {
+                val words = DanmakuTemplateRules.parseBlockedWords(blockedText)
+                val prefs = prefsStore.read()
+                prefsStore.write(prefs.copy(filter = prefs.filter.copy(
+                    blockedKeywords = words)))
+                blockedText = DanmakuTemplateRules.blockedWordsText(words)
+                say(if (words.isEmpty()) "屏蔽词已清空，正在重新加载弹幕"
+                    else "屏蔽词已应用（${words.size} 个），正在重新加载弹幕")
+                onReloadDanmaku()
+            }, shape = YzShape.prowControl,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                Text("应用屏蔽词")
+            }
+        }
         if (danmakuStatus.isNotBlank()) Row(
             Modifier.fillMaxWidth().clip(YzShape.prowControl)
                 .background(colors.surfaceContainerHigh)
@@ -134,7 +169,7 @@ internal fun DanmakuSourcePanel(
         OutlinedTextField(
             value = input, onValueChange = { input = it },
             label = { Text("弹幕链接 / 服务地址") },
-            placeholder = { Text("https://example.com/TOKEN 或 127.0.0.1:9321") },
+            placeholder = { Text("https://example.com/TOKEN") },
             singleLine = false, maxLines = 2,
             isError = feedbackError && feedback.isNotBlank(),
             modifier = Modifier.fillMaxWidth(),
@@ -163,11 +198,6 @@ internal fun DanmakuSourcePanel(
                 enabled = !probing) {
                 val check = DanmakuConfigs.validateInput(input)
                 if (!check.ok) say(check.error, error = true) else probe(check.base)
-            }
-            SecondaryAction(appGlyph("home"), "一键本机", enabled = !probing) {
-                input = DanmuApi.LOCAL_BASE
-                applyBase(DanmuApi.LOCAL_BASE, "已连接本机 danmu-api")
-                probe(DanmuApi.LOCAL_BASE)
             }
         }
         if (feedback.isNotBlank()) Row(
@@ -254,7 +284,7 @@ internal fun DanmakuSourcePanel(
             // 无可清除内容时整钮不渲染，不留假按钮。
             TextButton(onClick = {
                 configStore.clearAll(); refresh(); input = ""
-                say("已清除全部弹幕链接，暂用本机默认口加载")
+                say("已清除全部弹幕链接")
                 onReloadDanmaku()
             }, modifier = Modifier.align(Alignment.End).heightIn(min = 48.dp),
                 colors = ButtonDefaults.textButtonColors(contentColor = colors.error)) {

@@ -2,6 +2,7 @@ package dev.yingzhou.app.ui.music
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
@@ -23,12 +24,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import dev.yingzhou.app.ui.InlineEmptyState
-import dev.yingzhou.app.ui.YzSpace
 import dev.yingzhou.app.ui.YzSwitch
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 // 作者：无聊
-// 音乐专区音源管理：洛雪 / MusicFree 脚本粘贴、文件、链接导入；
+// 音乐音源专区：内置 Audius/Openverse 实时源 + 管理用户导入脚本；
 // 启用/禁用、上下排序定优先序、删除、userVariables 填写（加密存）。
 
 @Composable
@@ -41,7 +41,7 @@ fun MusicSourceSection(repository: MusicRepository, onMessage: (String) -> Unit)
     var busy by remember { mutableStateOf(false) }
     // 导入方式分段（优化24）：粘贴/文件/链接一次只露一种，
     // 旧版三套控件纵向堆叠且链接按钮排在链接框上方，顺序反人类。
-    var importMode by remember { mutableStateOf(0) }
+    var importMode by remember { mutableStateOf(-1) }
     val scope = rememberCoroutineScope()
     val filePicker = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
@@ -111,65 +111,84 @@ fun MusicSourceSection(repository: MusicRepository, onMessage: (String) -> Unit)
         it.meta.kind == MusicPluginKind.MUSICFREE }
     val lxCount = enabledPlugins.count {
         it.meta.kind == MusicPluginKind.LX_SCRIPT }
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        MusicBlockTitle("音源管理",
-            if (plugins.isEmpty()) "未导入"
-            else "已启用 ${enabledPlugins.size}/${plugins.size}")
-        // 状态舱：启用构成一眼可见（真计数），取链/搜索分工说清。
-        Box(Modifier.fillMaxWidth().musicGlassCard()
-            .padding(horizontal = YzSpace.page, vertical = 12.dp)) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Box(Modifier.size(8.dp).clip(CircleShape)
-                        .background(if (enabledPlugins.isNotEmpty())
-                            MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.error))
-                    Text(when {
-                            plugins.isEmpty() -> "还没有音源，导入后才能搜歌取链"
-                            enabledPlugins.isEmpty() ->
-                                "音源都在，但全部被禁用"
-                            else -> "MusicFree $musicFreeCount 条 · " +
-                                "洛雪 $lxCount 条已启用"
-                        },
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold)
-                }
-                Text("MusicFree 管搜索/榜单/歌词/取链，洛雪只兜底取链；" +
-                    "排序越靠前越先试。只导入自己备好的脚本。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-        if (plugins.isEmpty()) {
-            InlineEmptyState(
-                "暂无音源脚本", "从下方预置点选，或粘贴/文件/链接导入。",
-                icon = dev.yingzhou.app.ui.appGlyph("code"),
-            )
-        }
-        plugins.forEachIndexed { index, plugin ->
-            MusicPluginRow(repository, plugin, index, plugins.lastIndex,
-                onChanged = { plugins = store.list() }, onMessage = onMessage)
-        }
-        LxPresetPicker(store, onMessage) { plugins = store.list() }
-        // 导入区：一张卡 + 三分段，一次只露一种方式。
-        Column(
+    var query by remember { mutableStateOf("") }
+    var filter by remember { mutableIntStateOf(0) } // 0全部 1已启用 2 MusicFree 3洛雪
+    var expandedId by remember { mutableStateOf<String?>(null) }
+    var testingAll by remember { mutableStateOf(false) }
+    val shown = plugins.withIndex().filter { (_, plugin) ->
+        (filter == 0 || (filter == 1 && plugin.enabled) ||
+            (filter == 2 && plugin.meta.kind == MusicPluginKind.MUSICFREE) ||
+            (filter == 3 && plugin.meta.kind == MusicPluginKind.LX_SCRIPT)) &&
+            (query.isBlank() || plugin.meta.name.contains(query, true) ||
+                plugin.meta.author.contains(query, true))
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        // 紧凑状态行：不再摆大状态舱和长说明，一行说清构成与分工。
+        Row(
             Modifier.fillMaxWidth().musicGlassCard()
-                .padding(horizontal = YzSpace.page, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text("导入音源",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("粘贴脚本", "从文件", "从链接")
-                    .forEachIndexed { index, label ->
-                        MusicChip(label, selected = importMode == index,
-                            onClick = { importMode = index })
-                    }
+            dev.yingzhou.app.ui.YzSourceIconTile(
+                kind = dev.yingzhou.app.ui.YzIconKind.JS_SOURCE,
+                badge = "JS", size = 36.dp,
+                active = enabledPlugins.isNotEmpty())
+            Column(Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Text(
+                    if (plugins.isEmpty()) "还没有音源"
+                    else "已启用 ${enabledPlugins.size}/${plugins.size} 条",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold, maxLines = 1)
+                Text(
+                    if (plugins.isEmpty())
+                        "导入自己备好的 MusicFree / 洛雪脚本"
+                    else "MusicFree $musicFreeCount · 洛雪 $lxCount · 越靠前越先试",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            when (importMode) {
-                0 -> {
+            if (plugins.isNotEmpty()) {
+                MusicChip(if (testingAll) "检测中" else "全部检测",
+                    selected = false, enabled = !testingAll && enabledPlugins.isNotEmpty(),
+                    onClick = {
+                        testingAll = true
+                        scope.launch {
+                            var ok = 0
+                            enabledPlugins.forEach { plugin ->
+                                if (repository.testPlugin(plugin).startsWith("可用")) ok++
+                            }
+                            testingAll = false
+                            plugins = store.list()
+                            onMessage("音源检测完成：$ok/${enabledPlugins.size} 条可用")
+                        }
+                    })
+            }
+        }
+        // 导入入口一行四键；点开哪种才露哪种，不常驻大卡。
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MusicChip("文件导入", selected = importMode == 1, onClick = {
+                importMode = if (importMode == 1) -1 else 1
+                if (importMode == 1) filePicker.launch(arrayOf(
+                    "text/javascript", "application/javascript", "text/plain", "*/*"))
+            })
+            MusicChip("链接导入", selected = importMode == 2,
+                onClick = { importMode = if (importMode == 2) -1 else 2 })
+            MusicChip("粘贴脚本", selected = importMode == 0,
+                onClick = { importMode = if (importMode == 0) -1 else 0 })
+        }
+        if (importMode == 1) {
+            Text("支持 .js 单文件与 zip 多音源包；rar 请先解压。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else if (importMode == 0 || importMode == 2) {
+            Column(
+                Modifier.fillMaxWidth().musicGlassCard()
+                    .padding(horizontal = 12.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (importMode == 0) {
                     OutlinedTextField(scriptText, { scriptText = it },
                         label = { Text("粘贴音源脚本") },
                         placeholder = { Text("把 .js 脚本全文粘到这里") },
@@ -177,73 +196,108 @@ fun MusicSourceSection(repository: MusicRepository, onMessage: (String) -> Unit)
                         modifier = Modifier.fillMaxWidth())
                     dev.yingzhou.app.ui.YzPrimaryButton(
                         if (busy) "导入中…" else "导入音源脚本", onClick = {
-                        val pasted = scriptText
-                        busy = true
-                        scope.launch {
-                            val imported = withContext(Dispatchers.IO) {
-                                store.import(pasted, "pasted.js") }
-                            imported.onSuccess {
-                                    onMessage("已导入音源 ${it.meta.name}")
-                                    plugins = store.list(); scriptText = "" }
-                                .onFailure {
-                                    onMessage(it.message ?: "导入失败") }
-                            busy = false
-                        }
-                    }, enabled = scriptText.isNotBlank() && !busy,
+                            val pasted = scriptText; busy = true
+                            scope.launch {
+                                val imported = withContext(Dispatchers.IO) {
+                                    store.import(pasted, "pasted.js") }
+                                imported.onSuccess {
+                                        onMessage("已导入音源 ${it.meta.name}")
+                                        plugins = store.list(); scriptText = ""
+                                        importMode = -1 }
+                                    .onFailure { onMessage(it.message ?: "导入失败") }
+                                busy = false
+                            }
+                        }, enabled = scriptText.isNotBlank() && !busy,
                         modifier = Modifier.fillMaxWidth())
-                }
-                1 -> {
-                    Text("选手机里的 .js 音源文件；zip 压缩包会解出全部 " +
-                        ".js 逐条导入，rar 请先解压。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    dev.yingzhou.app.ui.YzPrimaryButton("选择文件导入",
-                        onClick = {
-                            filePicker.launch(arrayOf("text/javascript",
-                                "application/javascript", "text/plain",
-                                "*/*"))
-                        }, modifier = Modifier.fillMaxWidth())
-                }
-                else -> {
+                } else {
                     OutlinedTextField(linkText, { linkText = it },
                         label = { Text("音源脚本链接 https://….js") },
-                        placeholder = {
-                            Text("分享文字也可，自动抠链接") },
+                        placeholder = { Text("分享文字也可，自动抠链接") },
                         singleLine = true, shape = MusicBowControl,
                         modifier = Modifier.fillMaxWidth())
                     dev.yingzhou.app.ui.YzPrimaryButton(
                         if (busy) "下载中…" else "下载并导入", onClick = {
-                        val url = normalizeScriptUrl(linkText)
-                        if (url == null) {
-                            onMessage("请填音源脚本链接（https://….js）")
-                            return@YzPrimaryButton
-                        }
-                        busy = true
-                        scope.launch {
-                            val result = withContext(Dispatchers.IO) {
-                                runCatching { PluginRuntime.httpGet(url) }
+                            val url = normalizeScriptUrl(linkText)
+                            if (url == null) {
+                                onMessage("请填音源脚本链接（https://….js）")
+                                return@YzPrimaryButton
                             }
-                            result.onSuccess { script ->
-                                val imported = withContext(Dispatchers.IO) {
-                                    store.import(script,
-                                        url.substringAfterLast('/')
-                                            .substringBefore('?')
-                                            .ifBlank { "link.js" }) }
-                                imported.onSuccess {
-                                        onMessage("已导入音源 ${it.meta.name}")
-                                        plugins = store.list()
-                                        linkText = "" }
-                                    .onFailure {
-                                        onMessage(it.message ?: "导入失败") }
-                            }.onFailure {
-                                onMessage("下载音源失败：" +
-                                    (it.message
-                                        ?: it.javaClass.simpleName)) }
-                            busy = false
-                        }
-                    }, enabled = linkText.isNotBlank() && !busy,
+                            busy = true
+                            scope.launch {
+                                val result = withContext(Dispatchers.IO) {
+                                    runCatching { PluginRuntime.httpGet(url) } }
+                                result.onSuccess { script ->
+                                    val imported = withContext(Dispatchers.IO) {
+                                        store.import(script,
+                                            url.substringAfterLast('/')
+                                                .substringBefore('?')
+                                                .ifBlank { "link.js" }) }
+                                    imported.onSuccess {
+                                            onMessage("已导入音源 ${it.meta.name}")
+                                            plugins = store.list(); linkText = ""
+                                            importMode = -1 }
+                                        .onFailure {
+                                            onMessage(it.message ?: "导入失败") }
+                                }.onFailure {
+                                    onMessage("下载音源失败：" +
+                                        (it.message ?: it.javaClass.simpleName)) }
+                                busy = false
+                            }
+                        }, enabled = linkText.isNotBlank() && !busy,
                         modifier = Modifier.fillMaxWidth())
                 }
+            }
+        }
+        if (plugins.isEmpty()) {
+            InlineEmptyState(
+                "暂无导入音源", "内置 Audius / Openverse 已可搜可播；导入洛雪 / MusicFree 可听中文曲库。",
+                icon = dev.yingzhou.app.ui.appGlyph("code"),
+            )
+        } else {
+            OutlinedTextField(query, { query = it },
+                placeholder = { Text("搜索音源名称或作者") },
+                leadingIcon = { dev.yingzhou.app.ui.SvgIcon("search", null,
+                    Modifier.size(18.dp)) },
+                trailingIcon = if (query.isNotEmpty()) {
+                    { IconButton(onClick = { query = "" }) {
+                        dev.yingzhou.app.ui.SvgIcon("close", "清空搜索",
+                            Modifier.size(18.dp)) } }
+                } else null,
+                singleLine = true, shape = MusicBowControl,
+                modifier = Modifier.fillMaxWidth())
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("全部 ${plugins.size}", "已启用 ${enabledPlugins.size}",
+                    "MusicFree", "洛雪").forEachIndexed { index, label ->
+                    MusicChip(label, selected = filter == index,
+                        onClick = { filter = index })
+                }
+            }
+            if (shown.isEmpty()) {
+                InlineEmptyState("没有符合的音源", "换个关键词或筛选看看。",
+                    icon = dev.yingzhou.app.ui.appGlyph("search"))
+            }
+            shown.forEach { (index, plugin) ->
+                MusicPluginRow(repository, plugin, index, plugins.lastIndex,
+                    expanded = expandedId == plugin.id,
+                    onToggleExpand = {
+                        expandedId = if (expandedId == plugin.id) null else plugin.id
+                    },
+                    onChanged = { plugins = store.list() }, onMessage = onMessage)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Text("洛雪源可直接搜歌播放；MusicFree 另带榜单歌单。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f))
+                TextButton(onClick = {
+                    plugins.forEach { store.setEnabled(it.id, true) }
+                    plugins = store.list(); onMessage("已全部启用")
+                }) { Text("全部启用") }
+                TextButton(onClick = {
+                    plugins.forEach { store.setEnabled(it.id, false) }
+                    plugins = store.list(); onMessage("已全部停用")
+                }) { Text("全部停用") }
             }
         }
     }
@@ -255,149 +309,157 @@ private fun MusicPluginRow(
     plugin: ImportedPlugin,
     index: Int,
     lastIndex: Int,
+    expanded: Boolean,
+    onToggleExpand: () -> Unit,
     onChanged: () -> Unit,
     onMessage: (String) -> Unit,
 ) {
     val store = repository.store
-    // 健康统计变更（检测/播放记账）即时刷新胶囊，不等重进页面。
     val libraryChanges by repository.library.changes.collectAsStateWithLifecycle()
     var showVariables by remember(plugin.id) { mutableStateOf(false) }
     var confirmDelete by remember(plugin.id) { mutableStateOf(false) }
+    var testing by remember(plugin.id) { mutableStateOf(false) }
+    val rowScope = rememberCoroutineScope()
     if (confirmDelete) dev.yingzhou.app.ui.YzConfirmDialog(
         title = "删除这个音源？",
         body = "将移除「${plugin.meta.name.ifBlank { "未命名音源" }}」及其填写的变量，删除后需重新导入。",
         confirmLabel = "删除", destructive = true,
         onConfirm = { confirmDelete = false; store.remove(plugin.id); onChanged() },
         onDismiss = { confirmDelete = false })
-    // 优化24 插件卡：优先级编号 + 名称/类型 + 启用开关同行，
-    // 健康/平台小标签，动作行收敛（检测/变量/排序/删除）。
-    // 禁用态整卡降透明 + 「已禁用」标，状态不靠猜。
+    val health = remember(plugin.id, libraryChanges) {
+        repository.library.sourceHealth(plugin.id) }
+    val healthLabel = dev.yingzhou.app.music.MusicSourceHealthRules.label(health)
     Column(
         Modifier.fillMaxWidth().musicGlassCard()
             .then(if (plugin.enabled) Modifier.border(1.dp,
-                MaterialTheme.colorScheme.primary.copy(alpha = .45f),
+                MaterialTheme.colorScheme.primary.copy(alpha = .38f),
                 MusicBowCard) else Modifier)
-            .alpha(if (plugin.enabled) 1f else .68f)
-            .padding(horizontal = YzSpace.page, vertical = 13.dp),
+            .alpha(if (plugin.enabled) 1f else .66f)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Row(Modifier.fillMaxWidth(),
+        Row(Modifier.fillMaxWidth().heightIn(min = MUSIC_SOURCE_ROW_MIN_DP.dp)
+            .clickable(role = androidx.compose.ui.semantics.Role.Button,
+                onClick = onToggleExpand),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Box(Modifier.size(34.dp).clip(MusicBowControl)
-                .background(MaterialTheme.colorScheme.primary
-                    .copy(alpha = .10f))
-                .border(1.dp, MaterialTheme.colorScheme.primary
-                    .copy(alpha = .45f), MusicBowControl),
-                contentAlignment = Alignment.Center) {
-                Text("${index + 1}",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Black,
-                    color = MaterialTheme.colorScheme.primary)
-            }
+            horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+            dev.yingzhou.app.ui.YzSourceIconTile(
+                kind = dev.yingzhou.app.ui.YzIconKind.JS_SOURCE,
+                badge = if (plugin.meta.kind == MusicPluginKind.LX_SCRIPT) "LX" else "MF",
+                size = 36.dp, active = plugin.enabled, enabled = plugin.enabled)
             Column(Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                Text(plugin.meta.name.ifBlank { "未命名音源" },
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("${index + 1}",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Black,
+                        color = MaterialTheme.colorScheme.primary)
+                    Text(plugin.meta.name.ifBlank { "未命名音源" },
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, false))
+                    Box(Modifier.size(7.dp).clip(CircleShape).background(
+                        when {
+                            !plugin.enabled -> MaterialTheme.colorScheme.outline
+                            health != null && health.success > 0 ->
+                                MaterialTheme.colorScheme.primary
+                            health != null && health.failure > 0 ->
+                                MaterialTheme.colorScheme.error
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        }))
+                }
                 Text(
                     listOf(
-                        if (plugin.meta.kind ==
-                                MusicPluginKind.LX_SCRIPT) "洛雪 LX"
-                        else "MusicFree",
-                        plugin.meta.author, plugin.meta.version,
-                        if (plugin.enabled) "" else "已禁用",
+                        if (plugin.meta.kind == MusicPluginKind.LX_SCRIPT)
+                            "洛雪" else "MusicFree",
+                        plugin.meta.author, plugin.meta.version, healthLabel,
+                        if (plugin.enabled) "" else "已停用",
                     ).filter { it.isNotBlank() }.joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
+            dev.yingzhou.app.ui.SvgIcon("chevron",
+                if (expanded) "收起详情" else "展开详情",
+                Modifier.size(16.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant)
             YzSwitch(checked = plugin.enabled, onCheckedChange = {
                 store.setEnabled(plugin.id, it); onChanged()
                 onMessage(if (it) "已启用 ${plugin.meta.name}"
-                    else "已禁用 ${plugin.meta.name}")
+                    else "已停用 ${plugin.meta.name}")
             })
         }
-        val caps = plugin.meta.capabilities.joinToString(" / ")
-        if (caps.isNotBlank()) Text("能力：$caps",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 2, overflow = TextOverflow.Ellipsis)
-        // 健康状态用实测替代写死文字；平台多时标签换行不裁切。
-        val health = remember(plugin.id, libraryChanges) {
-            repository.library.sourceHealth(plugin.id) }
-        @OptIn(ExperimentalLayoutApi::class)
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            MusicChip(
-                dev.yingzhou.app.music.MusicSourceHealthRules
-                    .label(health),
-                selected = health != null && health.success > 0)
-            if (plugin.meta.kind == MusicPluginKind.LX_SCRIPT) {
-                if (plugin.meta.searchTypes.isEmpty())
-                    MusicChip("平台运行时识别", selected = false)
-                plugin.meta.searchTypes.forEach { platform ->
-                    MusicChip(platform.uppercase(), selected = false)
+        if (expanded) {
+            val caps = plugin.meta.capabilities.joinToString(" / ")
+            if (caps.isNotBlank()) Text("能力：$caps",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
+            @OptIn(ExperimentalLayoutApi::class)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                MusicChip(healthLabel,
+                    selected = health != null && health.success > 0)
+                if (plugin.meta.kind == MusicPluginKind.LX_SCRIPT) {
+                    if (plugin.meta.searchTypes.isEmpty())
+                        MusicChip("平台运行时识别", selected = false)
+                    plugin.meta.searchTypes.forEach { platform ->
+                        MusicChip(platform.uppercase(), selected = false)
+                    }
                 }
             }
-        }
-        Text(dev.yingzhou.app.music.MusicSourceHealthRules.detail(health),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
-        var testing by remember(plugin.id) { mutableStateOf(false) }
-        val rowScope = rememberCoroutineScope()
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            MusicChip(if (testing) "检测中…" else "检测",
-                selected = false, enabled = !testing, onClick = {
-                    testing = true
-                    rowScope.launch {
-                        val result = repository.testPlugin(plugin)
-                        testing = false
-                        onMessage("${plugin.meta.name}：$result")
-                        onChanged()
-                    }
-                })
-            if (plugin.meta.userVariableKeys.isNotEmpty()) {
-                MusicChip("填写变量", selected = showVariables,
-                    onClick = { showVariables = !showVariables })
+            Text(dev.yingzhou.app.music.MusicSourceHealthRules.detail(health),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                MusicChip(if (testing) "检测中…" else "检测",
+                    selected = false, enabled = !testing, onClick = {
+                        testing = true
+                        rowScope.launch {
+                            val result = repository.testPlugin(plugin)
+                            testing = false
+                            onMessage("${plugin.meta.name}：$result")
+                            onChanged()
+                        }
+                    })
+                if (plugin.meta.userVariableKeys.isNotEmpty()) {
+                    MusicChip("变量", selected = showVariables,
+                        onClick = { showVariables = !showVariables })
+                }
+                MusicChip("上移", selected = false, enabled = index > 0,
+                    onClick = { store.move(plugin.id, -1); onChanged() })
+                MusicChip("下移", selected = false, enabled = index < lastIndex,
+                    onClick = { store.move(plugin.id, 1); onChanged() })
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = { confirmDelete = true },
+                    colors = ButtonDefaults.textButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error)) {
+                    Text("删除")
+                }
             }
-            MusicChip("上移", selected = false, enabled = index > 0,
-                onClick = { store.move(plugin.id, -1); onChanged() })
-            MusicChip("下移", selected = false,
-                enabled = index < lastIndex,
-                onClick = { store.move(plugin.id, 1); onChanged() })
-            Spacer(Modifier.weight(1f))
-            TextButton(onClick = { confirmDelete = true },
-                colors = ButtonDefaults.textButtonColors(
-                    contentColor = MaterialTheme.colorScheme.error)) {
-                Text("删除")
+            if (showVariables) {
+                val existing = remember(plugin.id) {
+                    repository.library.userVariables(plugin.id) }
+                val drafts = remember(plugin.id) {
+                    mutableStateMapOf<String, String>().apply { putAll(existing) } }
+                plugin.meta.userVariableKeys.forEach { key ->
+                    OutlinedTextField(
+                        value = drafts[key] ?: "",
+                        onValueChange = { drafts[key] = it },
+                        label = { Text(key) }, singleLine = true,
+                        shape = MusicBowControl,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth())
+                }
+                dev.yingzhou.app.ui.YzPrimaryButton("保存变量", onClick = {
+                    repository.library.setUserVariables(plugin.id, drafts.toMap())
+                    onMessage("变量已加密保存，下次调用音源生效")
+                    showVariables = false
+                }, modifier = Modifier.fillMaxWidth())
             }
-        }
-        if (showVariables) {
-            val existing = remember(plugin.id) {
-                repository.library.userVariables(plugin.id)
-            }
-            val drafts = remember(plugin.id) {
-                mutableStateMapOf<String, String>().apply {
-                    putAll(existing) }
-            }
-            plugin.meta.userVariableKeys.forEach { key ->
-                OutlinedTextField(
-                    value = drafts[key] ?: "",
-                    onValueChange = { drafts[key] = it },
-                    label = { Text(key) }, singleLine = true,
-                    shape = MusicBowControl,
-                    visualTransformation = PasswordVisualTransformation(),
-                    modifier = Modifier.fillMaxWidth())
-            }
-            dev.yingzhou.app.ui.YzPrimaryButton("保存变量", onClick = {
-                repository.library.setUserVariables(plugin.id, drafts.toMap())
-                onMessage("变量已加密保存，下次调用音源生效")
-                showVariables = false
-            }, modifier = Modifier.fillMaxWidth())
         }
     }
 }

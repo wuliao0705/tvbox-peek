@@ -19,6 +19,21 @@ object PlayerControlsRules {
 
     enum class Mode { COMPACT, PORTRAIT, FULLSCREEN }
 
+    /** 紧凑规格（2026-12-25 全页设计升级）：反馈气泡字号不超 titleLarge 档，
+     *  编码徽章高/字号与详情角标同档，图标只用 20/22 两档不混 21/23/24。 */
+    const val FEEDBACK_SP = 17
+    const val SEEK_HINT_SP = 15
+    const val BADGE_HEIGHT_DP = 18
+    const val BADGE_SP = 10
+    const val TOP_ICON_DP = 22
+
+    /** 内核小下拉（哥哥 2026-12-26）：点顶栏内核名只弹锚定小筛选，
+     *  不跳转页面/不弹整页对话框；比参考图再小一档，宽 148、
+     *  每项 40 高，四档总高约 168dp，贴右上不遮画面中央。 */
+    const val KERNEL_DROPDOWN_WIDTH_DP = 148
+    const val KERNEL_DROPDOWN_ITEM_DP = 40
+    const val KERNEL_DROPDOWN_SP = 13
+
     /** 各档尺寸（dp/sp 整数，UI 层转 .dp/.sp）。 */
     data class Metrics(
         val horizontalPadding: Int,
@@ -55,26 +70,27 @@ object PlayerControlsRules {
     fun metrics(mode: Mode): Metrics = when (mode) {
         // 竖屏小窗：中央键收一号、行高收紧，但行动行触控高不低于 48。
         Mode.COMPACT -> Metrics(
-            horizontalPadding = 12, topBarHeight = 48, titleSp = 14,
-            playDisc = 56, playIcon = 28, skipTarget = 52, skipIcon = 30,
-            centerGap = 24, progressRowHeight = 44, actionRowHeight = 48,
+            horizontalPadding = 2, topBarHeight = 44, titleSp = 12,
+            playDisc = 48, playIcon = 18, skipTarget = 48, skipIcon = 18,
+            centerGap = 16, progressRowHeight = 44, actionRowHeight = 48,
             bottomPadding = 2, scrimTop = 76, scrimBottom = 104,
             actionIcon = 20, actionLabelSp = 13,
         )
         Mode.PORTRAIT -> Metrics(
-            horizontalPadding = 12, topBarHeight = 52, titleSp = 15,
-            playDisc = 64, playIcon = 32, skipTarget = 56, skipIcon = 32,
-            centerGap = 28, progressRowHeight = 48, actionRowHeight = 48,
+            horizontalPadding = 2, topBarHeight = 48, titleSp = 13,
+            playDisc = 48, playIcon = 20, skipTarget = 48, skipIcon = 20,
+            centerGap = 20, progressRowHeight = 48, actionRowHeight = 48,
             bottomPadding = 4, scrimTop = 88, scrimBottom = 116,
             actionIcon = 20, actionLabelSp = 13,
         )
-        // 横屏全屏：左右留拇指边距，中央键与间距放大防误触。
+        // 横屏全屏：左上返回/剧名/徽章贴最边上（哥哥 2026-12-26，
+        // 横屏一样），边距只留 4；中央键与间距放大防误触。
         Mode.FULLSCREEN -> Metrics(
-            horizontalPadding = 24, topBarHeight = 56, titleSp = 17,
-            playDisc = 72, playIcon = 36, skipTarget = 60, skipIcon = 34,
-            centerGap = 40, progressRowHeight = 48, actionRowHeight = 52,
-            bottomPadding = 8, scrimTop = 96, scrimBottom = 132,
-            actionIcon = 21, actionLabelSp = 14,
+            horizontalPadding = 4, topBarHeight = 52, titleSp = 14,
+            playDisc = 52, playIcon = 22, skipTarget = 52, skipIcon = 22,
+            centerGap = 24, progressRowHeight = 48, actionRowHeight = 52,
+            bottomPadding = 4, scrimTop = 96, scrimBottom = 132,
+            actionIcon = 20, actionLabelSp = 13,
         )
     }
 
@@ -156,6 +172,29 @@ object PlayerControlsRules {
     /** 时钟/电量只在全屏出现：竖屏小窗顶栏让给片名与内核/数据键。 */
     fun showClockBattery(mode: Mode): Boolean = mode == Mode.FULLSCREEN
 
+    /** 徽章行只在非紧凑档单独成行：竖屏小窗高约 202dp，顶栏+徽章行+
+     *  中央盘+进度+行动行必然超高重叠（真机截图橙圈）；紧凑档徽章
+     *  并入顶栏副行文字，信息不丢、不占行。 */
+    fun showBadgeRow(mode: Mode): Boolean = mode != Mode.COMPACT
+
+    /** 中央盘面视觉直径（触控 target 不变）：紧凑档盘面收小一号，
+     *  与徽章并行后整套 chrome 装进 202dp 小窗不重叠。 */
+    /** 中央三键盘面同等小尺寸（哥哥 2026-12-26：不能一大一小、
+     *  遮挡太多）：暂停/前集/后集恒同直径小盘（36/40/44），
+     *  触控 target 仍 ≥48；其余键全贴上下左右边缘，中间只留三键。 */
+    fun centerDiscDp(mode: Mode, play: Boolean): Int = when (mode) {
+        Mode.COMPACT -> 36
+        Mode.PORTRAIT -> 40
+        Mode.FULLSCREEN -> 44
+    }
+
+    /** 紧凑档 chrome 视觉总高预算：顶栏+中央盘+进度+行动 ≤202。 */
+    fun compactChromeVisualHeight(): Int {
+        val m = metrics(Mode.COMPACT)
+        return m.topBarHeight + centerDiscDp(Mode.COMPACT, true) +
+            m.progressRowHeight + m.actionRowHeight + m.bottomPadding
+    }
+
     /** 剩余时长只在非紧凑档出现：小窗进度条行程优先，不被两端时间夹短。 */
     fun showRemaining(mode: Mode): Boolean = mode != Mode.COMPACT
 
@@ -223,12 +262,17 @@ object PlayerControlsRules {
         fraction.coerceIn(0.14f, 0.86f)
 
     /**
-     * 控件自动隐藏延迟：播放中 3.5 秒无操作隐藏；暂停/拖动/横滑/
-     * 长按加速中不隐藏（返回 -1 表示常显），与主流播放器节奏一致。
+     * 控件自动隐藏延迟（优化58 路3 分场景，AI 设计裁决）：
+     * 播放中 4 秒、暂停 8 秒无操作隐藏（暂停读简介/看画面不被
+     * 控件常占，点画面即回）；拖动/横滑/长按加速中不隐藏（-1）。
      */
     fun autoHideDelayMs(
         playing: Boolean, dragging: Boolean, swipeSeeking: Boolean, boosting: Boolean,
-    ): Long = if (playing && !dragging && !swipeSeeking && !boosting) 3500L else -1L
+    ): Long = when {
+        dragging || swipeSeeking || boosting -> -1L
+        playing -> 4000L
+        else -> 8000L
+    }
 
     /** 长按倍速是否真的加速：目标倍速不高于当前倍速时不装作在加速。 */
     fun boostEffective(holdSpeed: Float, currentSpeed: Float): Boolean =
@@ -244,12 +288,47 @@ object PlayerControlsRules {
 
     /** 显面键序令牌：中央与行动行位置恒定，横竖只变尺寸不变序。 */
     val centerKeyOrder = listOf("prev-episode", "play-pause", "next-episode")
-    val actionKeyOrder = listOf("episodes", "speed", "subtitle", "fullscreen")
+    // 更多恒右上角、选集恒左下角（哥哥 2026-12-26 定）；
+    // 切换播放源/播放信息不显示在播放区，收进更多面板。
+    val actionKeyOrder = listOf(
+        "episodes", "seek-back-10", "seek-forward-10",
+        "danmaku", "speed", "fullscreen")
+
+    /** 横竖屏键位分工（哥哥 2026-12-26：横竖要有区别）：
+     *  竖屏下半区是信息区、视频窗窄，底边只留高频
+     *  选集(左下)/-10s/+10s/弹幕/倍速/全屏，更多恒右上角，
+     *  无侧键、无时钟电量，字幕/定时/比例/锁屏收进更多面板。
+     *  横屏全屏宽度够、四边锚定：顶左返回+剧名徽章、顶右更多
+     *  +时钟电量，左边中比例、右边中锁屏，底边左组同竖屏，
+     *  右组补字幕/定时（真回调）再倍速/退出，两组贴左右边界
+     *  中间留空。内核/播放信息/音轨等低频仍收更多面板。 */
+    val topRightKeyOrder = listOf("more")
+    val sideKeyOrder = listOf("ratio", "lock-controls")
+    val fullscreenBottomKeyOrder = listOf(
+        "episodes", "seek-back-10", "seek-forward-10", "danmaku",
+        "subtitle", "timer", "speed", "exit-fullscreen",
+    )
+    /** 底边左组键数：选集/-10/+10/弹幕贴左边界，其余贴右。 */
+    const val FULLSCREEN_BOTTOM_LEFT_KEYS = 4
+
+    /** 一级平面键（横屏按哥哥 2026-12-26 点名补齐弹幕等必要键，
+     *  不再套旧「最多 7 个」上限把必要功能藏进面板；低频收更多）。 */
+    fun planeKeys(fullscreen: Boolean): List<String> = if (fullscreen) {
+        topRightKeyOrder + sideKeyOrder + fullscreenBottomKeyOrder
+    } else {
+        listOf("back") + topRightKeyOrder + actionKeyOrder
+    }
+
+    /** 竖屏底边六键（选集/-10/+10/弹幕/倍速/全屏）总宽约 380dp+：
+     *  窄竖屏选集键只显「选集」不带集名，否则末位全屏键被挤出屏；
+     *  当前集名在顶栏副行与选集面板里都有，不丢信息。横屏宽够显全。 */
+    fun compactEpisodeDockLabel(widthDp: Float, fullscreen: Boolean): Boolean =
+        !fullscreen && widthDp < 430f
 
     /**
      * 内核键图标显隐：横屏全屏/宽竖屏图标+内核名；窄竖屏（<400dp）
      * 只显内核名，把宽度还给片名——键面状态不丢、触控高不降。
-     * 内核切换与播放数据恒在顶栏右（优化50 点名），弹幕不回顶栏。
+     * 内核切换与播放信息不显示在播放区（哥哥 2026-12-26），在更多面板内；此规则仅面板内核行图标口径。
      */
     fun kernelShowsIcon(mode: Mode, widthDp: Float): Boolean =
         mode == Mode.FULLSCREEN || widthDp >= 400f

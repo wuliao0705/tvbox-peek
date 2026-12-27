@@ -241,5 +241,5 @@ internal fun ReaderListenTool(text: String, offset: Int, chapterKey: String, onO
             Text("语音由系统已安装的 TTS 引擎提供。退出阅读页后朗读不中断，悬浮小圆框可选继续播放/暂停/关闭/回专区。",
                 style = MaterialTheme.typography.bodySmall)
         }
-    }, confirmButton = { TextButton(onClick = { show = false }) { Text("关闭") } }, shape = RoundedCornerShape(22.dp))
+    }, confirmButton = { TextButton(onClick = { show = false }) { Text("关闭") } }, shape = RoundedCornerShape(18.dp))
 }

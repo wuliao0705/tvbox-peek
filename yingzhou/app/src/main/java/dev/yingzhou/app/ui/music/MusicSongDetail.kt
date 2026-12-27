@@ -432,7 +432,7 @@ fun MusicSongDetailScreen(
                 InlineEmptyState(
                     "暂无播放", "先在榜单、推荐或搜索里点一首歌。",
                     icon = dev.yingzhou.app.ui.appGlyph("headphones"),
-                    modifier = Modifier.padding(24.dp),
+                    modifier = Modifier.padding(16.dp),
                 )
                 return@Column
             }
@@ -496,10 +496,10 @@ fun MusicSongDetailScreen(
                                 Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center,
                         ) {
-                        Spacer(Modifier.height(20.dp))
+                        Spacer(Modifier.height(14.dp))
                         Text(song.title,
-                            style = MaterialTheme.typography.headlineMedium
-                                .copy(fontSize = 27.sp, lineHeight = 32.sp),
+                            style = MaterialTheme.typography.titleLarge
+                                .copy(fontSize = MUSIC_HERO_TITLE_SP.sp, lineHeight = 25.sp),
                             fontWeight = FontWeight.Black, maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                             textAlign = TextAlign.Center)
@@ -522,7 +522,7 @@ fun MusicSongDetailScreen(
                                 ?.text.orEmpty(),
                             translation = currentLyric?.translation.orEmpty(),
                             showTranslation = lyricSettings.showTranslation)
-                        Spacer(Modifier.height(18.dp))
+                        Spacer(Modifier.height(12.dp))
                         // 歌词居中大字预览，点进歌词页（顶栏分段同去向，
                         // 封面本身不再叠点击入口）。
                         Column(
@@ -547,7 +547,7 @@ fun MusicSongDetailScreen(
                                         "点这里看歌词"
                                     else -> "暂无歌词"
                                 },
-                                fontSize = 21.sp, lineHeight = 27.sp,
+                                fontSize = MUSIC_LYRIC_SP.sp, lineHeight = 24.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary,
                                 maxLines = 2,
@@ -556,7 +556,7 @@ fun MusicSongDetailScreen(
                             )
                             Text(
                                 subLine.ifBlank { " " },
-                                fontSize = 14.5.sp, lineHeight = 19.sp,
+                                fontSize = 13.sp, lineHeight = 18.sp,
                                 color = MaterialTheme.colorScheme
                                     .onSurfaceVariant.copy(alpha = 0.8f),
                                 maxLines = 1,
@@ -738,7 +738,7 @@ private fun PlayerProgressControls(
                             MusicRepeatMode.SHUFFLE -> "sort"
                             else -> "repeat"
                         },
-                        "循环模式", Modifier.size(23.dp),
+                        "循环模式", Modifier.size(22.dp),
                         tint = if (repeatMode ==
                                 MusicRepeatMode.SEQUENCE)
                             c.onSurfaceVariant else c.primary,
@@ -793,7 +793,7 @@ private fun PlayerProgressControls(
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 IconButton(onClick = onSleepClick,
                     modifier = Modifier.size(48.dp)) {
-                    SvgIcon("moon", "睡眠定时", Modifier.size(23.dp),
+                    SvgIcon("moon", "睡眠定时", Modifier.size(22.dp),
                         tint = if (sleepMode != MusicSleepMode.OFF)
                             c.primary else c.onSurfaceVariant)
                 }
@@ -1134,7 +1134,7 @@ private fun LyricList(
     isLoading: Boolean,
 ) {
     if (lyricLines.isEmpty()) {
-        Box(Modifier.fillMaxSize().padding(24.dp),
+        Box(Modifier.fillMaxSize().padding(16.dp),
             contentAlignment = Alignment.Center) {
             InlineEmptyState(
                 if (isLoading) "歌词加载中" else "暂无歌词",

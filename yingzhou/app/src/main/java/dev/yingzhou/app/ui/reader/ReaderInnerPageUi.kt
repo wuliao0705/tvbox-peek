@@ -1,6 +1,5 @@
 package dev.yingzhou.app.ui.reader
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -8,7 +7,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -16,12 +14,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import dev.yingzhou.app.ui.YzChip
+import dev.yingzhou.app.ui.YzZoneChip
+import dev.yingzhou.app.ui.YzZoneSectionTitle
+import dev.yingzhou.app.ui.yzLiquidGlass
+import dev.yingzhou.app.ui.yzLiquidGlassPanel
 
 /**
- * 阅读内页统一层（53路D）：只服务 ui/reader，不改共享 Yz*。
- * 约定：页头 titleLarge+副题、分组 titleSmall+说明、选中实心+✓、
- * 可点行/按钮 ≥48dp、横屏内容限宽、空状态标题+原因+下一步。
+ * 阅读内页统一层：只服务 ui/reader，视觉委托四专区统一骨架
+ * （YzZoneSectionTitle/YzZoneChip/液态玻璃，哥哥 2026-12-26 四专区
+ * +海阔统一液态玻璃自有风格），不再阅读一套竖条标题/实心选中面。
+ * 约定：分组水痕标题+说明、选中玻璃金+✓、可点行/按钮 ≥48dp、
+ * 横屏内容限宽、空状态玻璃卡托字（壁纸上也看清）。
  */
 
 /** 选中标签统一加 ✓，已带 ✓ 不重复；未选中原样。 */
@@ -58,19 +61,18 @@ internal fun ReaderSectionHeader(
     modifier: Modifier = Modifier,
     trailing: @Composable (() -> Unit)? = null,
 ) {
-    val colors = MaterialTheme.colorScheme
+    // 标题行走四专区统一区块标题（水痕锚点+引线）；说明是整句解释，
+    // 不塞进标题行 note 被省略号截断，缩进对齐标题第二行完整显示。
     Row(modifier.fillMaxWidth().padding(top = 4.dp, bottom = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Box(Modifier.size(width = 3.dp, height = 16.dp)
-            .background(colors.primary, RoundedCornerShape(2.dp)))
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold, color = colors.onSurface,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            YzZoneSectionTitle(title)
             if (subtitle.isNotBlank()) Text(subtitle,
-                style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
-                maxLines = 2, overflow = TextOverflow.Ellipsis)
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(start = 22.dp, top = 1.dp))
         }
         trailing?.invoke()
     }
@@ -110,23 +112,27 @@ internal fun ReaderEmptyState(
     actionLabel: String = "",
     onAction: (() -> Unit)? = null,
 ) {
-    Column(modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 24.dp),
+    // 空状态托在液态玻璃卡上：壁纸透出区块、文字不直接压在壁纸上。
+    Column(modifier.fillMaxWidth()
+        .yzLiquidGlassPanel(MaterialTheme.colorScheme, RoundedCornerShape(16.dp))
+        .padding(horizontal = 24.dp, vertical = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(title, style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+            fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
+            color = MaterialTheme.colorScheme.onSurface)
         if (detail.isNotBlank()) Text(detail,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center)
         if (actionLabel.isNotBlank() && onAction != null) {
-            TextButton(onClick = onAction,
-                modifier = Modifier.heightIn(min = 48.dp)) { Text(actionLabel) }
+            dev.yingzhou.app.ui.YzPrimaryButton(actionLabel, onAction,
+                Modifier.heightIn(min = 48.dp))
         }
     }
 }
 
-/** 选中实心（YzChip 选中底）+ ✓ 的统一选择胶囊。 */
+/** 四专区统一 chip：选中玻璃金+✓（YzZoneChip 自带勾，不再拼 ✓ 双勾）。 */
 @Composable
 internal fun ReaderChoiceChip(
     label: String,
@@ -135,13 +141,14 @@ internal fun ReaderChoiceChip(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
-    YzChip(readerChoiceLabel(label, selected), selected = selected,
+    YzZoneChip(label, selected = selected,
         onClick = onClick, modifier = modifier, enabled = enabled)
 }
 
 /**
- * 统一选择行：选中实心 primary + ✓ + onPrimary，未选中静默底；
- * 整行 ≥56dp 可点，语义 selected 同步读屏。
+ * 统一选择行：选中玻璃金 + ✓ + onPrimary，未选中静默液态玻璃
+ * （随区块清晰度透壁纸，不再实心 primary/半透灰面）；整行 ≥56dp
+ * 可点，语义 selected 同步读屏。
  */
 @Composable
 internal fun ReaderChoiceRow(
@@ -157,15 +164,11 @@ internal fun ReaderChoiceRow(
     val content = if (selected) colors.onPrimary else colors.onSurface
     val sub = if (selected) colors.onPrimary.copy(alpha = .85f)
         else colors.onSurfaceVariant
-    Surface(
+    Box(
         modifier = modifier.fillMaxWidth()
             .semantics { this.selected = selected }
-            .clip(RoundedCornerShape(12.dp))
+            .yzLiquidGlass(colors, RoundedCornerShape(12.dp), selected = selected)
             .clickable(enabled = enabled, role = Role.RadioButton, onClick = onClick),
-        shape = RoundedCornerShape(12.dp),
-        color = if (selected) colors.primary
-            else colors.surfaceContainerLow.copy(alpha = .55f),
-        contentColor = content,
     ) {
         Row(Modifier.fillMaxWidth().heightIn(min = 56.dp)
             .padding(horizontal = 14.dp, vertical = 10.dp),

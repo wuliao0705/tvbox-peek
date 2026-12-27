@@ -13,18 +13,21 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.yingzhou.app.data.Vod
 import dev.yingzhou.app.player.PlaybackItem
+import dev.yingzhou.app.recommendation.EnrichedTitleDetail
 
 /**
- * 播放下半区（优化41 重做）：单流滚动，不再有选集/推荐/搜索
- * 三页签，也不再有独立行动条——正在播放、收藏、找片源全部并入
- * PlayerOverview 头部一处说清（旧版行动条与横幅/本集卡三处
- * 重复集名）。顺序：头部（标题/评分/简介/行动钮）→ 选集
- * （线路行并入）→ 演职/详情 → 推荐货架。搜索与全部选集是
- * 覆盖层；弹幕开关只在功能面板四宫格一处，本区不重复放。
+ * 播放下半区宿主：唯一沉浸样式（哥哥 2026-12-26 定，另一种
+ * 页签式与样式切换功能已删，存量页签式偏好强制沉浸）。
+ * [PlayerOverview] 单流滚动，找片源是覆盖层；播放器、进度、
+ * 当前线路/集都在本区之上（VideoPlayerPage 同一份状态）。
+ * 全部选集屏与人物页共用同一覆盖层。
  */
 @Composable
 fun PlayerInfoPane(
     item: PlaybackItem,
+    // 优化59 路C：详情补齐由播放页上提共用（横屏徽章行与下半区
+    // 同一份豆瓣/TMDB 数据），本区不再单独 enrich 一遍。
+    detail: EnrichedTitleDetail,
     selectedGroup: Int,
     selectedEpisode: Int,
     onSelect: (Int, Int) -> Unit,
@@ -44,19 +47,31 @@ fun PlayerInfoPane(
     onOpenSearchResult: (SourceSearchResult) -> Unit = {},
     onRefreshSearchSources: () -> Unit = {},
     onOpenDetail: (() -> Unit)? = null,
+    // 与播放页选集弹层共用同一份 TMDB 单集资料（播放页层拉取），
+    // 下半区选集卡/全部选集/弹层三处同图同简介，不各拉一份。
+    episodeInfos: dev.yingzhou.app.ui.detail.TmdbEpisodeInfos =
+        dev.yingzhou.app.ui.detail.TmdbEpisodeInfos(),
 ) {
-    // 详情补齐（豆瓣/TMDB）与播放并行加载，失败静默降级为站点数据，不挡选集播放。
-    val detail = dev.yingzhou.app.ui.detail.rememberTitleDetail(item.vod, "${item.sourceId}\u0000${item.vodId}")
+    // 选择只钳越界，绝不重置线路/集。
+    val selection = PlayerInterfaceStyleRules.preservedSelection(
+        group = selectedGroup,
+        episode = selectedEpisode,
+        episodeCounts = item.groups.map { it.episodes.size },
+    )
     var pane by rememberSaveable(item.sourceId, item.vodId) { mutableStateOf("info") }
     var person by remember(item.sourceId, item.vodId) {
         mutableStateOf<dev.yingzhou.app.recommendation.CastMember?>(null)
     }
     val searchContent = rememberSaveableStateHolder()
     BackHandler(person != null) { person = null }
-    BackHandler(person == null && pane != "info") { pane = "info" }
+    BackHandler(person == null && pane == "episodes") { pane = "info" }
+    BackHandler(
+        person == null && pane != "episodes" && pane != "info",
+    ) { pane = "info" }
     val openPerson: (dev.yingzhou.app.recommendation.CastMember) -> Unit = { person = it }
     val searchTitle: (String) -> Unit = { title ->
-        person = null; pane = "search"
+        person = null
+        pane = "search"
         onSearch(title, PlayerSearchScope.ALL, emptySet(), false)
     }
     Surface(modifier, color = Color.Transparent, contentColor = MaterialTheme.colorScheme.onSurface) {
@@ -65,13 +80,19 @@ fun PlayerInfoPane(
             dev.yingzhou.app.ui.detail.PersonDetailOverlay(
                 member = currentPerson, currentTitle = item.vod.vodName,
                 onSearchTitle = searchTitle, onBack = { person = null })
-        } else when (pane) {
-            "episodes" -> PlayerEpisodePanel(item.groups, selectedGroup, selectedEpisode,
+        } else if (pane == "episodes") {
+            // 全部选集新界面（施工59 路B）：下半区「全部选集」直达
+            // 列表/宫格屏，返回回下半区；点集同一 onSelect 起播。
+            dev.yingzhou.app.ui.selection.AllEpisodesScreen(
+                item.groups, selection.group, selection.episode,
                 onSelect = { group, episode -> onSelect(group, episode) },
-                onClose = { pane = "info" }, modifier = Modifier.fillMaxSize(),
-                form = dev.yingzhou.app.ui.upgrade20261224.SkeletonWiring.formFor(
-                    item.vod.typeName, item.vod.vodClass, item.vod.contentType,
-                    item.vod.vodRemarks, item.sourceKind))
+                onBack = { pane = "info" }, modifier = Modifier.fillMaxSize(),
+                title = item.vod.vodName,
+                remarks = item.vod.vodRemarks,
+                posterUrl = item.vod.vodBackdrop.ifBlank { item.vod.vodPic },
+                infos = episodeInfos.infos,
+                infoNote = episodeInfos.note)
+        } else when (pane) {
             "search" -> Column(Modifier.fillMaxSize()) {
                 Row(Modifier.fillMaxWidth()
                     .padding(start = dev.yingzhou.app.ui.YzSpace.page, end = 4.dp),
@@ -91,7 +112,7 @@ fun PlayerInfoPane(
                     }
                 }
             }
-            else -> PlayerOverview(item, detail, selectedGroup, selectedEpisode, onSelect,
+            else -> PlayerOverview(item, detail, selection.group, selection.episode, onSelect,
                 onAllEpisodes = { pane = "episodes" },
                 onSearchTitle = searchTitle,
                 onPerson = openPerson,
@@ -104,6 +125,7 @@ fun PlayerInfoPane(
                 onToggleFavorite = onToggleFavorite,
                 onSearchClick = { pane = "search" },
                 onOpenDetail = onOpenDetail,
+                episodeInfos = episodeInfos,
                 modifier = Modifier.fillMaxSize())
         }
     }

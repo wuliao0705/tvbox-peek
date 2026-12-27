@@ -185,7 +185,8 @@ internal fun ReaderTextPages(item: PlaybackItem, document: ResolvedDocument.Text
     zones: List<InkAction>, onAction: (InkAction) -> Unit, auto: Boolean, speed: Int, onStop: () -> Unit,
     onPreviousChapter: () -> Unit, onNextChapter: () -> Unit,
     onProgress: (Int, Int, Float) -> Unit, seekFraction: Float? = null,
-    onSeekHandled: () -> Unit = {}, onOffset: (Int) -> Unit = {}) {
+    onSeekHandled: () -> Unit = {}, onOffset: (Int) -> Unit = {},
+    pageJump: Int = 0, onPageJumpHandled: () -> Unit = {}) {
     val text = document.content
     val title = document.title.ifBlank { item.episodeName.ifBlank { item.title } }
     val count = item.groups.getOrNull(item.groupIndex)?.episodes?.size ?: 0
@@ -325,6 +326,15 @@ internal fun ReaderTextPages(item: PlaybackItem, document: ResolvedDocument.Text
                     }
                     first = false
                     onOffset(anchor)
+                }
+            }
+            // 音量键翻页：直接跳到目标页（1 起），左右翻页与上下滚动同口径。
+            LaunchedEffect(pageJump) {
+                if (pageJump > 0) {
+                    val index = (pageJump - 1).coerceIn(0, measured.lastIndex.coerceAtLeast(0))
+                    if (paged) pager.scrollToPage(index) else list.scrollToItem(index)
+                    anchor = ranges.getOrNull(index)?.start ?: anchor
+                    onPageJumpHandled()
                 }
             }
             LaunchedEffect(seekFraction) {

@@ -81,9 +81,9 @@ internal fun DiscoverControl(item: DiscoverItem, value: String?, enabled: Boolea
             OutlinedTextField(text, { text = it.take(500) }, label = { Text(item.label) },
                 trailingIcon = { IconButton({ action(text) }, enabled = enabled) { Icon(dev.yingzhou.app.ui.appGlyph("check"), "应用${item.title}") } },
                 visualTransformation = if (item.type == "password") PasswordVisualTransformation() else VisualTransformation.None,
-                singleLine = true, modifier = Modifier.widthIn(min = 160.dp, max = 280.dp), enabled = enabled, colors = yzOutlinedTextFieldColors(), shape = YzShape.prowControl)
+                singleLine = true, modifier = Modifier.widthIn(min = 160.dp, max = 280.dp), enabled = enabled, colors = yzOutlinedTextFieldColors(), shape = RoundedCornerShape(12.dp))
         }
-        else -> Surface(onClick = { action(null) }, enabled = enabled, shape = RoundedCornerShape(10.dp),
+        else -> Surface(onClick = { action(null) }, enabled = enabled, shape = RoundedCornerShape(12.dp),
             color = MaterialTheme.colorScheme.surfaceContainerLow,
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
             Box(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
@@ -106,7 +106,7 @@ internal fun DiscoverMenuSheet(items: List<DiscoverItem>, values: Map<String, St
     YzBottomSheet(onDismissRequest = dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().fillMaxHeight(.88f).navigationBarsPadding().padding(horizontal = 16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("发现分类与筛选", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                Text("发现分类与筛选", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 IconButton(onClick = refresh, enabled = enabled) { Icon(dev.yingzhou.app.ui.appGlyph("refresh"), "刷新发现菜单") }
                 IconButton(dismiss) { Icon(dev.yingzhou.app.ui.appGlyph("close"), "关闭发现菜单") }
             }

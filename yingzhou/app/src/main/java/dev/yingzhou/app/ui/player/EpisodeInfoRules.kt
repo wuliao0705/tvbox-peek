@@ -68,16 +68,4 @@ object EpisodeInfoRules {
         val title = raw.takeIf { it.isNotBlank() && it != fallback && it != "第${index + 1}集" }.orEmpty()
         return fallback to title
     }
-
-    /** 加载阶段步进：取址→解析→缓冲→出画，返回 (当前步 0..3, 进度 0..1)。 */
-    fun stageStep(stage: PlaybackLoadStage?): Pair<Int, Float> = when (stage) {
-        PlaybackLoadStage.DETAIL -> 0 to .18f
-        PlaybackLoadStage.RESOLVE, PlaybackLoadStage.SWITCH_LINE -> 1 to .45f
-        PlaybackLoadStage.STARTING -> 2 to .68f
-        PlaybackLoadStage.BUFFERING -> 2 to .82f
-        PlaybackLoadStage.WAITING_FRAME -> 3 to .94f
-        null -> 3 to 1f
-    }
-
-    val stageLabels = listOf("取址", "解析", "缓冲", "出画")
 }

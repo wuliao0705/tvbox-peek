@@ -3,15 +3,20 @@ package dev.yingzhou.app.ui.player
 import dev.yingzhou.app.data.PlayGroup
 import dev.yingzhou.app.player.PlaybackChainRules
 
-/** 点集到出画的加载阶段：每阶段都有人话文案，加载态不白屏不黑屏干等。 */
-enum class PlaybackLoadStage(val label: String, val hint: String) {
-    DETAIL("正在读取影片详情…", "向源站取选集与线路"),
-    RESOLVE("正在解析播放地址…", "取址/解析中，网盘与解析线可能较慢"),
-    SWITCH_LINE("正在换线路取址…", "当前线路不行，换一条同集线路"),
-    STARTING("正在启动播放器…", "地址已拿到，正在打开媒体"),
-    BUFFERING("正在缓冲…", "已连上源站，等数据够播"),
-    WAITING_FRAME("正在等待视频画面…", "声音/数据已到，等第一帧画面"),
+/**
+ * 点集到出画的内部加载阶段：只用于决定遮罩显隐与换线/取消入口，
+ * 不向用户展示取址/解析/缓冲/出画流程（哥哥定：起播只简洁加载）。
+ */
+enum class PlaybackLoadStage {
+    DETAIL, RESOLVE, SWITCH_LINE, STARTING, BUFFERING, WAITING_FRAME,
 }
+
+/**
+ * 加载呈现形态（哥哥定：点视频直接进播放界面，不要中间加载过程）：
+ * 加载中只在视频区内小指示，海报/当前画面与下方标题选集照常在；
+ * 只有真失败才在视频区内出问题面板。永不整页转圈、永不片名+线路黑区。
+ */
+enum class PlaybackLoadingPresentation { SMALL_INDICATOR, PROBLEM_PANEL }
 
 /** 纯函数：加载阶段推导、备选线路、亮度/音量手势换算（可单测）。 */
 object PlaybackLoadingRules {
@@ -45,12 +50,17 @@ object PlaybackLoadingRules {
             .sortedBy { PlaybackChainRules.lineRank(
                 groups[it].name, groups[it].episodes[episodeIndex].url) }
 
-    /** 等太久时给换线提示的门槛（秒）。 */
-    fun slowHint(elapsedSeconds: Long, hasAlternative: Boolean): String? = when {
-        elapsedSeconds < 12 -> null
-        hasAlternative -> "等得有点久，可点「换线」换一条线路试试"
-        else -> "等得有点久，源站可能较慢，可取消后重试"
-    }
+    /**
+     * 起播遮罩唯一文案：普通起播一律「正在加载…」，不分阶段；
+     * 只有带真实进度的覆盖文案（磁力下载进度/自动重试）才原样显示。
+     */
+    /** 加载中恒小指示；problem 非空才问题面板。stage 不影响形态。 */
+    fun presentation(problem: String?): PlaybackLoadingPresentation =
+        if (problem.isNullOrBlank()) PlaybackLoadingPresentation.SMALL_INDICATOR
+        else PlaybackLoadingPresentation.PROBLEM_PANEL
+
+    fun loadingLabel(stage: PlaybackLoadStage?, override: String?): String =
+        override?.takeIf { it.isNotBlank() } ?: "正在加载…"
 
     /**
      * 竖滑手势换算：上滑（dragPx 为负）增大。整屏高度滑满约等于全量程，

@@ -2,6 +2,7 @@ package dev.yingzhou.app.ui.player
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import dev.yingzhou.app.ui.YzMarqueeText
 import dev.yingzhou.app.ui.rememberYzTapHaptic
 import dev.yingzhou.app.ui.yzPressScale
 import androidx.compose.ui.draw.clip
@@ -12,7 +13,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -30,6 +38,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -50,6 +59,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.yingzhou.app.data.PlayGroup
+import dev.yingzhou.app.ui.selection.EpisodeCardRules
+import dev.yingzhou.app.ui.selection.EpisodeStillCard
 import dev.yingzhou.app.ui.selection.episodeDisplayLabel
 
 /**
@@ -150,21 +161,47 @@ object EpisodeLayoutRules {
     }
 }
 
-/** 全部选集面板：线路/分段/紧凑集区，宿主决定容器（内嵌页或对话框）。 */
+/**
+ * 全部选集面板（优化58 路3 统一）：播放弹层与详情全部选集共用同一
+ * 面板——线路行/分段行/集区一套实现，宿主只决定容器。
+ * 集区默认剧照卡网格（与详情/播放下半区同一 EpisodeStillCard，
+ * 无单集图落集号氛围卡不冒充），可切紧凑密度（数字格/文字行，
+ * 长剧快速定位）；stills 只传真单集图（集索引到 still），
+ * posterUrl 多集时被降级规则跳过、单集作氛围底。
+ * statusLabel 为当前集标记文案（播放页「正在播放」、详情
+ * 「播放中/续播」等由调用方判定），null 不标。
+ */
 @Composable
 fun PlayerEpisodePanel(
     groups: List<PlayGroup>, selectedGroup: Int, selectedEpisode: Int,
     onSelect: (Int, Int) -> Unit, onClose: () -> Unit, modifier: Modifier = Modifier,
+    title: String = "",
+    posterUrl: String = "",
+    stills: Map<Int, String> = emptyMap(),
+    episodeInfos: Map<Int, dev.yingzhou.app.ui.selection.AllEpisodeInfo> = emptyMap(),
+    episodeInfoNote: String = "",
+    statusLabel: String? = "正在播放",
+    resumeEpisode: Int? = null,
+    resumeFraction: Float? = null,
+    statusDetail: String = "",
+    onReload: (() -> Unit)? = null,
+    onFindSource: (() -> Unit)? = null,
     // 五形态骨架：选集单元高按形态（短剧 52 / 其余 56）；列数保留既有
     // 紧凑口径（EpisodeLayoutRules.gridColumns 封顶 8 列），不缩水。
     form: dev.yingzhou.app.ui.upgrade20261224.PlaybackForm =
         dev.yingzhou.app.ui.upgrade20261224.PlaybackForm.LONG_VIDEO_NATIVE,
 ) {
     val colors = MaterialTheme.colorScheme
-    var browseGroup by rememberSaveable(selectedGroup) { mutableIntStateOf(selectedGroup) }
+    var browseGroup by rememberSaveable(title, selectedGroup) { mutableIntStateOf(selectedGroup) }
     val safeGroup = browseGroup.coerceIn(0, groups.lastIndex.coerceAtLeast(0))
     val episodes = groups.getOrNull(safeGroup)?.episodes.orEmpty()
-    var segment by rememberSaveable(safeGroup, episodes.size) {
+    // TMDB 单集资料/续播进度只对当前播放线路成立：浏览其他线路时
+    // 按同索引套用会串集图/简介/进度，整组停用只显站源集名。
+    val browsingSelected = safeGroup == selectedGroup
+    val visibleInfos = if (browsingSelected) episodeInfos else emptyMap()
+    val visibleStills = if (browsingSelected) stills else emptyMap()
+    val visibleResumeEpisode = if (browsingSelected) resumeEpisode else null
+    var segment by rememberSaveable(title, safeGroup, episodes.size) {
         mutableIntStateOf(
             if (safeGroup == selectedGroup) EpisodeLayoutRules.segmentOf(selectedEpisode) else 0,
         )
@@ -179,6 +216,52 @@ fun PlayerEpisodePanel(
     val range = EpisodeLayoutRules.segmentRange(episodes.size, segment)
     val segmentEpisodes = if (range.isEmpty()) emptyList() else episodes.subList(range.first, range.last + 1)
     val rows = EpisodeLayoutRules.useRows(segmentEpisodes.map { it.name })
+    // 密度：默认剧照卡，可切紧凑（数字格/行）；切换不丢线路/分段位置。
+    var cardMode by rememberSaveable(title) { mutableIntStateOf(1) }
+    // 正倒序只改展示顺序，原始索引仍是唯一播放依据（详情旧面板同口径）。
+    var descending by rememberSaveable(title) { mutableIntStateOf(0) }
+    val orderedIndices = if (range.isEmpty()) {
+        emptyList()
+    } else if (descending == 1) {
+        range.reversed().toList()
+    } else {
+        range.toList()
+    }
+    val selectedPosition = if (safeGroup == selectedGroup) {
+        orderedIndices.indexOf(selectedEpisode).coerceAtLeast(0)
+    } else {
+        0
+    }
+    // 全部选集新界面（施工59 路B）：弹层内页切换，详情/播放
+    // 两处入口共用；返回回本面板，点集仍走同一 onSelect 起播。
+    // 不用 rememberSaveable：关弹层再开必须回选集面板，
+    // 不能直接停在上一回的全部选集内页。
+    var showAllEpisodes by remember(title) { mutableIntStateOf(0) }
+    if (showAllEpisodes == 1) {
+        dev.yingzhou.app.ui.selection.AllEpisodesScreen(
+            groups = groups,
+            selectedGroup = selectedGroup,
+            selectedEpisode = selectedEpisode,
+            onSelect = onSelect,
+            onBack = { showAllEpisodes = 0 },
+            modifier = modifier,
+            title = title,
+            posterUrl = posterUrl,
+            infos = episodeInfos.ifEmpty {
+                stills.mapValues { (_, still) ->
+                    dev.yingzhou.app.ui.selection.AllEpisodeInfo(stillUrl = still)
+                }
+            },
+            infoNote = episodeInfoNote,
+            statusLabel = statusLabel,
+            resumeEpisode = resumeEpisode,
+            resumeFraction = resumeFraction,
+            initialGroup = safeGroup,
+            onReload = onReload,
+            onFindSource = onFindSource,
+        )
+        return
+    }
     Column(modifier.fillMaxSize()) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = dev.yingzhou.app.ui.YzSpace.page, end = 4.dp),
@@ -186,18 +269,106 @@ fun PlayerEpisodePanel(
         ) {
             Column(Modifier.weight(1f)) {
                 Text(
-                    "选集", fontSize = 19.sp, lineHeight = 24.sp,
+                    "选集", fontSize = 17.sp, lineHeight = 22.sp,
                     fontWeight = FontWeight.Bold,
                 )
-                Text(
+                // 当前集长名+状态单向跑马灯看完整，不截断。
+                YzMarqueeText(
                     "共 ${episodes.size} 集" +
                         episodes.getOrNull(selectedEpisode)
-                            ?.takeIf { safeGroup == selectedGroup }
-                            ?.let { " · 正在播放 ${it.name}" }.orEmpty(),
+                            ?.takeIf { safeGroup == selectedGroup && statusLabel != null }
+                            ?.let { " · $statusLabel ${it.name}" +
+                                if (statusDetail.isNotBlank()) " · $statusDetail" else "" }.orEmpty(),
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth(),
                 )
+            }
+            if (episodes.size > 1) {
+                // 全部选集入口（施工59 路B）：进列表/宫格新界面。
+                val allInteraction = remember { MutableInteractionSource() }
+                Surface(
+                    onClick = { showAllEpisodes = 1 },
+                    interactionSource = allInteraction,
+                    shape = episodePillShape,
+                    color = colors.primary,
+                    contentColor = colors.onPrimary,
+                    modifier = Modifier.heightIn(min = 48.dp)
+                        .yzPressScale(allInteraction, .94f)
+                        .semantics {
+                            contentDescription = "全部选集，共 ${episodes.size} 集"
+                        },
+                ) {
+                    Box(
+                        Modifier.padding(horizontal = 9.dp, vertical = 7.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            "全部选集 ›",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1, softWrap = false,
+                        )
+                    }
+                }
+                Spacer(Modifier.width(8.dp))
+                val orderInteraction = remember { MutableInteractionSource() }
+                Surface(
+                    onClick = { descending = if (descending == 1) 0 else 1 },
+                    interactionSource = orderInteraction,
+                    shape = episodePillShape,
+                    color = colors.surfaceContainerHigh,
+                    contentColor = colors.onSurfaceVariant,
+                    modifier = Modifier.heightIn(min = 48.dp)
+                        .yzPressScale(orderInteraction, .94f)
+                        .semantics {
+                            contentDescription = if (descending == 1) {
+                                "切换为正序选集"
+                            } else {
+                                "切换为倒序选集"
+                            }
+                        },
+                ) {
+                    Box(
+                        Modifier.padding(horizontal = 9.dp, vertical = 7.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            if (descending == 1) "倒序" else "正序",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                }
+                Spacer(Modifier.width(8.dp))
+                val densityInteraction = remember { MutableInteractionSource() }
+                Surface(
+                    onClick = { cardMode = if (cardMode == 1) 0 else 1 },
+                    interactionSource = densityInteraction,
+                    shape = episodePillShape,
+                    color = colors.surfaceContainerHigh,
+                    contentColor = colors.onSurfaceVariant,
+                    modifier = Modifier.heightIn(min = 48.dp)
+                        .yzPressScale(densityInteraction, .94f)
+                        .semantics {
+                            contentDescription = if (cardMode == 1) {
+                                "切换为紧凑选集"
+                            } else {
+                                "切换为剧照卡选集"
+                            }
+                        },
+                ) {
+                    Box(
+                        Modifier.padding(horizontal = 9.dp, vertical = 7.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            if (cardMode == 1) "紧凑" else "剧照卡",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                }
             }
             val closeInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
             IconButton(onClick = onClose, interactionSource = closeInteraction,
@@ -216,55 +387,160 @@ fun PlayerEpisodePanel(
             }
         }
         EpisodeSegmentRow(episodes.size, segment) { segment = it }
+        // 单集资料还没到/拉不到时明说原因，不让 E01 占位无声无息
+        // 冒充没图没简介（2026-12-26 真机：选集卡有图、弹层占位）。
+        if (browsingSelected && episodeInfos.isEmpty() && episodeInfoNote.isNotBlank()) Text(
+            episodeInfoNote,
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.onSurfaceVariant,
+            modifier = Modifier.padding(
+                horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 2.dp))
         Spacer(Modifier.height(2.dp))
         if (episodes.isEmpty()) {
-            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+            Column(
+                Modifier.fillMaxWidth().weight(1f).padding(20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
                 Text(
-                    "当前线路暂无选集", Modifier.padding(20.dp),
+                    "当前线路暂无选集",
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.onSurfaceVariant,
                 )
+                if (onReload != null || onFindSource != null) {
+                    Spacer(Modifier.height(12.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (onReload != null) Surface(
+                            onClick = onReload, shape = episodePillShape,
+                            color = colors.primary, contentColor = colors.onPrimary,
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) {
+                            Box(
+                                Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+                                contentAlignment = Alignment.Center,
+                            ) { Text("重新加载", fontWeight = FontWeight.SemiBold) }
+                        }
+                        if (onFindSource != null) Surface(
+                            onClick = onFindSource, shape = episodePillShape,
+                            color = colors.surfaceContainerHigh,
+                            contentColor = colors.onSurface,
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) {
+                            Box(
+                                Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+                                contentAlignment = Alignment.Center,
+                            ) { Text("找其他片源", fontWeight = FontWeight.SemiBold) }
+                        }
+                    }
+                }
             }
         } else if (episodes.size == 1) {
-            // 单集与详情页一致只占一个紧凑小格（旧版非数字单集走整行、
-            // 数字单集只占六分之一宽，两处不一致）。
+            // 单集也走同一集卡（海报作氛围底，不再小格/整行两样）。
             val episode = episodes[0]
             Box(
                 Modifier.fillMaxWidth().weight(1f)
                     .padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 10.dp),
                 contentAlignment = Alignment.TopStart,
             ) {
-                EpisodeCell(
-                    name = episode.name, index = 0,
-                    selected = safeGroup == selectedGroup && selectedEpisode == 0,
+                EpisodeStillCard(
+                    episodeNumber = 1,
+                    name = visibleInfos[0]?.title?.ifBlank { episode.name } ?: episode.name,
+                    titleForAmbient = title,
+                    stillUrl = visibleInfos[0]?.stillUrl?.ifBlank { visibleStills[0].orEmpty() } ?: visibleStills[0].orEmpty(),
+                    overview = visibleInfos[0]?.overview.orEmpty(),
+                    posterUrl = posterUrl,
+                    posterShared = false,
+                    highlighted = safeGroup == selectedGroup && selectedEpisode == 0,
+                    tag = when {
+                        episode.url.isBlank() -> "不可播"
+                        safeGroup == selectedGroup && selectedEpisode == 0 -> statusLabel
+                        else -> null
+                    },
+                    progressFraction = if (visibleResumeEpisode == 0) resumeFraction else null,
                     enabled = episode.url.isNotBlank(),
                     onClick = { onSelect(safeGroup, 0) },
-                    modifier = Modifier.width(120.dp),
-                    minHeightDp = dev.yingzhou.app.ui.upgrade20261224.PlayerSkeleton
-                        .episodeCellHeightDp(form),
+                    modifier = Modifier.width(168.dp),
                 )
+            }
+        } else if (cardMode == 1) {
+            // 剧照卡网格：分段内最多 30 张，LazyColumn 按行虚拟化，
+            // 打开定位当前集行；卡图按需加载（Coil）。
+            BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+                val columns = EpisodeCardRules.gridColumns(
+                    maxWidth.value - dev.yingzhou.app.ui.YzSpace.page.value * 2)
+                val cardState = rememberLazyListState()
+                LaunchedEffect(
+                    safeGroup, selectedGroup, segment, selectedEpisode,
+                    episodes.size, columns, descending,
+                ) {
+                    cardState.scrollToItem(selectedPosition / columns)
+                }
+                LazyColumn(
+                    Modifier.fillMaxSize(), state = cardState,
+                    contentPadding = PaddingValues(
+                        horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    val chunked = orderedIndices.chunked(columns)
+                    items(chunked.size, key = { it }) { rowIndex ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            chunked[rowIndex].forEach { index ->
+                                val episode = episodes[index]
+                                val isCurrent = safeGroup == selectedGroup &&
+                                    index == selectedEpisode
+                                EpisodeStillCard(
+                                    episodeNumber = index + 1,
+                                    name = visibleInfos[index]?.title?.ifBlank { episode.name } ?: episode.name,
+                                    titleForAmbient = title,
+                                    stillUrl = visibleInfos[index]?.stillUrl?.ifBlank { visibleStills[index].orEmpty() } ?: visibleStills[index].orEmpty(),
+                                    overview = visibleInfos[index]?.overview.orEmpty(),
+                                    metaLine = listOf(visibleInfos[index]?.airDateLabel.orEmpty(), visibleInfos[index]?.runtimeLabel.orEmpty()).filter { it.isNotBlank() }.joinToString(" · "),
+                                    posterUrl = posterUrl,
+                                    posterShared = true,
+                                    highlighted = isCurrent,
+                                    tag = when {
+                                        episode.url.isBlank() -> "不可播"
+                                        isCurrent -> statusLabel
+                                        else -> null
+                                    },
+                                    progressFraction = if (index == visibleResumeEpisode) {
+                                        resumeFraction
+                                    } else {
+                                        null
+                                    },
+                                    enabled = episode.url.isNotBlank(),
+                                    onClick = { onSelect(safeGroup, index) },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                            repeat(columns - chunked[rowIndex].size) {
+                                Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
             }
         } else if (rows) {
             val listState = rememberLazyListState()
-            LaunchedEffect(safeGroup, selectedGroup, segment, selectedEpisode, episodes.size) {
-                listState.scrollToItem(EpisodeLayoutRules.scrollTarget(
-                    safeGroup == selectedGroup, selectedEpisode, range))
+            LaunchedEffect(
+                safeGroup, selectedGroup, segment, selectedEpisode,
+                episodes.size, descending,
+            ) {
+                listState.scrollToItem(selectedPosition)
             }
             LazyColumn(
                 Modifier.fillMaxWidth().weight(1f), state = listState,
                 contentPadding = PaddingValues(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                itemsIndexed(
-                    segmentEpisodes,
-                    key = { offset, _ -> range.first + offset },
-                ) { offset, episode ->
-                    val index = range.first + offset
+                items(orderedIndices, key = { it }) { index ->
+                    val episode = episodes[index]
                     Column {
                         EpisodeRow(
                             index = index, name = episode.name,
                             selected = safeGroup == selectedGroup && index == selectedEpisode,
                             enabled = episode.url.isNotBlank(),
+                            selectedTag = statusLabel,
                             onClick = { onSelect(safeGroup, index) },
                         )
                     }
@@ -285,25 +561,25 @@ fun PlayerEpisodePanel(
                 val gridState = rememberLazyListState()
                 LaunchedEffect(
                     safeGroup, selectedGroup, segment, selectedEpisode,
-                    episodes.size, columns,
+                    episodes.size, columns, descending,
                 ) {
-                    gridState.scrollToItem(EpisodeLayoutRules.gridRowTarget(
-                        safeGroup == selectedGroup, selectedEpisode, range, columns))
+                    gridState.scrollToItem(selectedPosition / columns)
                 }
                 LazyColumn(
                     Modifier.fillMaxSize(), state = gridState,
                     contentPadding = PaddingValues(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    val chunked = segmentEpisodes.chunked(columns)
+                    val chunked = orderedIndices.chunked(columns)
                     items(chunked.size, key = { it }) { rowIndex ->
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            chunked[rowIndex].forEachIndexed { col, episode ->
-                                val index = range.first + rowIndex * columns + col
+                            chunked[rowIndex].forEach { index ->
+                                val episode = episodes[index]
                                 EpisodeCell(
                                     name = episode.name, index = index,
                                     selected = safeGroup == selectedGroup && index == selectedEpisode,
                                     enabled = episode.url.isNotBlank(),
+                                    selectedTag = statusLabel,
                                     onClick = { onSelect(safeGroup, index) },
                                     modifier = Modifier.weight(1f),
                                     minHeightDp = dev.yingzhou.app.ui.upgrade20261224
@@ -343,25 +619,26 @@ internal fun EpisodeSegmentRow(total: Int, segment: Int, onSegment: (Int) -> Uni
                 // 次选中：实心主色无徽标，不与线路/当前集抢层级；
                 // 未选不透明底，抽屉内不透底。
                 color = if (selected) {
-                    MaterialTheme.colorScheme.primary
+                    MaterialTheme.colorScheme.primaryContainer
                 } else {
                     MaterialTheme.colorScheme.surfaceContainerHigh
                 },
                 contentColor = if (selected) {
-                    MaterialTheme.colorScheme.onPrimary
+                    MaterialTheme.colorScheme.onPrimaryContainer
                 } else {
                     MaterialTheme.colorScheme.onSurfaceVariant
                 },
-                // 优化53：分段 pill 视觉高即触控高 48（旧 36 靠最小
-                // 交互尺寸撑触控、视觉与线路 pill 不齐）。
-                modifier = Modifier.heightIn(min = PlayerFunctionLayoutRules
+                // pill 视觉紧凑 38，触控区撑到 48（PILL_TOUCH_MIN_HEIGHT）：
+                // 视觉不变大、点按不缩水，与线路 pill 同规格。
+                modifier = Modifier.minimumInteractiveComponentSize()
+                    .heightIn(min = PlayerFunctionLayoutRules
                     .SEGMENT_PILL_MIN_HEIGHT.dp).yzPressScale(interaction, .94f).semantics {
                     this.selected = selected
                     contentDescription = "第 ${EpisodeLayoutRules.segmentLabel(total, index)} 集"
                 },
             ) {
                 Box(
-                    Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                    Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
@@ -400,21 +677,23 @@ internal fun PlayerSourceRow(groups: List<PlayGroup>, selected: Int, onSelect: (
                 interactionSource = interaction,
                 shape = episodePillShape,
                 color = if (isSelected) {
-                    MaterialTheme.colorScheme.primary
+                    MaterialTheme.colorScheme.primaryContainer
                 } else {
                     MaterialTheme.colorScheme.surfaceContainerHigh
                 },
                 contentColor = if (isSelected) {
-                    MaterialTheme.colorScheme.onPrimary
+                    MaterialTheme.colorScheme.onPrimaryContainer
                 } else {
                     MaterialTheme.colorScheme.onSurface
                 },
-                modifier = Modifier.heightIn(min = PlayerFunctionLayoutRules
+                // 同分段 pill：视觉 38 紧凑，触控区撑到 48。
+                modifier = Modifier.minimumInteractiveComponentSize()
+                    .heightIn(min = PlayerFunctionLayoutRules
                     .SOURCE_PILL_MIN_HEIGHT.dp).yzPressScale(interaction, .96f)
                     .semantics { this.selected = isSelected },
             ) {
                 Row(
-                    Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(7.dp),
                 ) {
@@ -422,12 +701,15 @@ internal fun PlayerSourceRow(groups: List<PlayGroup>, selected: Int, onSelect: (
                     if (isSelected) Icon(
                         dev.yingzhou.app.ui.appGlyph("check"), null,
                         Modifier.size(16.dp),
-                        tint = MaterialTheme.colorScheme.onPrimary)
-                    Text(
+                        tint = MaterialTheme.colorScheme.primary)
+                    // 长线路名限宽跑马灯，集数徽标不被挤走。
+                    YzMarqueeText(
                         group.name.ifBlank { "线路${index + 1}" },
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        color = if (isSelected)
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        else MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.widthIn(max = 160.dp),
                     )
                     if (group.episodes.isNotEmpty()) Text(
@@ -435,7 +717,7 @@ internal fun PlayerSourceRow(groups: List<PlayGroup>, selected: Int, onSelect: (
                         fontFamily = FontFamily.Monospace,
                         style = MaterialTheme.typography.labelSmall,
                         color = if (isSelected) {
-                            MaterialTheme.colorScheme.onPrimary.copy(alpha = .78f)
+                            MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = .78f)
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .85f)
                         },
@@ -466,9 +748,9 @@ internal fun EpisodeCell(
         onClick = { tapHaptic(); onClick() }, enabled = enabled,
         interactionSource = interaction,
         shape = episodeCellShape,
-        color = if (selected) colors.primary else colors.surfaceContainerHigh,
+        color = if (selected) colors.primaryContainer else colors.surfaceContainerHigh,
         contentColor = when {
-            selected -> colors.onPrimary
+            selected -> colors.onPrimaryContainer
             !enabled -> colors.outline
             else -> colors.onSurface
         },
@@ -494,10 +776,10 @@ internal fun EpisodeCell(
                 Modifier.align(Alignment.TopEnd).padding(3.dp)
                     .size(16.dp)
                     .clip(androidx.compose.foundation.shape.CircleShape)
-                    .background(colors.onPrimary),
+                    .background(colors.primary),
                 contentAlignment = Alignment.Center) {
                 Icon(dev.yingzhou.app.ui.appGlyph("check"), null,
-                    Modifier.size(11.dp), tint = colors.primary)
+                    Modifier.size(11.dp), tint = colors.onPrimary)
             }
         }
     }
@@ -523,10 +805,10 @@ internal fun EpisodeRow(
         shape = episodeCellShape,
         // 优化53：当前集行实心主色（旧 12% 浅底与集格实心两套语言），
         // 未选不透明容器底，行高与单选行统一 56。
-        color = if (selected) colors.primary
+        color = if (selected) colors.primaryContainer
             else colors.surfaceContainerLow,
         contentColor = when {
-            selected -> colors.onPrimary
+            selected -> colors.onPrimaryContainer
             !enabled -> colors.outline
             else -> colors.onSurface
         },
@@ -549,20 +831,20 @@ internal fun EpisodeRow(
                 fontFamily = FontFamily.Monospace,
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.Bold,
-                color = if (selected) colors.onPrimary else colors.onSurfaceVariant,
+                color = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
                 modifier = Modifier.width(34.dp),
             )
-            Text(
+            YzMarqueeText(
                 name.ifBlank { "第 ${index + 1} 集" },
-                Modifier.weight(1f),
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                maxLines = 2, overflow = TextOverflow.Ellipsis,
+                color = when { selected -> colors.onPrimaryContainer; !enabled -> colors.outline; else -> colors.onSurface },
+                modifier = Modifier.weight(1f),
             )
             if (selected && selectedTag != null) {
                 Spacer(Modifier.width(8.dp))
-                Surface(shape = episodePillShape, color = colors.onPrimary,
-                    contentColor = colors.primary) {
+                Surface(shape = episodePillShape, color = colors.primary,
+                    contentColor = colors.onPrimary) {
                     Text(
                         "✓ $selectedTag",
                         Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
@@ -580,6 +862,71 @@ internal fun EpisodeRow(
                     maxLines = 1, softWrap = false,
                 )
             }
+        }
+    }
+}
+
+/**
+ * 选集弹层唯一宿主（优化58 路3）：详情全部选集与播放选集共用。
+ * 竖屏走共享 YzBottomSheet（可下滑拖拽关闭、高占比 85% 留画面头），
+ * 横屏走右侧抽屉 Dialog（宽走统一面板规则、不退全屏、不盖中央）；
+ * 两处遮罩/表面/圆角/高度不再各一份。内容恒为 PlayerEpisodePanel。
+ */
+@Composable
+fun EpisodeSheetHost(
+    onDismiss: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    val landscape = androidx.compose.ui.platform.LocalConfiguration.current
+        .orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+    if (!landscape) {
+        dev.yingzhou.app.ui.YzBottomSheet(onDismissRequest = onDismiss,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+            Box(
+                Modifier.fillMaxWidth()
+                    .fillMaxHeight(
+                        PlayerFunctionLayoutRules.PORTRAIT_EPISODE_SHEET_FRACTION)
+                    .navigationBarsPadding(),
+            ) { content() }
+        }
+        return
+    }
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(
+            usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            Box(
+                Modifier.fillMaxSize()
+                    .background(
+                        androidx.compose.ui.graphics.Color.Black.copy(
+                            alpha = PlayerFunctionLayoutRules.SCRIM_ALPHA))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onDismiss,
+                    ),
+            )
+            Surface(
+                Modifier.align(Alignment.CenterEnd)
+                    .width(
+                        PlayerFunctionLayoutRules
+                            .landscapeInnerPanelWidthDp(maxWidth.value).dp)
+                    .fillMaxHeight(PlayerFunctionLayoutRules
+                        .LANDSCAPE_PANEL_HEIGHT_FRACTION)
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                    .imePadding()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null, onClick = {})
+                    .playerPanelSurface(MaterialTheme.colorScheme,
+                        RoundedCornerShape(18.dp)),
+                shape = RoundedCornerShape(18.dp),
+                color = androidx.compose.ui.graphics.Color.Transparent,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                tonalElevation = 2.dp, shadowElevation = 12.dp,
+            ) { content() }
         }
     }
 }

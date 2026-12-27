@@ -59,16 +59,19 @@ internal fun ReaderImagePages(item: PlaybackItem, document: ResolvedDocument.Ima
                 else ReaderProgressStore.Position(list.firstVisibleItemIndex.coerceIn(pages.indices), list.firstVisibleItemScrollOffset) }
                 .distinctUntilChanged().collect { active = it; store.save(item, it); onProgress(it.index + 1, pages.size) }
         }
-        // Only two neighbors, cancelled on movement/chapter disposal; visible work promotes a shared request.
+        // 漫画懒加载（哥哥 2026-12-26：不要一次性加载完会卡）：只载当前页，
+        // 邻页顺序预取 下1→上1→下2（不并发抢当前页带宽），滚动/翻页即取消
+        // 旧预取；解码尺寸与缓存上限在 ReaderImageCache（宽≤2048、像素≤800万，
+        // 内存28MB/字节12MB/磁盘96MB LRU）。LazyColumn/HorizontalPager 本身
+        // 只组合可见页，整话图片从不一次全载。
         LaunchedEffect(item.sourceKey, item.identity, current, pages) {
             delay(180)
-            supervisorScope {
-                listOf(current + 1, current + 2).filter { it in pages.indices }.forEach { index ->
-                    launch { try { repo.imageBitmap(item, pages[index], prefetch = true) }
-                        catch (e: CancellationException) { throw e }
-                        catch (_: Exception) { /* Visible page retains its normal error/retry UI. */ } }
+            listOf(current + 1, current - 1, current + 2)
+                .filter { it in pages.indices }.forEach { index ->
+                    try { repo.imageBitmap(item, pages[index], prefetch = true) }
+                    catch (e: CancellationException) { throw e }
+                    catch (_: Exception) { /* Visible page retains its normal error/retry UI. */ }
                 }
-            }
         }
         LaunchedEffect(jumpPage) {
             if (jumpPage > 0) {
@@ -186,7 +189,9 @@ private fun ReaderImage(item: PlaybackItem, url: String, index: Int, repo: Reade
 /** Repository messages contain no URLs; unexpected exception messages may contain signed credentials. */
 internal fun imageDiagnostic(error: Exception): String = when (error) {
     is ReaderException -> {
-        val message = error.message.orEmpty().take(180)
+        // 本地路径不露出：错误信息里的 /data/user/0/... 抹掉再显示。
+        val message = error.message.orEmpty()
+            .replace(Regex("/data/\\S+"), "本地文件").take(180)
         when {
             "HTTP 401" in message || "HTTP 403" in message -> "$message；可重试本话刷新源地址"
             "HTTP 404" in message -> "$message；该图片可能已移除，可跳过本张"

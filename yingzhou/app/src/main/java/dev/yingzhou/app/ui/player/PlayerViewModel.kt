@@ -238,57 +238,83 @@ class PlayerViewModel : ViewModel() {
         _search.value = _search.value.copy(loading = true, cancelled = false, error = null, groups = loadingGroups,
             hasMoreSources = searchQueue.isNotEmpty())
         val keyword = _search.value.keyword
+        // 本批缓存键在开批时定格：finally 写缓存只认这一批的键，
+        // 不被随后新搜索改写的 searchCacheKey 串走。
+        val batchCacheKey = searchCacheKey
         searchJob = viewModelScope.launch {
+            // 本批是否仍是当前搜索：代次+关键词双认。所有发布都在
+            // 锁内复核——锁外先查再等锁的窗口里新搜索可能已换词，
+            // 旧批结果若照样发布就会把上一词的结果串进新词页面。
+            fun isCurrent() = request == searchGeneration && _search.value.keyword == keyword
             try {
                 // 回调来自 IO 并发线程：合并加锁防竞态，发布 250ms 节流
                 // （旧版逐源直写状态，播放页随每个结果高频重组）；尾巴在 finally 刷出。
                 var pending: List<SourceSearchGroup>? = null
                 var lastPublishMs = 0L
                 searchResolver.batch(sources, keyword, searchQuick, pages) { result ->
-                    if (request == searchGeneration) synchronized(searchPublishLock) {
-                        val base = pending ?: _search.value.groups
-                        val groups = base.map { previous ->
-                            if (previous.source.id != result.source.id) previous else if (result.error != null)
-                                previous.copy(loading = false, error = result.error)
-                            else {
-                                // 组内按标题贴近关键词排序（精确>前缀>包含>其他，
-                                // 同级保原序）；续页新到的精确命中也能升到组首。
-                                val merged = dev.yingzhou.app.ui.search.sortSearchResultsByTitle(
-                                    keyword,
-                                    (previous.items + result.items).distinctBy { it.key })
-                                result.copy(items = merged, hasMore = result.hasMore &&
-                                    (previous.page == 0 || merged.size > previous.items.size))
+                    synchronized(searchPublishLock) {
+                        if (isCurrent()) {
+                            val base = pending ?: _search.value.groups
+                            val groups = base.map { previous ->
+                                if (previous.source.id != result.source.id) previous else if (result.error != null)
+                                    previous.copy(loading = false, error = result.error)
+                                else {
+                                    // 组内按标题贴近关键词排序（精确>前缀>包含>其他，
+                                    // 同级保原序）；续页新到的精确命中也能升到组首。
+                                    val merged = dev.yingzhou.app.ui.search.sortSearchResultsByTitle(
+                                        keyword,
+                                        (previous.items + result.items).distinctBy { it.key })
+                                    result.copy(items = merged, hasMore = result.hasMore &&
+                                        (previous.page == 0 || merged.size > previous.items.size))
+                                }
+                            }
+                            pending = groups
+                            val now = System.currentTimeMillis()
+                            if (now - lastPublishMs >= 250) {
+                                lastPublishMs = now
+                                _search.value = _search.value.copy(groups = groups,
+                                    searched = groups.count { !it.loading })
                             }
                         }
-                        pending = groups
-                        val now = System.currentTimeMillis()
-                        if (now - lastPublishMs >= 250) {
-                            lastPublishMs = now
+                    }
+                }
+                synchronized(searchPublishLock) {
+                    if (isCurrent()) {
+                        pending?.let { groups ->
                             _search.value = _search.value.copy(groups = groups,
                                 searched = groups.count { !it.loading })
                         }
                     }
                 }
-                synchronized(searchPublishLock) {
-                    pending?.let { groups ->
-                        _search.value = _search.value.copy(groups = groups,
-                            searched = groups.count { !it.loading })
-                    }
-                }
             } catch (e: CancellationException) { throw e }
-            catch (_: Exception) { if (request == searchGeneration) _search.value = _search.value.copy(error = "本批搜索失败，请重试") }
+            catch (_: Exception) {
+                synchronized(searchPublishLock) {
+                    if (isCurrent()) _search.value = _search.value.copy(error = "本批搜索失败，请重试")
+                }
+            }
             finally {
-                if (request == searchGeneration) {
-                    _search.value = _search.value.copy(loading = false,
-                        groups = _search.value.groups.map { if (it.loading) it.copy(loading = false, error = "搜索未完成，可重试") else it })
-                    // 自动连批：一次搜索流式搜完所有来源，不再让用户逐批点“搜索下一批”（旧版卡顿感主因）。
-                    // 结果逐组增量上屏，随时可取消；队列空了才写缓存。
-                    if (searchQueue.isNotEmpty() && !_search.value.cancelled) searchMore()
-                    else if (!_search.value.cancelled && searchCacheKey.isNotEmpty() &&
-                        _search.value.groups.isNotEmpty() && _search.value.groups.none { it.loading }) {
-                        searchCache[searchCacheKey] = _search.value.groups
+                // 收尾同样锁内复核：旧批 finally 不得把新搜索的
+                // loading 打掉、给新组标错、或替新搜索连批/写缓存。
+                var chainMore = false
+                synchronized(searchPublishLock) {
+                    if (isCurrent()) {
+                        _search.value = _search.value.copy(loading = false,
+                            groups = _search.value.groups.map { if (it.loading) it.copy(loading = false, error = "搜索未完成，可重试") else it })
+                        // 自动连批：一次搜索流式搜完所有来源，不再让用户逐批点“搜索下一批”（旧版卡顿感主因）。
+                        // 结果逐组增量上屏，随时可取消；队列空了才写缓存。
+                        if (searchQueue.isNotEmpty() && !_search.value.cancelled) chainMore = true
+                        else if (!_search.value.cancelled && batchCacheKey.isNotEmpty() &&
+                            batchCacheKey == searchCacheKey &&
+                            _search.value.groups.isNotEmpty() &&
+                            _search.value.groups.none { it.loading } &&
+                            // 含失败源的结果不进缓存：同词重搜要真重试失败源，
+                            // 不能把上次的失败当完整结果直接端回来。
+                            _search.value.groups.none { it.error != null }) {
+                            searchCache[batchCacheKey] = _search.value.groups
+                        }
                     }
                 }
+                if (chainMore && request == searchGeneration) searchMore()
             }
         }
     }
@@ -409,6 +435,9 @@ class PlayerViewModel : ViewModel() {
     /** Bind a browse-only snapshot for the standalone search screen; never starts playback. */
     fun attachSearchCatalog(snapshot: RecommendationSnapshot, sources: List<SearchSource>) {
         cancelSearch()
+        // 目录/身份换代后旧缓存作废：源 id 相同但接口配置已变时，
+        // 同词重搜不能端回旧配置的结果。
+        searchCache.clear(); searchCacheKey = ""
         val placeholder = PlaybackItem("", "", PlayerData(), snapshot.sourceId, "", 0, 0, "", 0,
             Vod(), emptyList(), snapshot.extend, "", snapshot.pythonPath, snapshot.site, snapshot.kind)
         recommendationAnchor = placeholder
@@ -608,19 +637,26 @@ class PlayerViewModel : ViewModel() {
         }
     }
 
-    private fun offerDirectory(gen: Long, vod: Vod, groups: List<PlayGroup>, origin: RecommendationSnapshot): Boolean {
+    private fun offerDirectory(gen: Long, vod: Vod, groups: List<PlayGroup>, origin: RecommendationSnapshot,
+        groupIndex: Int = -1, episodeIndex: Int = -1): Boolean {
         val type = dev.yingzhou.app.reader.ReaderEntryRules.kind(vod, groups,
             origin.pythonPath.ifBlank { origin.site?.name.orEmpty() })
         if (type == ContentKind.VIDEO) return false
         if (gen != generation) return true
         loadedSourceId = origin.sourceId; pythonPath = origin.pythonPath; sourceExtend = origin.extend
         site = origin.site; sourceKind = origin.kind
-        _vod.value = vod; _groups.value = groups; _groupIndex.value = 0; _episodeIndex.value = 0
-        val first = groups.firstOrNull()?.episodes?.firstOrNull()
+        // 书阁继续阅读带章节坐标：目录位落到上次章节（越界钳制到
+        // 可用范围），不再恒回第 1 章；无坐标仍从首章目录开始。
+        val safeGroup = groupIndex.takeIf { it in groups.indices } ?: 0
+        val episodes = groups.getOrNull(safeGroup)?.episodes.orEmpty()
+        val safeEpisode = episodeIndex.takeIf { it in episodes.indices } ?: 0
+        _vod.value = vod; _groups.value = groups
+        _groupIndex.value = safeGroup; _episodeIndex.value = safeEpisode
+        val first = episodes.getOrNull(safeEpisode)
         val data = PlayerData(url = if (type == ContentKind.TEXT) "novel://" else "pics://",
             contentType = if (type == ContentKind.TEXT) "novel" else "pics")
         val item = PlaybackItem(vod.vodName, first?.name.orEmpty(), data, origin.sourceId, vod.vodId,
-            0, 0, first?.url.orEmpty(), 0, vod, groups, origin.extend, "", origin.pythonPath, origin.site, origin.kind)
+            safeGroup, safeEpisode, first?.url.orEmpty(), 0, vod, groups, origin.extend, "", origin.pythonPath, origin.site, origin.kind)
         _isFavorite.value = library.isFavorite(origin.sourceId, vod.vodId)
         _state.value = LoadState.Success(Resolved(item, gen, directoryOnly = true))
         return true
@@ -768,10 +804,21 @@ class PlayerViewModel : ViewModel() {
         stage("手动选集开始解析", "第 ${episodeIndex + 1} 集 · $sourceKind")
         val key = if (pythonPath.isNotBlank() || sourceKind == "JAR") PlaybackSource.newKey(sourceKind) else ""
         var delivered = false
+        // 起播预算：有备选线且开自动换线时首线只等 20 秒就让位换线，
+        // 不再黑屏 60 秒；无备选/网盘线仍给足 60 秒（StartupBudgetRules）。
+        val hasAlternate = groups.indices.any { index ->
+            index != groupIndex &&
+                groups[index].episodes.getOrNull(episodeIndex)?.url?.isNotBlank() == true
+        }
+        val resolveBudgetMs = dev.yingzhou.app.player.StartupBudgetRules.resolveTimeoutMs(
+            hasAlternate = hasAlternate,
+            autoSwitch = dev.yingzhou.app.player.advanced.PlaybackUpgradeFlags.autoSwitchSource,
+            panLine = dev.yingzhou.app.player.PlaybackChainRules.lineRank(group.name, episode.url) >= 60,
+        )
         val data = try {
-            val result = kotlinx.coroutines.withTimeoutOrNull(60_000L) {
+            val result = kotlinx.coroutines.withTimeoutOrNull(resolveBudgetMs) {
                 PlaybackSource.resolve(sourceId, sourceExtend, group.name, episode.url, key, pythonPath, site, sourceKind, vod.vodId)
-            } ?: throw YingzhouException("解析播放地址超时（60 秒）",
+            } ?: throw YingzhouException("解析播放地址超时（${resolveBudgetMs / 1000} 秒）",
                 "线路「${group.name}」源站无响应或网盘转码太慢，可换一条线路。")
             if (gen != generation) { stage("旧选集解析结果已丢弃"); return }
             stage("手动选集解析完成", "第 ${episodeIndex + 1} 集")

@@ -58,6 +58,47 @@ internal object FunctionPanelRules {
         if (timerState(timerLabel) == TimerState.OFF) "未设置" else timerLabel.trim()
 
 
+    /**
+     * 定时快捷档选中：分钟档靠服务保存的所选分钟数判定（倒计时文案
+     * 反推不出当初选的档）；自定义分钟不在快捷档内就不亮任何一档，
+     * 当前值由状态舱倒计时明说。播完本集亮末档。
+     */
+    fun timerQuickSelectedIndex(timerLabel: String, selectedMinutes: Int): Int =
+        when (timerState(timerLabel)) {
+            TimerState.END_OF_EPISODE -> timerQuickMinutes.size
+            TimerState.COUNTDOWN -> timerQuickMinutes.indexOf(selectedMinutes)
+            TimerState.OFF -> -1
+        }
+
+    /** 当前内核短标签（面板行值/弹窗标题共用，不编造）。 */
+    fun kernelDisplayLabel(kernelId: String): String = when (kernelId.lowercase()) {
+        "mpv" -> "MPV"
+        "ijk" -> "IJK"
+        "auto" -> "自动"
+        else -> "Media3"
+    }
+
+    /** 跳过片头片尾行值：双 0 明说未设置，不摆「0 秒 / 0 秒」。 */
+    fun skipValueLabel(introSeconds: Int, outroSeconds: Int): String =
+        if (introSeconds <= 0 && outroSeconds <= 0) "未设置"
+        else "片头 ${introSeconds.coerceAtLeast(0)} 秒 / 片尾 ${outroSeconds.coerceAtLeast(0)} 秒"
+
+    /**
+     * 轨道行当前值：只认真实轨道状态。IJK/MPV 适配层不暴露轨道表，
+     * 明说不提供（不冒充无轨道）；Media3 无轨明说无可用轨道；
+     * 固定轨与自动选中分开标注，视频轨自动档叫自适应。
+     */
+    fun trackStateLabel(kernelId: String, availableCount: Int,
+        selectedLabel: String, pinned: Boolean, disabled: Boolean,
+        automaticLabel: String = "自动"): String = when {
+        kernelId.lowercase() !in setOf("exo", "exo-media3") -> "该内核不提供轨道列表"
+        availableCount <= 0 -> "无可用轨道"
+        disabled -> "已关闭"
+        pinned -> if (selectedLabel.isBlank()) "已固定" else "已固定 · $selectedLabel"
+        selectedLabel.isBlank() -> automaticLabel
+        else -> "$automaticLabel · $selectedLabel"
+    }
+
     /** 内核当前判定：exo 与 exo-media3 是同一内核的两个 id，别名等价。 */
     fun isCurrentKernel(capabilityId: String, currentId: String): Boolean =
         capabilityId == currentId ||

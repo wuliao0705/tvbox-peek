@@ -144,7 +144,7 @@ internal fun ReadingSourceDebugDialog(
         properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.padding(16.dp).widthIn(max = 560.dp).fillMaxWidth()
                 .heightIn(max = 760.dp),
-            shape = RoundedCornerShape(16.dp), color = colors.surface) {
+            shape = RoundedCornerShape(14.dp), color = colors.surface) {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 ReaderSheetHeader("书源调试", "$sourceName · 校验 → 搜索 → 详情 → 目录 → 正文")
@@ -152,7 +152,7 @@ internal fun ReadingSourceDebugDialog(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(keyword, { keyword = it.take(64) },
                         Modifier.weight(1f), singleLine = true, enabled = !running,
-                        shape = YzShape.prowControl,
+                        shape = RoundedCornerShape(12.dp),
                         label = { Text("测试关键词") }, colors = yzOutlinedTextFieldColors())
                     Button(enabled = !running && keyword.isNotBlank(), onClick = { run() },
                         modifier = Modifier.heightIn(min = 52.dp)) {

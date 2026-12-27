@@ -19,6 +19,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
@@ -406,7 +410,9 @@ internal fun ReadingDiscoveryScreen(vm: ReadingHubViewModel, settings: ReadingSo
             SourceFilterStrip(filters, state.controlValues, active, state.category, allowFilter, ::choose,
                 twoColumns, gridAllowed, { twoColumns = it }, changeFacet)
     }
-    Scaffold(containerColor = Color.Transparent, topBar = {
+    Scaffold(
+        // 顶部只垫一次：页头/TopAppBar 自带状态栏安全区，Scaffold 不再叠一层空区（哥哥 2026-12-26）。
+        contentWindowInsets = WindowInsets.navigationBars.only(WindowInsetsSides.Bottom),containerColor = Color.Transparent, topBar = {
         Column {
             TopAppBar(colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
                 navigationIcon = {
@@ -437,8 +443,10 @@ internal fun ReadingDiscoveryScreen(vm: ReadingHubViewModel, settings: ReadingSo
                         if (busy) DropdownMenuItem(text = { Text("取消加载") }, onClick = { tools = false; vm.cancelLoading() })
                         DropdownMenuItem(text = { Text("全部分类与筛选") }, enabled = menuItems.isNotEmpty(),
                             onClick = { tools = false; menu = true })
-                        DropdownMenuItem(text = { Text(if (displayGrid) "切换到列表" else "切换到双列书卡") },
-                            enabled = gridAllowed || displayGrid, onClick = { tools = false; twoColumns = !displayGrid })
+                        // 以偏好本身为准切换：窄屏/大字体时双列被临时压成列表，
+                        // 仍须能关掉偏好，否则恢复宽屏后又突然变双列且菜单里关不掉。
+                        DropdownMenuItem(text = { Text(if (twoColumns) "切换到列表" else "切换到双列书卡") },
+                            enabled = gridAllowed || twoColumns, onClick = { tools = false; twoColumns = !twoColumns })
                         DropdownMenuItem(text = { Text("刷新书目") }, enabled = !busy && source != null,
                             onClick = { tools = false; vm.retryList() })
                         DropdownMenuItem(text = { Text("刷新发现菜单") }, enabled = !busy && source != null,
@@ -452,7 +460,7 @@ internal fun ReadingDiscoveryScreen(vm: ReadingHubViewModel, settings: ReadingSo
             if (searching && (hasSearch || standaloneSearch)) {
                 LaunchedEffect(Unit) { searchFocus.requestFocus() }
                 OutlinedTextField(query, { query = it.take(200) }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
-                    .heightIn(min = 52.dp).focusRequester(searchFocus), singleLine = true, shape = YzShape.prowControl,
+                    .heightIn(min = 52.dp).focusRequester(searchFocus), singleLine = true, shape = RoundedCornerShape(12.dp),
                     placeholder = { Text(if (standaloneSearch) "搜索书籍，或粘贴详情页网址" else "搜索当前书源") },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = {
@@ -500,7 +508,7 @@ internal fun ReadingDiscoveryScreen(vm: ReadingHubViewModel, settings: ReadingSo
         if (pin) filterStrip()
         LazyVerticalGrid(columns = GridCells.Fixed(readerDiscoveryColumns(LocalConfiguration.current.screenWidthDp, displayGrid, LocalDensity.current.fontScale)), state = list,
             modifier = Modifier.weight(1f).fillMaxWidth().imePadding(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(9.dp),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
             if (!pin) fullRow("filters") { Column { filterStrip() } }
             if (multiActive) fullRow("multiKeyword") {
@@ -579,7 +587,7 @@ internal fun ReadingDiscoveryScreen(vm: ReadingHubViewModel, settings: ReadingSo
             if (!multiActive && showRecovery) recovery()
             if (!multiActive && actionsOnly && !isResult) {
                 fullRow("actions") {
-                    Column(Modifier.padding(vertical = 32.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.padding(vertical = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(facet?.title.orEmpty(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                         Text("点上方操作，或用 A^Z 选择其他栏目", style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -619,7 +627,7 @@ internal fun ReadingDiscoveryScreen(vm: ReadingHubViewModel, settings: ReadingSo
                 }
             }
             if (!multiRunning && multiHits.isEmpty()) fullRow("multiEmpty") {
-                Column(Modifier.padding(vertical = 32.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.padding(vertical = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(if (multiTotal == 0) "当前范围没有可搜的源" else "没有搜到“$multiKeyword”",
                         style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     Text(if (multiTotal == 0) "换个搜索范围，或去书源管理启用更多书源。"
@@ -813,20 +821,35 @@ private fun DiscoveryBookCard(book: Vod, source: String, open: () -> Unit, onShe
         .clickable(onClick = open)
         .padding(horizontal = 8.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        ReadingCover(book.vodPic, book.vodName, Modifier.fillMaxWidth().aspectRatio(.75f), book.vodPicHeaders)
+        // 角标压封面（在架左上、多源右下）：不再占标题下整行，双列等高。
+        val (shelfBadge, sourceBadge) =
+            ReaderZoneUpgrade.discoveryCoverBadges(onShelf, sourceCountLabel)
+        Box {
+            ReadingCover(book.vodPic, book.vodName, Modifier.fillMaxWidth().aspectRatio(.75f), book.vodPicHeaders)
+            if (shelfBadge.isNotBlank()) Surface(
+                Modifier.align(Alignment.TopStart).padding(6.dp),
+                shape = RoundedCornerShape(999.dp),
+                color = MaterialTheme.colorScheme.primary) {
+                Text(shelfBadge, Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onPrimary,
+                    fontWeight = FontWeight.SemiBold, maxLines = 1)
+            }
+            if (sourceBadge.isNotBlank()) Surface(
+                Modifier.align(Alignment.BottomEnd).padding(6.dp),
+                shape = RoundedCornerShape(999.dp),
+                color = MaterialTheme.colorScheme.scrim.copy(alpha = .62f)) {
+                Text(sourceBadge, Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = androidx.compose.ui.graphics.Color.White,
+                    fontWeight = FontWeight.SemiBold, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis)
+            }
+        }
         Text(book.vodName, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.SemiBold, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        if (onShelf) Text("已在书架", style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
-        // 同书多源合并条：来源数一眼可见，点开选源。
-        if (sourceCountLabel.isNotBlank()) Text(sourceCountLabel,
-            style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
-        if (book.author.isNotBlank()) Text(book.author, style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         val info = readingFacts(book, source, remember(book.contentType, book.typeName) { readingFormat(book) })
-        val meta = listOf(info, book.latest.takeIf { it.isNotBlank() }?.let { "更新 · $it" } ?: book.updateTime)
-            .filter { it.isNotBlank() }.distinct().joinToString(" · ")
+        val meta = ReaderZoneUpgrade.discoveryMeta(book.author, info, book.latest, book.updateTime)
         if (meta.isNotBlank()) Text(meta, style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
@@ -848,7 +871,7 @@ private fun DiscoveryBook(book: Vod, source: String, open: () -> Unit, onShelf: 
         border = androidx.compose.foundation.BorderStroke(1.dp,
             c.outlineVariant.copy(alpha = .55f)),
     ) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.padding(ReaderHierarchy.CARD_PADDING_DP.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (rank >= 0) Box(

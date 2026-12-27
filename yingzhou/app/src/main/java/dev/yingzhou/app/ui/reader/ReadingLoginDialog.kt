@@ -1,4 +1,5 @@
 package dev.yingzhou.app.ui.reader
+import androidx.compose.foundation.shape.RoundedCornerShape
 
 import dev.yingzhou.app.ui.yzOutlinedTextFieldColors
 
@@ -286,7 +287,7 @@ private fun LoginContent(sourceId: String, name: String, dismiss: () -> Unit, on
                 when (item.type) {
                     "text", "password" -> OutlinedTextField(values[item.title].orEmpty(), { update(it.take(4000)) },
                         Modifier.fillMaxWidth(), label = { Text(item.label) }, enabled = !busy, singleLine = true,
-                        visualTransformation = if (item.type == "password") PasswordVisualTransformation() else VisualTransformation.None, colors = yzOutlinedTextFieldColors(), shape = YzShape.prowControl)
+                        visualTransformation = if (item.type == "password") PasswordVisualTransformation() else VisualTransformation.None, colors = yzOutlinedTextFieldColors(), shape = RoundedCornerShape(12.dp))
                     "select", "toggle" -> DiscoverControl(item, values[item.title], !busy) { value -> value?.let(::update) }
                     else -> if (item.action.isNotBlank()) OutlinedButton(onClick = { run { execute(item.action) } },
                         Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = !busy) { Text(item.label) }

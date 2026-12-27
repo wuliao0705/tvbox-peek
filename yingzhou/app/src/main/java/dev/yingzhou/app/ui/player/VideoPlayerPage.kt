@@ -45,7 +45,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 /** The single visible video page. Advanced controls live in the function panel, not duplicate rows. */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
-internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, vm: PlayerViewModel, onBack: () -> Unit, inline: Boolean = false, onFullscreenChange: (Boolean) -> Unit = {}, onOpenDetail: (() -> Unit)? = null) {
+internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, vm: PlayerViewModel, onBack: () -> Unit, inline: Boolean = false, onFullscreenChange: (Boolean) -> Unit = {}, onOpenDetail: (() -> Unit)? = null,
+    // 优化58 路1：返回落应用内悬浮小窗续播（参数为真实视频比例，未出画 null）。
+    // 传空表示宿主不提供小窗，返回链退回真退出（onBack 停播）。
+    onMinimize: ((Float?) -> Unit)? = null) {
     val context = LocalContext.current
     val state by vm.state.collectAsStateWithLifecycle()
     // 优化23：本页不读 session 进度，订抹进度去重流，不被 500ms 节拍整页重组。
@@ -62,6 +65,11 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
     val targetGroup by vm.groupIndex.collectAsStateWithLifecycle()
     val targetEpisode by vm.episodeIndex.collectAsStateWithLifecycle()
     val item = session.item ?: initial
+    // 优化59 路C：详情补齐（豆瓣/TMDB）上提到播放页共用一份——
+    // 竖屏下半区头部与横屏全屏徽章行同源，不再各 enrich 一遍；
+    // 与播放并行加载，失败静默降级为站点数据，不挡起播/选集。
+    val titleDetail = dev.yingzhou.app.ui.detail.rememberTitleDetail(
+        item.vod, "${item.sourceId}\u0000${item.vodId}")
     val player = playback.kernel.exoPlayer()
     val prefs = remember { PlaybackUiPreferences(context) }
     val displayStore = remember { PlaybackDisplayPreferences(context) }
@@ -77,7 +85,13 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
     var showSkip by remember { mutableStateOf(false) }
     var showSubtitleStyle by remember { mutableStateOf(false) }
     var showInformation by remember { mutableStateOf(false) }
-    var showKernel by remember { mutableStateOf(false) }
+    // 内核小下拉选择态（自动/Media3/MPV/IJK）：落盘首选的镜像，
+    // 选中当场切、失败回滚到切换前，不留悬空勾选。
+    var kernelSelection by remember { mutableStateOf(
+        dev.yingzhou.app.player.kernel.KernelOptionsStore(context)
+            .read().preferredKernel) }
+    val kernelCapabilities = remember(session.kernelId) {
+        dev.yingzhou.app.player.kernel.KernelRegistry.capabilities(context) }
     var trackType by remember { mutableStateOf<Int?>(null) }
     var danmakuReload by remember { mutableIntStateOf(0) }
     // 按剧倍速（MisaTV）：同剧恢复上次倍速，无记忆用全局默认。
@@ -90,7 +104,13 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
     }
     var pendingBookmarkSeek by remember { mutableStateOf<Long?>(null) }
     var hold by remember { mutableFloatStateOf(prefs.holdSpeed) }
-    var fullscreen by rememberSaveable { mutableStateOf(false) }
+    // 优化58 路1 形态枚举替代 fullscreen 布尔：全屏解绑横屏，
+    // 竖版视频进竖屏全屏满屏、横版进横屏全屏（PlayerFormRules）。
+    var formName by rememberSaveable {
+        mutableStateOf(PlayerFormRules.baseForm(inline).name) }
+    val form = PlayerFormRules.PlayerForm.entries
+        .firstOrNull { it.name == formName } ?: PlayerFormRules.baseForm(inline)
+    val fullscreen = form.isFullscreen
     val pipFullscreen = fullscreen || inPip
     var showFunctions by remember { mutableStateOf(false) }
     // 优化23：session 改订抹进度流后不再 500ms 重组，功能面板开着时
@@ -111,6 +131,15 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
     var autoNext by remember { mutableStateOf(playback.autoNext) }
     var manual by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf<String?>(null) }
+    val selectKernel: (String) -> Unit = { id ->
+        val previous = kernelSelection
+        kernelSelection = id
+        playback.selectKernelSelection(id)
+            .onFailure {
+                kernelSelection = previous
+                failure = "内核切换失败：${it.message ?: it.javaClass.simpleName}，已保持原内核"
+            }
+    }
     var comments by remember { mutableStateOf(emptyList<DanmakuComment>()) }
     var danmakuStatus by remember { mutableStateOf("弹幕未加载") }
     // 弹幕开关/手动重载的可见提示（反馈条短显）：旧版点弹幕键只有
@@ -136,6 +165,9 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
         }
     }
     var hasSubtitles by remember { mutableStateOf(false) }
+    // 轨道表/参数变化计数：功能面板轨道行当前值随真实轨道刷新，
+    // 不靠打开面板时的一次性读数冒充当前状态。
+    var trackRevision by remember(player) { mutableIntStateOf(0) }
     var renderedFrame by remember(player, item.identity) { mutableStateOf(false) }
     var playbackState by remember(player) { mutableIntStateOf(player.playbackState) }
     var audioOnly by remember(player, item.identity) { mutableStateOf(false) }
@@ -143,7 +175,11 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
     val updateDisplay: (PlaybackDisplayOptions) -> Unit = { display = it; displayStore.write(it) }
     val updateAdvanced: (PlaybackAdvancedOptions) -> Unit = { advanced = it.normalized(); advancedStore.write(advanced) }
     LaunchedEffect(player, advanced.audioMode) {
-        player.trackSelectionParameters = PlaybackTrackSelection.audioMode(player.trackSelectionParameters, advanced.audioMode)
+        // 适配层 Player 设置轨道参数可能强转失败，只降级不崩播放页。
+        runCatching {
+            player.trackSelectionParameters = PlaybackTrackSelection.audioMode(player.trackSelectionParameters, advanced.audioMode)
+        }.onFailure { e -> AppLog.record("播放", "音频模式应用失败已降级", "WARN",
+            detail = "${e.javaClass.name}: ${e.message.orEmpty()}") }
     }
     DisposableEffect(activity) {
         val window = activity?.window
@@ -166,17 +202,25 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
     }
     // 内联形态靠此回调隐藏详情列表：小窗时同样隐藏，只留画面。
     LaunchedEffect(pipFullscreen) { onFullscreenChange(pipFullscreen) }
-    LaunchedEffect(fullscreen, activity, inPip) {
-        // 小窗期间不强改方向/系统栏，避免与 PiP 窗口打架；退出后按 fullscreen 恢复。
+    LaunchedEffect(form, activity, inPip) {
+        // PiP 期间不强改方向/系统栏，避免与系统小窗打架；退出后按形态恢复。
+        // 竖屏全屏藏系统栏但锁竖屏（不跟传感器翻横），横屏全屏才转横。
         if (inPip) return@LaunchedEffect
         activity?.let {
-            it.requestedOrientation = if (fullscreen) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            it.requestedOrientation = when (PlayerFormRules.orientation(form)) {
+                PlayerFormRules.Orientation.SENSOR_LANDSCAPE ->
+                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                PlayerFormRules.Orientation.PORTRAIT ->
+                    ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                PlayerFormRules.Orientation.UNSPECIFIED ->
+                    ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            }
             val bars = WindowCompat.getInsetsController(it.window, it.window.decorView)
             bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            if (fullscreen) bars.hide(WindowInsetsCompat.Type.systemBars()) else bars.show(WindowInsetsCompat.Type.systemBars())
+            if (PlayerFormRules.hideSystemBars(form)) bars.hide(WindowInsetsCompat.Type.systemBars()) else bars.show(WindowInsetsCompat.Type.systemBars())
         }
     }
-    BackHandler(enabled = !inPip) { if (showFunctions) showFunctions = false else if (showEpisodes) showEpisodes = false else if (fullscreen) fullscreen = false else onBack() }
+    // 返回链在下方 problem/ended 算出后统一挂 BackHandler（落小窗判定要用）。
     val lifecycle = LocalLifecycleOwner.current
     DisposableEffect(lifecycle, playback) {
         val observer = LifecycleEventObserver { _, event ->
@@ -207,7 +251,9 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
         updateTracks()
         playbackState = player.playbackState
         val listener = object : Player.Listener {
-            override fun onTracksChanged(tracks: Tracks) { updateTracks() }
+            override fun onTracksChanged(tracks: Tracks) { updateTracks(); trackRevision++ }
+            override fun onTrackSelectionParametersChanged(
+                parameters: TrackSelectionParameters) { trackRevision++ }
             override fun onPlaybackStateChanged(state: Int) { playbackState = state }
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 renderedFrame = false; audioOnly = false
@@ -221,7 +267,7 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
         player.addListener(listener)
         onDispose { player.removeListener(listener) }
     }
-    LaunchedEffect(item.sourceId, item.vodId, player) { player.setPlaybackSpeed(speed) }
+    LaunchedEffect(item.sourceId, item.vodId, player) { runCatching { player.setPlaybackSpeed(speed) } }
     // 书签跨集跳转：切集完成（identity 变）后定位到书签秒。
     LaunchedEffect(item.identity) {
         pendingBookmarkSeek?.let { target ->
@@ -229,8 +275,11 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
             playback.kernel.seekTo(target)
         }
     }
-    LaunchedEffect(item.identity, item.data.danmaku, player, danmakuReload) {
-        failure = null; player.setPlaybackSpeed(speed)
+    // 弹幕加载只认集身份/弹幕源/手动重载：调控件、拖进度、切倍速、
+    // 切内核（player 实例变化）都不重拉弹幕、不清已加载弹幕。
+    val currentPlayer by rememberUpdatedState(player)
+    LaunchedEffect(item.identity, item.data.danmaku, danmakuReload) {
+        failure = null; currentPlayer.setPlaybackSpeed(speed)
         comments = emptyList()
         danmakuStatus = "弹幕加载中…"
         // 首帧让路：旧版进页当场拉弹幕（整集弹幕包+解析），与首
@@ -239,7 +288,7 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
         // 重载弹幕（danmakuReload>0）是用户当下意图，不等。
         if (danmakuReload == 0) {
             var waitedMs = 0L
-            while (!renderedFrame && player.playbackState != Player.STATE_READY && waitedMs < 3_000L) {
+            while (!renderedFrame && currentPlayer.playbackState != Player.STATE_READY && waitedMs < 3_000L) {
                 kotlinx.coroutines.delay(100L)
                 waitedMs += 100L
             }
@@ -269,12 +318,19 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
             catch (e: Exception) { AppLog.record("弹幕", "来源弹幕加载失败", "ERROR", detail = "${e.javaClass.simpleName}: ${e.message.orEmpty()}") }
             // 弹幕静默口径：未匹配/未配置/失败只写功能面板状态，
             // 永不弹窗、不进反馈条、不挡播放（DanmakuStabilityRules）。
-            val aggregate = DanmakuPrefsStore(context).read()
+            // 偏好/配置读取在 try 外：类型损坏只降级无弹幕，不崩播放页。
+            val aggregate = runCatching { DanmakuPrefsStore(context).read() }
+                .getOrElse { e ->
+                    AppLog.record("弹幕", "弹幕偏好读取失败已降级", "WARN",
+                        detail = "${e.javaClass.name}: ${e.message.orEmpty()}")
+                    DanmakuPrefs()
+                }
             // 未配置地址时兜底本机 danmu-api-android 默认口：用户装了
             // 本机服务却没在设置里保存地址时旧版直接不查、静默无弹幕。
             // 已配置（含公网实例）一律用配置值，不覆盖。
             val base = if (aggregate.enabled)
-                DanmakuConfigStore(context).activeBase().ifBlank { DanmuApi.LOCAL_BASE } else ""
+                runCatching { DanmakuConfigStore(context).activeBase() }.getOrDefault("")
+                    .ifBlank { DanmuApi.LOCAL_BASE } else ""
             var serviceFailure: String? = null
             if (loaded.isEmpty() && base.isNotBlank()) try {
                 val result = DanmakuRepository.loadFromServiceResult(
@@ -317,9 +373,18 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
             currentCoroutineContext().ensureActive()
             danmakuStatus = "弹幕加载中…（自动重试 $retryIndex/${DanmakuStabilityRules.AUTO_RETRY_DELAYS_MS.size}）"
         }
-        // 聚合偏好的密度抽稀/关键词过滤/时间偏移对服务匹配结果生效。
-        comments = if (origin == "弹幕服务匹配") DanmakuPrefsStore(context).read().apply(loaded)
-            else loaded
+        // 屏蔽词/类型/重复合并过滤对来源弹幕与服务匹配弹幕都生效
+        // （旧版来源弹幕绕过过滤，面板改屏蔽词对它毫无作用）；
+        // 密度抽稀/时间偏移/聚合开关只管服务匹配结果，来源弹幕
+        // 不因聚合关闭被误杀。
+        comments = runCatching {
+            if (origin == "弹幕服务匹配") DanmakuPrefsStore(context).read().apply(loaded)
+            else DanmakuFilterRules.apply(loaded, DanmakuPrefsStore(context).read().filter)
+        }.getOrElse { e ->
+            AppLog.record("弹幕", "弹幕过滤失败已降级", "WARN",
+                detail = "${e.javaClass.name}: ${e.message.orEmpty()}")
+            loaded
+        }
         if (loaded.isNotEmpty() && comments.isEmpty()) {
             danmakuStatus = "$statusText · 已被过滤规则全部过滤"
         }
@@ -332,12 +397,14 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
             detail = "$danmakuStatus · ${item.title} ${item.episodeName}" +
                 " · 服务 ${DanmakuConfigs.hostOf(DanmakuConfigStore(context).activeBase().ifBlank { DanmuApi.LOCAL_BASE })}")
     }
-    LaunchedEffect(display.showSubtitles, player) { playback.kernel.setSubtitlesEnabled(display.showSubtitles) }
+    LaunchedEffect(display.showSubtitles, player) { runCatching { playback.kernel.setSubtitlesEnabled(display.showSubtitles) } }
     val torrentStatus by dev.yingzhou.app.push.TorrentStatusBus.status.collectAsStateWithLifecycle()
     // 出画后视频尺寸才有效：renderedFrame 翻转时重同步 autoEnter 宽高比。
     LaunchedEffect(session.playing, activity, renderedFrame) {
-        val size = player.videoSize
-        activity?.let { PictureInPictureSupport.syncAutoEnter(it, size.width, size.height, session.playing) }
+        runCatching {
+            val size = player.videoSize
+            activity?.let { PictureInPictureSupport.syncAutoEnter(it, size.width, size.height, session.playing) }
+        }
     }
     LaunchedEffect(session.item, manual) {
         val active = session.item
@@ -364,6 +431,27 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
     val openResult: (SourceSearchResult) -> Unit = {
         playback.beginManualSelection(); manual = true; vm.openSearchResult(it)
     }
+    // 面板轨道行当前值：真实轨道表+参数（trackRevision 驱动刷新）。
+    val panelTracks = remember(player, trackRevision, session.kernelId) {
+        runCatching { player.currentTracks }.getOrDefault(Tracks.EMPTY) }
+    val panelTrackParams = remember(player, trackRevision) {
+        runCatching { player.trackSelectionParameters }.getOrNull() }
+    fun panelTrackLabel(type: Int, automaticLabel: String = "自动"): String {
+        val groups = panelTracks.groups.filter { it.type == type }
+        val count = groups.sumOf { it.length }
+        val selected = groups.firstNotNullOfOrNull { group ->
+            (0 until group.length).firstOrNull { group.isTrackSelected(it) }
+                ?.let { group.getTrackFormat(it) } }
+        val selectedLabel = selected?.let { format ->
+            if (type == C.TRACK_TYPE_VIDEO && format.height > 0)
+                "${format.height}P · ${format.width}×${format.height}"
+            else PlaybackTrackSelection.formatLabel(format) }.orEmpty()
+        return FunctionPanelRules.trackStateLabel(session.kernelId, count,
+            selectedLabel,
+            pinned = panelTrackParams?.overrides?.values?.any { it.type == type } == true,
+            disabled = panelTrackParams?.disabledTrackTypes?.contains(type) == true,
+            automaticLabel = automaticLabel)
+    }
     if (showFunctions) PlaybackFunctionPanel(display, updateDisplay, speed, hold, autoNext,
         onAutoNext = { autoNext = it; playback.autoNext = it },
         onSpeed = { showSpeed = true }, onHoldSpeed = { showHold = true },
@@ -372,9 +460,9 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
         advanced = advanced, onAdvanced = updateAdvanced,
         orderLabel = session.order.label, timerLabel = PlaybackBehaviorRules.sleepTimerLabel(
             session.sleepMode, session.sleepDeadline, timerNowMs),
-        skipLabel = "片头 ${skip.introSeconds} 秒 / 片尾 ${skip.outroSeconds} 秒",
+        skipLabel = FunctionPanelRules.skipValueLabel(skip.introSeconds, skip.outroSeconds),
         onOrder = { showOrder = true }, onTimer = { showTimer = true }, onSkip = { showSkip = true },
-        onReload = { playback.saveProgress(); playback.beginManualSelection(); manual = true; vm.retryEpisode(item.groupIndex, item.episodeIndex) },
+        onReload = { showFunctions = false; failure = null; playback.saveProgress(); playback.beginManualSelection(); manual = true; vm.retryEpisode(item.groupIndex, item.episodeIndex) },
         onReloadDanmaku = { danmakuReload++ }, danmakuStatus = danmakuStatus, onTrack = { trackType = it },
         onSubtitleStyle = { showSubtitleStyle = true }, onInformation = { showInformation = true },
         pipSupported = PictureInPictureSupport.isSupported(context),
@@ -389,6 +477,12 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
         onTimerMinutes = { playback.setSleepTimer(it) },
         onTimerEndOfEpisode = { playback.setSleepTimerEndOfEpisode() },
         onToggleDanmaku = toggleDanmaku,
+        timerMinutes = session.sleepMinutes,
+        kernelId = session.kernelId, kernelSelection = kernelSelection,
+        kernelCapabilities = kernelCapabilities, onSelectKernel = selectKernel,
+        subtitleTrackLabel = panelTrackLabel(C.TRACK_TYPE_TEXT),
+        audioTrackLabel = panelTrackLabel(C.TRACK_TYPE_AUDIO),
+        videoTrackLabel = panelTrackLabel(C.TRACK_TYPE_VIDEO, "自适应"),
         pluginTitle = item.title, pluginEpisode = item.episodeName,
         onPictureInPicture = {
             showFunctions = false
@@ -400,7 +494,8 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
         })
     if (showTimer) AdvancedTimerDialog(session.sleepDeadline, session.sleepMode,
         playback::setSleepTimer, playback::setSleepTimerEndOfEpisode,
-        playback::cancelSleepTimer) { showTimer = false }
+        playback::cancelSleepTimer, onDismiss = { showTimer = false },
+        currentMinutes = session.sleepMinutes)
     if (showOrder) PlaybackOrderDialog(session.order, { playback.setPlaybackOrder(it) }) { showOrder = false }
     if (showSkip) SkipSegmentsDialog(skip, { skip = it; playback.updateSkip(it) }) { showSkip = false }
     if (showBookmarks) VideoBookmarksDialog(
@@ -424,20 +519,18 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
         onDismiss = { showBookmarks = false })
     if (showSubtitleStyle) SubtitleStyleDialog(advanced, updateAdvanced) { showSubtitleStyle = false }
     if (showInformation) PlaybackInformationDialog(item, player,
-        { showInformation = false }, kernelId = session.kernelId)
-    if (showKernel) PlaybackKernelDialog(session.kernelId,
-        dev.yingzhou.app.player.kernel.KernelRegistry.capabilities(context),
-        onSelect = { id ->
-            showKernel = false
-            if (id != session.kernelId) playback.switchKernel(id)
-                .onFailure { failure = "内核切换失败：${it.message ?: it.javaClass.simpleName}" }
-        }, onDismiss = { showKernel = false })
+        { showInformation = false }, kernelId = session.kernelId,
+        bandwidthBps = { playback.kernel.estimatedBandwidthBps() })
     trackType?.let { type -> PlaybackTrackDialog(player, type,
-        onDismiss = { trackType = null },
+        onDismiss = { trackType = null }, kernelId = session.kernelId,
         onChoiceSaved = { saved ->
             // per-show 记忆：音轨/字幕按剧落盘，视频轨不记（清晰度由自适应决定）。
             if (type == C.TRACK_TYPE_AUDIO || type == C.TRACK_TYPE_TEXT)
                 behaviorStore.saveTrackChoice(item.sourceId, item.vodId, type == C.TRACK_TYPE_TEXT, saved)
+            // 字幕轨对话框与面板「显示字幕」开关同步：关轨即关开关、
+            // 选轨/自动即开开关，不出现开关与实际字幕各说各话。
+            if (type == C.TRACK_TYPE_TEXT) updateDisplay(display.copy(
+                showSubtitles = saved.mode != TrackMemoryMode.OFF))
         }) }
     if (showSpeed) PlaybackSpeedDialog(speed, false, onApply = {
         speed = it; prefs.normalSpeed = it; behaviorStore.saveShowSpeed(item.sourceId, item.vodId, it); player.setPlaybackSpeed(it); showSpeed = false
@@ -445,62 +538,29 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
     if (showHold) PlaybackSpeedDialog(hold, true, onApply = {
         hold = it; prefs.holdSpeed = it; showHold = false
     }, onDismiss = { showHold = false })
-    if (showDecoder) ExoDecoderDialog(onApply = {
-        playback.applyPlaybackOptions().onFailure { failure = "设置应用失败：${it.javaClass.simpleName}" }
+    if (showDecoder) ExoDecoderDialog(kernelId = session.kernelId, onApply = {
+        playback.applyPlaybackOptions().onFailure { failure = "解码与缓冲应用失败：${it.message ?: it.javaClass.simpleName}，已保持原内核继续播放" }
         showDecoder = false
     }, onDismiss = { showDecoder = false })
-    if (showEpisodes) androidx.compose.ui.window.Dialog(onDismissRequest = { showEpisodes = false },
-        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false)) {
-        // 选集/线路抽屉：横屏右侧面板（不退全屏），竖屏底部抽屉；
-        // 面板顶部即线路行，dock 不再另设「线路」键。
-        // 优化53：横屏宽与功能面板/设置弹窗同一规则（旧 46% 上限
-        // 480 三处三宽），竖屏高占比走规格常量；遮罩压暗、点遮罩
-        // 关闭（旧版全屏窗点面板外无反应）、表面不透明防重影。
-        BoxWithConstraints(Modifier.fillMaxSize()) {
-            val landscape = maxWidth > maxHeight
-            Box(Modifier.fillMaxSize()
-                .background(Color.Black.copy(
-                    alpha = PlayerFunctionLayoutRules.SCRIM_ALPHA))
-                .clickable(
-                    interactionSource = remember {
-                        androidx.compose.foundation.interaction
-                            .MutableInteractionSource() },
-                    indication = null,
-                    onClick = { showEpisodes = false }))
-            Surface(
-                Modifier.align(if (landscape) Alignment.CenterEnd
-                        else Alignment.BottomCenter)
-                    .then(if (landscape) Modifier.width(
-                              PlayerFunctionLayoutRules
-                                  .landscapeInnerPanelWidthDp(maxWidth.value).dp)
-                              .fillMaxHeight()
-                          else Modifier.fillMaxWidth().widthIn(max =
-                              PlayerFunctionLayoutRules.PORTRAIT_PANEL_MAX_WIDTH_DP.dp)
-                              .fillMaxHeight(PlayerFunctionLayoutRules
-                                  .PORTRAIT_EPISODE_SHEET_FRACTION))
-                    .windowInsetsPadding(WindowInsets.safeDrawing).imePadding()
-                    .clickable(
-                        interactionSource = remember {
-                            androidx.compose.foundation.interaction
-                                .MutableInteractionSource() },
-                        indication = null, onClick = {}),
-                shape = if (landscape)
-                    androidx.compose.foundation.shape.RoundedCornerShape(
-                        topStart = 28.dp, bottomStart = 18.dp)
-                else androidx.compose.foundation.shape.RoundedCornerShape(
-                    topStart = 28.dp, topEnd = 14.dp),
-                color = MaterialTheme.colorScheme.surface,
-                contentColor = MaterialTheme.colorScheme.onSurface,
-                tonalElevation = 2.dp, shadowElevation = 12.dp) {
-                PlayerEpisodePanel(item.groups, item.groupIndex, item.episodeIndex,
-                    onSelect = { group, episode -> select(group, episode); showEpisodes = false },
-                    onClose = { showEpisodes = false }, modifier = Modifier.fillMaxSize(),
-                    form = dev.yingzhou.app.ui.upgrade20261224.SkeletonWiring.formFor(
-                        item.vod.typeName, item.vod.vodClass, item.vod.contentType,
-                        item.vod.vodRemarks, item.sourceKind))
-            }
-        }
+    val tmdbEpisodeInfos = dev.yingzhou.app.ui.detail
+        .rememberTmdbEpisodeInfos(titleDetail, item.vod.vodName)
+    if (showEpisodes) EpisodeSheetHost(onDismiss = { showEpisodes = false }) {
+        // 优化58 路3：与详情全部选集同一宿主+同一面板（剧照卡网格/
+        // 紧凑密度/分段/倒序）；竖屏底部弹层可拖拽，横屏右抽屉。
+        PlayerEpisodePanel(item.groups, item.groupIndex, item.episodeIndex,
+            onSelect = { group, episode -> select(group, episode); showEpisodes = false },
+            onClose = { showEpisodes = false }, modifier = Modifier.fillMaxSize(),
+            // 空线路恢复键真接线：关弹层并重新取当前集链。
+            onReload = { showEpisodes = false; failure = null
+                playback.saveProgress(); playback.beginManualSelection(); manual = true
+                vm.retryEpisode(item.groupIndex, item.episodeIndex) },
+            title = item.vod.vodName,
+            posterUrl = item.vod.vodBackdrop.ifBlank { item.vod.vodPic },
+            episodeInfos = tmdbEpisodeInfos.infos,
+            episodeInfoNote = tmdbEpisodeInfos.note,
+            form = dev.yingzhou.app.ui.upgrade20261224.SkeletonWiring.formFor(
+                item.vod.typeName, item.vod.vodClass, item.vod.contentType,
+                item.vod.vodRemarks, item.sourceKind))
     }
     val episodes = item.groups.getOrNull(item.groupIndex)?.episodes.orEmpty()
     val resolving = state is LoadState.Loading || opening || search.opening
@@ -548,7 +608,7 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
                 recoveryAttempts[recoveryKey] = attempt + 1
                 PlaybackRecoveryRules.trimEldest(recoveryAttempts)
                 PlaybackRecoveryRules.trimEldest(recoveryTriedLines)
-                recoveryNotice = "播放失败，正在自动重试重新取址…"
+                recoveryNotice = "播放失败，正在自动重试…"
                 kotlinx.coroutines.delay(PlaybackRecoveryRules.delayMs(action))
                 currentCoroutineContext().ensureActive()
                 failure = null
@@ -575,18 +635,18 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
         recoveryNotice.isNotBlank() -> recoveryNotice
         danmakuNotice.isNotBlank() -> danmakuNotice
         problem != null -> "播放未就绪，请重试或切换线路"
-        resolving -> "正在解析播放地址…"
+        resolving -> "正在加载…"
         playbackState == Player.STATE_ENDED -> "播放已结束"
         playbackState == Player.STATE_BUFFERING ->
-            torrentStatus ?: if (audioOnly) "正在缓冲音频…" else "正在缓冲…"
+            torrentStatus ?: "正在加载…"
         advanced.audioMode -> "听视频 · 画面已关闭"
         audioOnly -> "音频播放 · 当前媒体没有视频画面"
-        !renderedFrame -> "正在等待视频画面…"
+        !renderedFrame -> "正在加载…"
         else -> null
     }
     val feedbackLoading = recoveryNotice.isNotBlank() || problem == null && (resolving || session.resolvingNext || playbackState == Player.STATE_BUFFERING ||
         (!renderedFrame && !audioOnly && !advanced.audioMode && playbackState != Player.STATE_ENDED))
-    // 加载前/失败遮罩：切集取址、缓冲、出画前都盖海报+阶段文案；
+    // 加载前/失败遮罩：起播未出画前盖简洁加载（不展示流程阶段）；
     // 失败（自动恢复已放弃）给人话诊断+重试/一键换线，全屏也不再只有一行小字。
     val overlayStage = PlaybackLoadingRules.stage(
         resolving = resolving, vmStage = loadStage,
@@ -612,15 +672,64 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
     // （全宽 9:16 会把详情顶出屏外），剩余边区由模糊氛围层溶接；
     // 比例切换带动画，出画前先 16:9 不跳版。控件高度只增不减不挤爆。
     val rawVideoSize = player.videoSize
-    val targetAspect = if (renderedFrame && rawVideoSize.width > 0 && rawVideoSize.height > 0) {
-        (rawVideoSize.width.toFloat() / rawVideoSize.height.toFloat())
-            .coerceIn(0.8f, 16f / 9f)
-    } else 16f / 9f
+    val videoAspect = if (renderedFrame && rawVideoSize.width > 0 && rawVideoSize.height > 0)
+        rawVideoSize.width.toFloat() / rawVideoSize.height.toFloat() else null
+    // 优化58 路1：4:5 封顶只在内联/分屏档生效；全屏档容器满屏，
+    // 竖版视频不再被压扁留边（containerAspect 纯规则）。
+    val targetAspect = PlayerFormRules.containerAspect(form, videoAspect)
     // 优化17：比例动画值只在测量阶段读。此前 `by` 在组合阶段读，420ms
     // 动画逐帧重组整个播放页（含弹幕 AndroidView update 重跑）。
     val containerAspect = animateFloatAsState(
         targetValue = targetAspect, animationSpec = tween(420),
         label = "videoContainerAspect")
+    // 优化58 路1 返回链：关面板 > 退全屏 > 落悬浮小窗续播 > 真退出停播。
+    // 失败/播完不落小窗（canMinimize），顶栏返回键与系统返回同一条链。
+    val canMini = onMinimize != null && PlayerFormRules.canMinimize(
+        form = form,
+        hasItem = session.item != null,
+        ended = playbackState == Player.STATE_ENDED,
+        hasProblem = overlayProblem != null)
+    val handleBack: () -> Unit = {
+        when (PlayerFormRules.backAction(
+            form, panelOpen = showFunctions || showEpisodes, canMini = canMini)) {
+            PlayerFormRules.BackAction.CLOSE_PANEL ->
+                if (showFunctions) showFunctions = false else showEpisodes = false
+            PlayerFormRules.BackAction.EXIT_FULLSCREEN ->
+                formName = PlayerFormRules.baseForm(inline).name
+            PlayerFormRules.BackAction.TO_MINI -> onMinimize?.invoke(videoAspect)
+            PlayerFormRules.BackAction.EXIT -> onBack()
+        }
+    }
+    BackHandler(enabled = !inPip) { handleBack() }
+    val toggleFullscreen: () -> Unit = {
+        formName = PlayerFormRules.toggleFullscreen(form, inline, videoAspect).name
+    }
+    // 优化59 路C 横屏全屏沉浸徽章行：豆瓣/TMDB 评分 + 画质 +
+    // 编码 + 当前线路，只在横屏全屏摆（竖屏下半区头部已有徽章）。
+    // 外部评分门与 PlayerOverview 同口径（形态可信才露外部来源分）。
+    val immersiveBadges = if (PlayerImmersiveBadgeRules.visibleIn(form)) {
+        val skeletonForm = dev.yingzhou.app.ui.upgrade20261224.SkeletonWiring.formFor(
+            item.vod.typeName, item.vod.vodClass, item.vod.contentType,
+            item.vod.vodRemarks, item.sourceKind,
+            metadataTrusted = titleDetail.tmdbId > 0 &&
+                !dev.yingzhou.app.recommendation.TitleDetailRules.shouldSkipTmdbMatch(
+                    item.vod.typeName, item.vod.vodClass,
+                    item.vod.contentType, item.vod.vodRemarks))
+        PlayerImmersiveBadgeRules.build(
+            ratings = titleDetail.ratings,
+            showExternal = dev.yingzhou.app.ui.upgrade20261224.SkeletonWiring
+                .showsExternalMetadata(skeletonForm),
+            qualitySources = listOf(
+                item.vod.vodRemarks, item.vod.typeName, item.vod.vodName,
+                item.vod.vodLang, item.vod.vodClass,
+                item.groups.getOrNull(item.groupIndex)?.name.orEmpty(),
+                episodes.getOrNull(item.episodeIndex)?.name.orEmpty()),
+            area = titleDetail.area.ifBlank { item.vod.vodArea },
+            videoWidth = if (renderedFrame) rawVideoSize.width else 0,
+            videoHeight = if (renderedFrame) rawVideoSize.height else 0,
+            lineName = item.groups.getOrNull(item.groupIndex)?.name.orEmpty(),
+        )
+    } else emptyList()
     Column((if (inline && !pipFullscreen) Modifier.fillMaxWidth() else Modifier.fillMaxSize())
         .background(Color.Transparent)
         .then(if (pipFullscreen || inline) Modifier else Modifier.navigationBarsPadding())) {
@@ -635,7 +744,7 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
             // （如 1920×800）FIT 上下黑边曾被看成播放区与详情之间的
             // 黑色空隙。黑边区垫模糊背景图+渐变溶接下方详情头图，
             // 视频面遮罩同步透明；全屏/PiP 保持纯黑影院黑边。
-            if (!pipFullscreen) {
+            if (!inPip && form != PlayerFormRules.PlayerForm.LANDSCAPE_FULLSCREEN) {
                 val ambient = item.vod.vodBackdrop.ifBlank { item.vod.vodPic }
                 // 优化17：模糊氛围底只解码 160px 小图（同轮播口径）。此前
                 // 裸 AsyncImage 按播放区全尺寸解码再 blur(28.dp)，解码与
@@ -658,8 +767,10 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
                     1f to Color.Black.copy(alpha = .72f))))
             }
             KernelVideoSurface(playback.kernel, Modifier.fillMaxSize(), resize, advanced,
-                transparentShutter = !pipFullscreen)
-            if ((!renderedFrame || audioOnly || advanced.audioMode) && !showOverlay) PlayerMediaPlaceholder(item.vod,
+                transparentShutter = !inPip && form != PlayerFormRules.PlayerForm.LANDSCAPE_FULLSCREEN)
+            // 直达播放：加载/切线期间海报垫在视频区，小指示浮在上面，
+            // 不再被整块黑遮罩盖住（失败面板半透明同样垫海报）。
+            if (!renderedFrame || audioOnly || advanced.audioMode) PlayerMediaPlaceholder(item.vod,
                 dimmed = controlsVisible, modifier = Modifier.fillMaxSize())
             AndroidView(factory = { ctx -> DanmakuView(ctx).apply { bind(player) } },
                 update = { it.bind(player); it.submit(comments)
@@ -667,7 +778,7 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
                         danmakuSpeed = (display.danmakuSpeed * danmakuAggregate.speed).coerceIn(.5f, 2.5f),
                         danmakuOpacity = (display.danmakuOpacity * danmakuAggregate.opacity).coerceIn(.1f, 1f),
                         danmakuTextSp = (display.danmakuTextSp * danmakuAggregate.fontScale).coerceIn(10f, 36f),
-                    ), controlsVisible) },
+                    )) },
                 onRelease = { it.unbind() }, modifier = Modifier.fillMaxSize())
             // 长剧数百集：url 表只在选集表变时重建，不随每次重组全量 map。
             val episodeUrls = remember(episodes) { episodes.map { it.url } }
@@ -675,12 +786,14 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
             val nextIndex = PlaybackChainRules.stepPlayable(episodeUrls, item.episodeIndex, 1)
             if (!inPip) PlayerVideoControls(player, item, fullscreen, previousIndex != null,
                 nextIndex != null, hold, display,
-                onBack = { if (fullscreen) fullscreen = false else onBack() },
+                onBack = handleBack,
                 onPrevious = { previousIndex?.let { select(item.groupIndex, it) } },
                 onNext = { nextIndex?.let { select(item.groupIndex, it) } },
-                onFullscreen = { fullscreen = !fullscreen }, onOptions = { showFunctions = true },
-                kernelId = session.kernelId, onKernel = { showKernel = true },
+                onFullscreen = toggleFullscreen, onOptions = { showFunctions = true },
+                kernelId = session.kernelId, kernelSelection = kernelSelection,
+        kernelCapabilities = kernelCapabilities, onSelectKernel = selectKernel,
                 onInfo = { showInformation = true },
+                immersiveBadges = immersiveBadges,
                 onEpisodes = { showEpisodes = true }, onVisibleChanged = { controlsVisible = it },
                 feedback = if (showOverlay) null else feedback, feedbackLoading = feedbackLoading,
                 loading = showOverlay,
@@ -690,14 +803,6 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
                     episodeName = item.groups.getOrNull(overlayGroup)?.episodes
                         ?.getOrNull(overlayEpisode)?.name ?: item.episodeName,
                     lineName = item.groups.getOrNull(overlayGroup)?.name.orEmpty(),
-                    posterUrl = item.vod.vodPic,
-                    episodeInfo = EpisodeInfoRules.card(
-                        episodeName = item.groups.getOrNull(overlayGroup)?.episodes
-                            ?.getOrNull(overlayEpisode)?.name ?: item.episodeName,
-                        episodeIndex = overlayEpisode,
-                        vodOverview = item.vod.vodContent,
-                        vodDuration = item.vod.vodDuration,
-                        stillFallback = item.vod.vodBackdrop.ifBlank { item.vod.vodPic }),
                     stage = overlayStage,
                     stageOverride = (recoveryNotice.ifBlank { torrentStatus.orEmpty() }).takeIf { it.isNotBlank() && overlayProblem == null },
                     problem = overlayProblem,
@@ -716,12 +821,26 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
                     modifier = Modifier.fillMaxSize())
                 },
                 onSubtitle = { updateDisplay(display.copy(showSubtitles = !display.showSubtitles)) },
+                onAudioTrack = { trackType = C.TRACK_TYPE_AUDIO },
                 subtitlesOn = display.showSubtitles && hasSubtitles,
                 subtitlesAvailable = hasSubtitles,
                 progressAlwaysVisible = advanced.progressAlwaysVisible,
-                onSpeed = { showSpeed = true }, currentSpeed = speed)
+                onSpeed = { showSpeed = true }, currentSpeed = speed,
+                onTimer = { showTimer = true },
+                timerLabel = PlaybackBehaviorRules.sleepTimerLabel(
+                    session.sleepMode, session.sleepDeadline, timerNowMs),
+                onRatio = { updateDisplay(display.copy(
+                    resizeMode = (display.resizeMode + 1) % 3)) },
+                ratioLabel = FunctionPanelRules.ratioLabel(display.resizeMode),
+                onDanmaku = toggleDanmaku, danmakuOn = display.showDanmaku,
+                fullscreenDescription = when {
+                    form == PlayerFormRules.PlayerForm.PORTRAIT_FULLSCREEN -> "退出竖屏全屏"
+                    form == PlayerFormRules.PlayerForm.LANDSCAPE_FULLSCREEN -> "退出横屏全屏"
+                    PlayerFormRules.isPortraitVideo(videoAspect) -> "竖屏全屏"
+                    else -> "横屏全屏"
+                })
         }
-        if (!pipFullscreen && !inline) {
+        if (PlayerFormRules.showInfoPane(form) && !inPip) {
             // 下半区提示条（优化41）：内嵌圆角条与下方内容同边距，
             // 不再全宽色带横切页面；提示与详情层级分开。
             val noticeShape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp)
@@ -760,7 +879,7 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
                     }
                 }
             }
-            PlayerInfoPane(item, item.groupIndex, item.episodeIndex, select, openRecommendation,
+            PlayerInfoPane(item, titleDetail, item.groupIndex, item.episodeIndex, select, openRecommendation,
                 recommendations, vm::retryRecommendations, favorite, { vm.toggleFavorite(item) },
                 modifier = Modifier.weight(1f).fillMaxWidth(), recommendationOpening = opening,
                 onLoadMoreRecommendations = vm::loadMoreRecommendations, search = search,
@@ -768,7 +887,7 @@ internal fun VideoPlayerPage(initial: PlaybackItem, playback: PlaybackService, v
                 onSearchMore = vm::searchMore,
                 onSearchSourceMore = vm::searchSourcesMore, onCancelSearch = vm::cancelSearch,
                 onOpenSearchResult = openResult, onRefreshSearchSources = vm::refreshSearchSources,
-                onOpenDetail = onOpenDetail)
+                onOpenDetail = onOpenDetail, episodeInfos = tmdbEpisodeInfos)
         }
     }
 }

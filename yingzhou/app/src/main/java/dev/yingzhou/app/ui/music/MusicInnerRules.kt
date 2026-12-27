@@ -10,7 +10,7 @@ internal const val MUSIC_INNER_MIN_TOUCH_DP = 48
 internal fun musicListColumns(widthDp: Int): Int =
     if (widthDp >= 720) 2 else 1
 
-/** NAS 专辑网格列数：竖屏双列，横屏三列，宽屏四列（旧版恒双列拉宽）。 */
+/** 专辑网格列数：竖屏双列，横屏三列，宽屏四列（旧版恒双列拉宽）。 */
 internal fun musicAlbumColumns(widthDp: Int): Int = when {
     widthDp >= 900 -> 4
     widthDp >= 600 -> 3
@@ -55,3 +55,22 @@ internal fun musicTabMotionDirection(fromOrdinal: Int, toOrdinal: Int): Int =
  */
 internal fun musicCoverGridColumns(widthDp: Int): Int =
     musicAlbumColumns(widthDp)
+
+/** 紧凑令牌（与宿主 YzSpace/YzRadius 同值）：页边距16/卡内距12/卡距8，
+ *  圆角阶梯 8/12/14/18，页题≤17、区块题15、主打/歌名≤20、歌词当前行18。 */
+internal const val MUSIC_PAGE_MARGIN_DP = 16
+internal const val MUSIC_CARD_PADDING_DP = 12
+internal const val MUSIC_CARD_GAP_DP = 8
+internal const val MUSIC_CARD_RADIUS_DP = 12
+internal const val MUSIC_PAGE_TITLE_SP = 17f
+internal const val MUSIC_SECTION_TITLE_SP = 15f
+internal const val MUSIC_HERO_TITLE_SP = 20f
+internal const val MUSIC_LYRIC_SP = 18f
+internal fun musicRadiusDp(requestedDp: Int): Int =
+    listOf(8, 12, 14, 18).minByOrNull { kotlin.math.abs(it - requestedDp) } ?: 12
+internal fun musicTitleSp(requestedSp: Float, hero: Boolean = false): Float =
+    requestedSp.coerceAtMost(if (hero) MUSIC_HERO_TITLE_SP else MUSIC_PAGE_TITLE_SP)
+
+/** 音源专区/我的入口紧凑行高：默认只露一行摘要，详情点开才展开。 */
+internal const val MUSIC_SOURCE_ROW_MIN_DP = 58
+internal const val MUSIC_MINE_ENTRY_MIN_DP = 58

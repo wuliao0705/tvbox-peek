@@ -92,7 +92,7 @@ private fun VerificationCodeDialog(page: ReadingPage) {
                         modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp, max = 160.dp))
                 }
                 OutlinedTextField(code, { code = it.take(64) }, Modifier.fillMaxWidth(),
-                    singleLine = true, label = { Text("验证码") }, colors = yzOutlinedTextFieldColors(), shape = YzShape.prowControl)
+                    singleLine = true, label = { Text("验证码") }, colors = yzOutlinedTextFieldColors(), shape = RoundedCornerShape(12.dp))
                 Text("提交后书源脚本会继续执行；取消则本次操作中止。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -89,7 +89,10 @@ internal fun PlayerRecommendationShelf(
                         Text("重试")
                     }
                 }
+                val shelfState = androidx.compose.foundation.lazy.rememberLazyListState()
                 LazyRow(
+                    state = shelfState,
+                    flingBehavior = dev.yingzhou.app.ui.rememberYzSnapFling(shelfState),
                     contentPadding = PaddingValues(
                         horizontal = page, vertical = 10.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)) {

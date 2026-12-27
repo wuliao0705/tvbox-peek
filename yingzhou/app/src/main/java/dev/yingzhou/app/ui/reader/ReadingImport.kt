@@ -1,5 +1,4 @@
 package dev.yingzhou.app.ui.reader
-import androidx.compose.ui.unit.dp
 
 import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -13,6 +12,7 @@ import dev.yingzhou.app.reader.legado.*
 import dev.yingzhou.app.ui.player.SearchSource
 import kotlinx.coroutines.*
 import java.util.UUID
+import dev.yingzhou.app.data.getStringSafe
 
 enum class ReadingImportKind(val label: String) { File("本地导入"), Url("网络导入"), Paste("粘贴文本") }
 
@@ -25,7 +25,7 @@ internal fun rememberReadingImport(vm: ReadingHubViewModel, notify: (String) -> 
     val scope = rememberCoroutineScope()
     val local = AppGraph.content.local
     val prefs = remember { context.getSharedPreferences("reading_import_v1", Context.MODE_PRIVATE) }
-    var history by remember { mutableStateOf(prefs.getString("urls", "").orEmpty().lines().filter { it.isNotBlank() }.take(12)) }
+    var history by remember { mutableStateOf(prefs.getStringSafe("urls", "").orEmpty().lines().filter { it.isNotBlank() }.take(12)) }
     fun saveHistory(urls: List<String>) {
         history = urls.distinct().take(12)
         prefs.edit().putString("urls", history.joinToString("\n")).apply()
