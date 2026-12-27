@@ -830,6 +830,11 @@ class MainActivity : VMBaseActivity<ActivityMainBinding, MainViewModel>(),
         return (value.coerceIn(0, 100) / 200f).coerceIn(0f, 0.5f)
     }
 
+    /** 实色模式底栏不透明度：配置百分比直映射 alpha（玻璃档另走上行减半口径）。 */
+    private fun standardBottomBarOpacityLevel(value: Int): Float {
+        return value.coerceIn(0, 100) / 100f
+    }
+
 
     private fun createEInkBottomShellDrawable(cornerRadius: Float, oval: Boolean): GradientDrawable {
         val baseColor = bottomBackground

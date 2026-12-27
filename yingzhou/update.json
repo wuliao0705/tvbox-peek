@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "configVersion": 58,
+  "configVersion": 59,
   "issuedAt": 1798331352,
   "expiresAt": 1806107352,
   "enabled": true,
@@ -12,12 +12,12 @@
   "forceMessage": "",
   "downloadUrl": "",
   "latest": {
-    "versionCode": 79,
-    "versionName": "0.16.45",
-    "apkUrl": "https://github.com/wuliao0705/wuliao/releases/download/yingzhou-0.16.45/yingzhou.apk",
+    "versionCode": 80,
+    "versionName": "0.16.46",
+    "apkUrl": "https://github.com/wuliao0705/wuliao/releases/download/yingzhou-0.16.46/yingzhou.apk",
     "sha256": "",
-    "notes": "0.16.45：修复0.16.44回退旧版问题，根目录与嵌套树同步定版，恢复海阔区块与定版底栏，删除插件中心残留",
+    "notes": "0.16.46：真修复回退，构建只用嵌套定版树，底栏七键含海阔无插件中心",
     "force": false
   },
-  "checksum": "fe6a346e560874444149718ac7089dc3ae495670a4dbfd5418f20fa66f28b677"
+  "checksum": "785e067bfc8cef766dcdd4587c87d18e6b69e835f55ab392ffc9d96f18f0a6e0"
 }

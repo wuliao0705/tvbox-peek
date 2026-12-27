@@ -909,7 +909,7 @@ private fun SourcePaperRow(
                     Text(ReaderZoneUpgrade.sourceRowMeta(
                         type, record?.group?.ifBlank { "未分组" } ?: row.groupName,
                         record?.host, record?.hasLogin == true, record?.weight,
-                        record?.respondTimeMs, record?.exploreEnabled == false, enabled),
+                        record?.respondTimeMs?.toLong(), record?.exploreEnabled == false, enabled),
                         Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.bodySmall,
                         color = if (checked) colors.onPrimary.copy(alpha = .85f)
