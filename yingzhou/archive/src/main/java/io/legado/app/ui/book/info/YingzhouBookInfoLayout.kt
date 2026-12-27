@@ -39,7 +39,7 @@ object YingzhouBookInfoLayout {
         if (hasCustomButton) add(MoreAction.CUSTOM_BUTTON)
         add(MoreAction.EDIT_INFO)
         add(MoreAction.GROUP)
-        add(MoreAction.CLOUD_ENTRY)
+        // 云端备份入口删（太复杂，备份走设置）；实现保留。
         if (hasBookSource) add(MoreAction.ALLOW_UPDATE)
         add(MoreAction.CLEAR_CACHE)
     }

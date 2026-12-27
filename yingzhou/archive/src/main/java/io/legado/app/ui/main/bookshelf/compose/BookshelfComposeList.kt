@@ -109,7 +109,8 @@ fun rememberBookshelfListPalette(): BookshelfListPalette {
     val secondaryText = readableColorOn(
         Color(context.secondaryTextColor),
         surfaces,
-        minContrast = 3.5f
+        // 哥哥 2026-12-26：简介/作者次级文字也要清晰，门槛抬到正文级 4.5
+        minContrast = 4.5f
     )
     val accent = readableAccentOn(context.accentColor, Color(rowColor))
     val border = UiCorner.panelBorderColor(context)

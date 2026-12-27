@@ -27,18 +27,18 @@ data class BookListCardMetrics(
 fun BookshelfListRenderConfig.classicCardMetrics(compact: Boolean): BookListCardMetrics {
     return BookListCardMetrics(
         minHeight = if (compact) classicCompactMinHeight else classicMinHeight,
-        horizontalPadding = 8.dp,
-        verticalPadding = if (compact) 4.dp else 5.dp,
+        horizontalPadding = 10.dp,
+        verticalPadding = if (compact) 6.dp else 8.dp,
         coverWidth = if (compact) classicCompactCoverWidth else classicCoverWidth,
-        cornerRadius = 2.dp
+        cornerRadius = 14.dp
     )
 }
 
 fun BookshelfListRenderConfig.roundedCardMetrics(compact: Boolean): BookListCardMetrics {
     return BookListCardMetrics(
         minHeight = if (compact) roundedCompactMinHeight else roundedMinHeight,
-        horizontalPadding = if (compact) 10.dp else 12.dp,
-        verticalPadding = if (compact) 8.dp else 10.dp,
+        horizontalPadding = if (compact) 10.dp else 11.dp,
+        verticalPadding = if (compact) 6.dp else 8.dp,
         coverWidth = if (compact) cardCompactCoverWidth else cardCoverWidth,
         cornerRadius = palette.actionRadius
     )
@@ -66,17 +66,12 @@ fun BookListCardSurface(
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
-            .then(
-                if (rounded) {
-                    Modifier.appSettingPanelBackground(
-                        normalColor = palette.rowColor,
-                        panelImage = renderConfig.panelImage,
-                        borderColor = palette.borderColor,
-                        radiusPx = palette.panelRadiusPx
-                    )
-                } else {
-                    Modifier
-                }
+            // 恒液态玻璃卡面：classic 也不再裸行贴底，行行有面有边
+            .appSettingPanelBackground(
+                normalColor = palette.rowColor,
+                panelImage = renderConfig.panelImage,
+                borderColor = palette.borderColor,
+                radiusPx = palette.panelRadiusPx
             )
             .heightIn(min = metrics.minHeight)
             .combinedClickable(

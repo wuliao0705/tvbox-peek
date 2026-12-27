@@ -274,11 +274,14 @@ fun LegadoMiuixSwitch(
     modifier: Modifier = Modifier,
     enabled: Boolean = true
 ) {
-    val switchModifier = modifier.shadow(
-        elevation = if (enabled) 3.dp else 1.dp,
-        shape = RoundedCornerShape(50),
-        clip = false
-    )
+    // 紧凑开关：视觉缩至约八成，触控区由外层 Box 保住，不再巨大金块
+    val switchModifier = modifier
+        .graphicsLayer(scaleX = 0.8f, scaleY = 0.8f)
+        .shadow(
+            elevation = if (enabled) 2.dp else 1.dp,
+            shape = RoundedCornerShape(50),
+            clip = false
+        )
     if (canUseRealMiuix()) {
         MiuixSwitch(
             checked = checked,

@@ -38,7 +38,7 @@ import io.legado.app.ui.main.bookshelf.compose.BookshelfListRenderConfig
 import io.legado.app.ui.widget.image.CoverImageView
 import io.legado.app.utils.BookIntroUtils
 
-private val NormalSearchBookListItemHeight = 136.dp
+private val NormalSearchBookListItemHeight = 112.dp
 
 @Composable
 fun SearchBookListItem(
@@ -78,7 +78,7 @@ fun SearchBookListItem(
                 onBoundsChanged = { coverBounds.value = it }
             )
         }
-        Spacer(modifier = Modifier.width(12.dp))
+        Spacer(modifier = Modifier.width(10.dp))
         SearchBookListText(
             book = book,
             inBookshelf = inBookshelf,
@@ -105,7 +105,7 @@ private fun SearchBookListText(
             Text(
                 text = book.name,
                 color = palette.primaryText,
-                fontSize = if (rounded) 16.sp else 15.sp,
+                fontSize = 14.5.sp,
                 fontWeight = FontWeight.Medium,
                 fontFamily = palette.titleFontFamily,
                 maxLines = 1,
@@ -124,7 +124,7 @@ private fun SearchBookListText(
                     Text(
                         text = originCount.toString(),
                         color = palette.accent,
-                        fontSize = 11.sp,
+                        fontSize = 10.5.sp,
                         fontFamily = palette.bodyFontFamily,
                         maxLines = 1
                     )
@@ -135,7 +135,7 @@ private fun SearchBookListText(
         Text(
             text = context.getString(R.string.author_show, book.author),
             color = palette.secondaryText,
-            fontSize = if (rounded) 13.sp else 12.sp,
+            fontSize = 12.sp,
             fontFamily = palette.bodyFontFamily,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -144,7 +144,7 @@ private fun SearchBookListText(
         if (inBookshelf || kinds.isNotEmpty()) {
             Spacer(modifier = Modifier.size(if (rounded) 4.dp else 1.dp))
             Row(
-                horizontalArrangement = Arrangement.spacedBy(if (rounded) 6.dp else 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
                 modifier = Modifier.horizontalScroll(rememberScrollState())
             ) {
                 if (inBookshelf) {
@@ -169,7 +169,7 @@ private fun SearchBookListText(
             Text(
                 text = context.getString(R.string.lasted_show, lasted),
                 color = palette.secondaryText,
-                fontSize = if (rounded) 13.sp else 12.sp,
+                fontSize = 12.sp,
                 fontFamily = palette.bodyFontFamily,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -181,11 +181,11 @@ private fun SearchBookListText(
             Text(
                 text = intro,
                 modifier = Modifier.fillMaxWidth(),
-                color = if (rounded) palette.secondaryText else palette.primaryText,
-                fontSize = if (rounded) 13.sp else 12.sp,
-                lineHeight = if (rounded) 18.sp else 16.sp,
+                color = palette.primaryText,
+                fontSize = 12.sp,
+                lineHeight = 17.sp,
                 fontFamily = palette.bodyFontFamily,
-                maxLines = if (rounded) 3 else 2,
+                maxLines = 2,
                 softWrap = true,
                 overflow = TextOverflow.Ellipsis
             )
@@ -203,16 +203,13 @@ private fun SearchBookKindChip(
     Text(
         text = text,
         color = palette.accent,
-        fontSize = 11.sp,
+        fontSize = 10.5.sp,
         fontFamily = palette.bodyFontFamily,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         modifier = modifier
             .clip(RoundedCornerShape(if (rounded) palette.actionRadius else 6.dp))
             .background(palette.accent.copy(alpha = 0.12f))
-            .padding(
-                horizontal = if (rounded) 8.dp else 6.dp,
-                vertical = if (rounded) 3.dp else 1.dp
-            )
+            .padding(horizontal = 6.dp, vertical = 2.dp)
     )
 }

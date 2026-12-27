@@ -14,6 +14,7 @@ import io.legado.app.help.http.StrResponse
 import io.legado.app.model.Debug
 import io.legado.app.model.ReadBook
 import io.legado.app.model.SharedJsScope
+import io.legado.app.utils.fromJsonSafe
 
 class ParagraphRuleJsExtensions(
     private val rule: ParagraphRule,
@@ -49,14 +50,15 @@ class ParagraphRuleJsExtensions(
             appDb.paragraphRuleDao.deleteVars(rule.id)
             return
         }
-        val map = io.legado.app.utils.GSON.fromJson(
+        @Suppress("UNCHECKED_CAST")
+        val map = io.legado.app.utils.GSON.fromJsonSafe(
             variable,
             com.google.gson.reflect.TypeToken.getParameterized(
                 Map::class.java,
                 String::class.java,
                 String::class.java
             ).type
-        ) as? Map<*, *> ?: return
+        ) as? Map<String, String> ?: return
         map.forEach { (key, value) ->
             if (key != null) {
                 appDb.paragraphRuleDao.putVar(ParagraphRuleVar(rule.id, key.toString(), value?.toString() ?: ""))

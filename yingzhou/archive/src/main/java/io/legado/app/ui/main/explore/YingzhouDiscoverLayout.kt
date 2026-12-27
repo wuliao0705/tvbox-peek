@@ -9,6 +9,24 @@ object YingzhouDiscoverLayout {
 
     const val MIN_BOOKS_FOR_HERO = 4
 
+    /** 阅读发现布局模式（哥哥 2026-12-26）：1=列表，2=两卡一行，3=三卡一行。 */
+    const val MODE_LIST = 1
+    const val MODE_TWO_CARDS = 2
+    const val MODE_THREE_CARDS = 3
+    val MODES = listOf(MODE_LIST, MODE_TWO_CARDS, MODE_THREE_CARDS)
+
+    fun normalizeMode(mode: Int): Int = if (mode in MODES) mode else MODE_LIST
+
+    /** 网格列数；列表模式返回 1。 */
+    fun columnsForMode(mode: Int): Int = when (normalizeMode(mode)) {
+        MODE_TWO_CARDS -> 2
+        MODE_THREE_CARDS -> 3
+        else -> 1
+    }
+
+    /** 两卡宽卡带简介，三卡只书名+作者保清晰不挤。 */
+    fun showIntroInGrid(mode: Int): Boolean = normalizeMode(mode) == MODE_TWO_CARDS
+
     data class Partition<T>(
         val hero: T?,
         val rest: List<T>,

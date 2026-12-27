@@ -210,8 +210,13 @@ object BookCover {
     }
 
     fun getConfig(): CoverRule? {
-        return GSON.fromJsonObject<CoverRule>(CacheManager.get(coverRuleConfigKey))
-            .getOrNull()
+        val raw = CacheManager.get(coverRuleConfigKey)
+        val parsed = GSON.fromJsonObject<CoverRule>(raw).getOrNull()
+        if (parsed == null && !raw.isNullOrBlank()) {
+            // 损坏/旧版结构不兼容的封面规则缓存删掉，回落默认规则
+            CacheManager.delete(coverRuleConfigKey)
+        }
+        return parsed
     }
 
     suspend fun searchCover(book: Book): String? {

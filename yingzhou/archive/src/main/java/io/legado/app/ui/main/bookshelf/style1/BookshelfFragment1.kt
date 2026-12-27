@@ -99,14 +99,11 @@ class BookshelfFragment1() : BaseBookshelfFragment(R.layout.fragment_bookshelf1)
         binding.topBar.setOnHeightChangedListener {
             updateTopBarOverlay()
         }
-        binding.topBar.titleSelect.setOnClickListener {
-            showGroupSwitchMenu(it)
-        }
-        binding.topBar.primaryBar.setOnTagClickListener { index ->
-            selectedBookTag = ""
-            switchToGroup(index)
-        }
-        binding.topBar.showTags(true)
+        // 哥哥 2026-12-26：分组条大块删除——书架只显全部一页，
+        // 标题恒「书架」不可点选分组，顶栏只留搜索+三点菜单。
+        binding.topBar.setPrimaryItems(emptyList(), -1)
+        binding.topBar.setTitleArrowVisible(false)
+        binding.topBar.showTags(false)
         binding.topBar.tagsBar.setOnTagClickListener { index ->
             val tag = bookTags.getOrNull(index).orEmpty()
             if (tag == selectedBookTag) {
@@ -208,9 +205,16 @@ class BookshelfFragment1() : BaseBookshelfFragment(R.layout.fragment_bookshelf1)
 
     @Synchronized
     override fun upGroup(data: List<BookGroup>) {
+        if (!isAdded || view == null) return
+        // 只保留「全部」一页（无全部组时取第一组兜底），分组数据本身不动，
+        // 书架管理页仍可管分组；此处不再摆分组条切换。
+        val allOnly = listOfNotNull(
+            data.firstOrNull { it.groupId == BookGroup.IdAll } ?: data.firstOrNull()
+        )
         if (data.isEmpty()) {
             appDb.bookGroupDao.enableGroup(BookGroup.IdAll)
-        } else if (data != bookGroups) {
+        } else if (allOnly != bookGroups) {
+            val data = allOnly
             bookGroups.clear()
             bookGroups.addAll(data)
             adapter.notifyDataSetChanged()
@@ -228,14 +232,16 @@ class BookshelfFragment1() : BaseBookshelfFragment(R.layout.fragment_bookshelf1)
     }
 
     private fun selectSavedGroup() {
+        if (!isAdded || view == null) return
         binding.viewPagerBookshelf.post {
+            if (!isAdded || view == null) return@post
             if (bookGroups.isEmpty()) {
                 binding.topBar.setPrimaryItems(emptyList(), -1)
                 binding.topBar.tagsBar.submitItems(emptyList(), -1)
                 updateHeaderTitle()
                 return@post
             }
-            val target = AppConfig.saveTabPosition.coerceIn(0, bookGroups.lastIndex)
+            val target = 0 // 单页全部，不再恢复旧分组位置
             switchToGroup(target)
         }
     }
@@ -249,15 +255,15 @@ class BookshelfFragment1() : BaseBookshelfFragment(R.layout.fragment_bookshelf1)
     }
 
     private fun updateHeaderTitle() {
-        binding.topBar.setTitle(selectedGroup?.groupName ?: getString(R.string.bookshelf))
+        if (!isAdded || view == null) return
+        binding.topBar.setTitle(getString(R.string.bookshelf))
         renderGroupSelector()
     }
 
     private fun renderGroupSelector() {
-        binding.topBar.setPrimaryItems(
-            bookGroups.map { RoundedTagBarView.Item(it.groupName) },
-            currentGroupIndex.coerceIn(-1, bookGroups.lastIndex)
-        )
+        if (!isAdded || view == null) return
+        // 分组条已删：恒不摆 primaryBar。
+        binding.topBar.setPrimaryItems(emptyList(), -1)
         scheduleTopBarOverlayUpdate()
     }
 
@@ -294,6 +300,8 @@ class BookshelfFragment1() : BaseBookshelfFragment(R.layout.fragment_bookshelf1)
             selectedBookTag = ""
             fragmentMap[groupId]?.setBookTagFilter("")
         }
+        // 无真标签时不摆只有「全部」的空条占大块。
+        binding.topBar.showTags(tags.isNotEmpty())
         binding.topBar.tagsBar.submitItems(
             bookTags.map { RoundedTagBarView.Item(it.ifBlank { allText }) },
             bookTags.indexOf(selectedBookTag).takeIf { it >= 0 } ?: 0
@@ -301,21 +309,9 @@ class BookshelfFragment1() : BaseBookshelfFragment(R.layout.fragment_bookshelf1)
         scheduleTopBarOverlayUpdate()
     }
 
-    private fun showGroupSwitchMenu(anchor: View) {
-        if (bookGroups.isEmpty()) return
-        groupMenuPopup?.dismiss()
-        val selectedId = selectedGroup?.groupId
-        val actions = bookGroups.mapIndexed { index, group ->
-            val prefix = if (group.groupId == selectedId) "✓ " else ""
-            ModernActionPopup.Action(prefix + group.groupName) {
-                selectedBookTag = ""
-                switchToGroup(index)
-            }
-        }
-        groupMenuPopup = ModernActionPopup.show(anchor, actions, groupMenuPopup)
-    }
 
     private fun switchToGroup(index: Int) {
+        if (!isAdded || view == null) return
         if (index !in bookGroups.indices) return
         currentGroupIndex = index
         binding.viewPagerBookshelf.setCurrentItem(index, false)

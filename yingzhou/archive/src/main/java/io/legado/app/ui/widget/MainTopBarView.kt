@@ -4,6 +4,7 @@ import android.animation.LayoutTransition
 import android.content.Context
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.text.TextUtils
 import android.util.AttributeSet
@@ -178,13 +179,48 @@ class MainTopBarView @JvmOverloads constructor(
         starButton.isVisible = mode == Mode.RSS
         refreshButton.isVisible = mode == Mode.RSS
         loginButton.isVisible = mode == Mode.DISCOVERY || mode == Mode.RSS
-        titleText.textSize = if (mode == Mode.BOOKSHELF) 24f else 20f
+        titleText.textSize = if (mode == Mode.BOOKSHELF) 19f else 17f
         titleText.applyUiTitleTypeface(context)
         applyTopBarStyle(force = true)
     }
 
     fun setTitle(text: CharSequence) {
         titleText.text = text
+    }
+
+    /** 书架标题不可点选分组时隐藏下拉箭头（哥哥 2026-12-26 删分组条）。 */
+    fun setTitleArrowVisible(visible: Boolean) {
+        titleArrow.isVisible = visible
+    }
+
+    /**
+     * 映舟风格功能按键：彩色渐变圆角块 + 白色图形（与主 App 图标块同口径），
+     * 每键固定色相一眼区分，不再是灰底黑图标。
+     */
+    private fun actionTile(button: AppCompatImageButton): GradientDrawable {
+        val (start, end) = when (button) {
+            searchButton -> 0xFF2EC4B6.toInt() to 0xFF15917B.toInt()
+            filterButton -> 0xFF9B7EDE.toInt() to 0xFF6C4BD8.toInt()
+            starButton -> 0xFFFFB84D.toInt() to 0xFFF08A1D.toInt()
+            refreshButton -> 0xFF57C785.toInt() to 0xFF2E9E5B.toInt()
+            loginButton -> 0xFF5B9DEF.toInt() to 0xFF2F6FD0.toInt()
+            filterToggleButton -> 0xFF8A93A6.toInt() to 0xFF5B6478.toInt()
+            else -> 0xFFF2C572.toInt() to 0xFFD99A3D.toInt() // 更多：映舟暖金
+        }
+        return GradientDrawable(
+            GradientDrawable.Orientation.TL_BR, intArrayOf(start, end)
+        ).apply {
+            cornerRadius = 12f * resources.displayMetrics.density
+            setStroke(
+                (1f * resources.displayMetrics.density).toInt().coerceAtLeast(1),
+                Color.argb(90, 255, 255, 255)
+            )
+        }
+    }
+
+    private fun applyActionTiles() {
+        listOf(moreButton, searchButton, filterButton, starButton, refreshButton, loginButton, filterToggleButton)
+            .forEach { it.background = actionTile(it) }
     }
 
     fun setSearchHint(text: CharSequence) {
@@ -369,9 +405,9 @@ class MainTopBarView @JvmOverloads constructor(
         if (mode == Mode.BOOKSHELF) {
             searchButton.isVisible = showSearch
         }
-        titleSelect.background = ContextCompat.getDrawable(context, R.drawable.bg_discover_embedded_action)
+        titleSelect.background = null
+        applyActionTiles()
         listOf(moreButton, searchButton, filterButton, starButton, refreshButton, loginButton, filterToggleButton).forEach {
-            it.background = ContextCompat.getDrawable(context, R.drawable.bg_discover_embedded_action)
             it.layoutParams = (it.layoutParams as LayoutParams).apply {
                 width = resources.getDimensionPixelSize(R.dimen.bookshelf_action_button_size)
                 height = resources.getDimensionPixelSize(R.dimen.bookshelf_action_button_size)
@@ -421,8 +457,8 @@ class MainTopBarView @JvmOverloads constructor(
         searchEntry.background = TopBarSearchStyle.actionBackground(context)
         searchEntry.setPadding(14.dp, 0, 14.dp, 0)
         titleSelect.setPadding(12.dp, 0, 8.dp, 0)
+        applyActionTiles()
         listOf(moreButton, searchButton, filterButton, starButton, refreshButton, loginButton, filterToggleButton).forEach {
-            it.background = null
             it.layoutParams = (it.layoutParams as LayoutParams).apply {
                 width = resources.getDimensionPixelSize(R.dimen.top_bar_regular_action_size)
                 height = resources.getDimensionPixelSize(R.dimen.top_bar_regular_action_size)
@@ -524,6 +560,7 @@ class MainTopBarView @JvmOverloads constructor(
             contentDescription = context.getString(contentDescRes)
             background = ContextCompat.getDrawable(context, R.drawable.bg_discover_embedded_action)
             scaleType = ImageView.ScaleType.CENTER_INSIDE
+            setColorFilter(Color.WHITE)
             val padding = resources.getDimensionPixelSize(R.dimen.bookshelf_action_button_padding)
             setPadding(padding, padding, padding, padding)
             layoutParams = LayoutParams(
@@ -545,7 +582,7 @@ class MainTopBarView @JvmOverloads constructor(
         titleArrow.setColorFilter(color)
         searchEntryIcon.setColorFilter(color)
         listOf(moreButton, searchButton, filterButton, starButton, refreshButton, loginButton, filterToggleButton).forEach {
-            it.setColorFilter(color)
+            it.setColorFilter(Color.WHITE)
         }
     }
 

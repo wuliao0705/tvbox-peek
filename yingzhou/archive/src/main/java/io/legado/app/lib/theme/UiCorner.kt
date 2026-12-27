@@ -72,7 +72,11 @@ object UiCorner {
     }
 
     fun surfaceColor(color: Int, pressed: Boolean = false): Int {
-        val alpha = (layoutAlpha() + if (pressed) 0.08f else 0f).coerceIn(0f, 1f)
+        // 与颜色自身 alpha 相乘：映舟区块清晰度烘进卡色的 alpha 与
+        // 本地 layoutAlpha 同时生效；旧写法直接覆盖，卡色 alpha
+        // 被 layoutAlpha=100 抹掉，阅读区块恒实色透不出壁纸。
+        val base = layoutAlpha() * (android.graphics.Color.alpha(color) / 255f)
+        val alpha = (base + if (pressed) 0.08f else 0f).coerceIn(0f, 1f)
         return ColorUtils.setAlphaComponent(color, (alpha * 255).toInt())
     }
 

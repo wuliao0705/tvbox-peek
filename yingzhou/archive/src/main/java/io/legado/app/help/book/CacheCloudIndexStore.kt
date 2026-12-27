@@ -47,7 +47,15 @@ object CacheCloudIndexStore {
     fun readLocal(storageKey: String): List<CacheCloudIndexItem> {
         val file = localFile(storageKey)
         if (!file.exists()) return emptyList()
-        return GSON.fromJsonObject<CacheCloudIndex>(file.readText()).getOrNull()?.items.orEmpty()
+        val items = runCatching {
+            GSON.fromJsonObject<CacheCloudIndex>(file.readText()).getOrNull()?.items
+        }.getOrNull()
+        if (items == null) {
+            // 损坏/旧版结构不兼容的索引缓存删掉重建
+            runCatching { file.delete() }
+            return emptyList()
+        }
+        return items
     }
 
     fun writeLocal(items: List<CacheCloudIndexItem>, storageKey: String) {

@@ -36,6 +36,9 @@ fun MainThemeBackgroundLayer(
         state = ComposeThemeImageState(
             file = state.file,
             animated = state.animated && state.blur == 0,
+            alpha = state.alpha,
+            blur = state.blur,
+            scrimColor = state.scrimColor,
             crop = state.crop,
             fallbackColor = state.fallbackColor
         ),
@@ -47,6 +50,8 @@ data class MainThemeBackgroundState(
     val file: File?,
     val animated: Boolean,
     val blur: Int,
+    val alpha: Float = 1f,
+    val scrimColor: Int = 0,
     val crop: ComposeThemeImageCrop?,
     val fallbackColor: Int
 ) {
@@ -102,6 +107,11 @@ data class MainThemeBackgroundState(
                 fileLength = file?.length() ?: 0L,
                 fileLastModified = file?.lastModified() ?: 0L,
                 blur = blurKey?.let { context.getPrefInt(it, 0) } ?: 0,
+                // 映舟壁纸投影的日夜透明度/遮罩（无投影时 100/0 原样）。
+                alphaPercent = context.getPrefInt(
+                    if (themeMode == Theme.Dark) "yzWallpaperAlphaNight" else "yzWallpaperAlpha", 100),
+                scrimColor = context.getPrefInt(
+                    if (themeMode == Theme.Dark) "yzWallpaperScrimNight" else "yzWallpaperScrim", 0),
                 crop = ThemeConfig.normalizeBackgroundCrop(cropKey?.let { context.getPrefString(it) }),
                 fallbackColor = fallbackColor,
                 eInkMode = false
@@ -118,6 +128,8 @@ data class MainThemeBackgroundState(
                 file = file,
                 animated = ImageTypeUtils.isAnimatedImage(file),
                 blur = signature.blur,
+                alpha = signature.alphaPercent.coerceIn(0, 100) / 100f,
+                scrimColor = signature.scrimColor,
                 crop = signature.crop.toComposeCrop(),
                 fallbackColor = signature.fallbackColor
             )
@@ -157,6 +169,8 @@ data class MainThemeBackgroundSignature(
     val fileLength: Long,
     val fileLastModified: Long,
     val blur: Int,
+    val alphaPercent: Int = 100,
+    val scrimColor: Int = 0,
     val crop: String?,
     val fallbackColor: Int,
     val eInkMode: Boolean

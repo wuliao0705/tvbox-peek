@@ -57,9 +57,14 @@ object EpubCoreDiskCache {
     fun readChapterList(bookCacheDir: File, bookSignature: String): List<BookChapter>? {
         val file = structureFile(bookCacheDir, bookSignature)
         if (!hasAtomicFile(file)) return null
-        return readGzipText(file)
+        val chapters = readGzipText(file)
             ?.let { GSON.fromJsonArray<BookChapter>(it).getOrNull() }
             ?.takeIf { it.isNotEmpty() }
+        if (chapters == null) {
+            // 损坏/旧版结构不兼容的目录缓存删掉重建
+            runCatching { AtomicFile(file).delete() }
+        }
+        return chapters
     }
 
     fun writeChapterList(bookCacheDir: File, bookSignature: String, chapters: List<BookChapter>) {

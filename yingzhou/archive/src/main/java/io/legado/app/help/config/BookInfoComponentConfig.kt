@@ -37,7 +37,7 @@ enum class BookInfoPageStyle(val key: String) {
     companion object {
         fun fromKey(key: String?): BookInfoPageStyle {
             return entries.firstOrNull { it.key.equals(key, ignoreCase = true) }
-                ?: CLASSIC
+                ?: IMMERSIVE_COMPOSE // 映舟默认沉浸详情，经典版只在管理页手动选时用
         }
     }
 }

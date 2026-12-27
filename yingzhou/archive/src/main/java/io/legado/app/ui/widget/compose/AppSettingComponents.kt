@@ -135,11 +135,22 @@ fun readableColorOn(
     val surfaces = backgrounds.filter { it.alpha >= 0.5f }
     if (surfaces.isEmpty()) return preferred
     if (surfaces.all { contrastRatioOn(preferred, it) >= minContrast }) return preferred
-    val black = Color.Black.copy(alpha = preferred.alpha)
-    val white = Color.White.copy(alpha = preferred.alpha)
-    val blackScore = surfaces.minOf { contrastRatioOn(black, it) }
-    val whiteScore = surfaces.minOf { contrastRatioOn(white, it) }
-    return if (blackScore >= whiteScore) black else white
+    // 兜底必须真能达到门槛：次级字 alpha=.72 时黑/白同 alpha 合成后
+    // 仍可能 <4.5；落点一明一暗时纯黑纯白也都过不了，中灰反而能。
+    // 故兜底改不透明灰阶扫描，取最小对比度最高者（能过门槛优先）。
+    var best = Color.Black
+    var bestScore = -1f
+    for (step in 0..20) {
+        val gray = step / 20f
+        val candidate = Color(red = gray, green = gray, blue = gray)
+        val score = surfaces.minOf { contrastRatioOn(candidate, it) }
+        if (score > bestScore) {
+            best = candidate
+            bestScore = score
+        }
+        if (score >= minContrast && (step == 0 || step == 20)) return candidate
+    }
+    return best
 }
 
 /** [readableColorOn] 的 Int 色版，供 View 体系（筛选条/底栏/空状态）共用。 */
@@ -231,7 +242,8 @@ fun rememberAppSettingPalette(): AppSettingPalette {
             Color(context.secondaryTextColor)
         },
         listOf(rowColor, page),
-        minContrast = 3.5f
+        // 次级文字同正文门槛 4.5（哥哥 2026-12-26 文字清晰口径）。
+        minContrast = 4.5f
     )
     val accent = readableAccentOn(context.accentColor, rowColor)
     val onAccent = readableColorOn(Color.White, listOf(accent))
@@ -385,7 +397,7 @@ fun AppManagementCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 4.dp)
+            .padding(horizontal = 12.dp, vertical = 3.dp)
             .appSettingPanelBackground(
                 normalColor = if (pressed) palette.settings.rowPressed else palette.settings.row,
                 panelImage = panelImage.takeIf { drawPanelImage },
@@ -429,7 +441,7 @@ fun AppManagementListRow(
     AppManagementCard(
         palette = palette,
         modifier = modifier.fillMaxWidth(),
-        insidePadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+        insidePadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp),
         drawPanelImage = drawPanelImage,
         onClick = onClick,
         onLongClick = onLongClick
@@ -464,7 +476,7 @@ fun AppManagementListRow(
                 Text(
                     text = title,
                     color = palette.settings.primaryText,
-                    fontSize = 15.sp,
+                    fontSize = 14.5.sp,
                     fontWeight = FontWeight.Medium,
                     fontFamily = palette.settings.bodyFontFamily,
                     maxLines = titleMaxLines,
@@ -474,7 +486,7 @@ fun AppManagementListRow(
                     Text(
                         text = it,
                         color = palette.settings.secondaryText,
-                        fontSize = 12.sp,
+                        fontSize = 11.5.sp,
                         fontFamily = palette.settings.bodyFontFamily,
                         maxLines = subtitleMaxLines,
                         overflow = TextOverflow.Ellipsis,
@@ -500,7 +512,7 @@ fun AppManagementListRow(
             }
             if (moreActions.isNotEmpty()) {
                 Box(
-                    modifier = Modifier.size(36.dp),
+                    modifier = Modifier.size(32.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     AppManagementMoreActionButton(
@@ -522,7 +534,7 @@ fun AppManagementListRow(
             } else {
                 onMore?.let {
                     Box(
-                        modifier = Modifier.size(36.dp),
+                        modifier = Modifier.size(32.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         AppManagementIconAction(

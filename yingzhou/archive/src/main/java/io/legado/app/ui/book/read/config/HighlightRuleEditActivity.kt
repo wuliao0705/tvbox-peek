@@ -39,6 +39,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.jsoup.nodes.Document
 import java.io.ByteArrayInputStream
+import io.legado.app.utils.fromJsonSafe
 
 class HighlightRuleEditActivity : BaseActivity<ActivityHighlightRuleEditBinding>() {
     override val binding by viewBinding(ActivityHighlightRuleEditBinding::inflate)
@@ -120,7 +121,9 @@ class HighlightRuleEditActivity : BaseActivity<ActivityHighlightRuleEditBinding>
         lifecycleScope.launch {
             try {
                 val saved = savedInstanceState?.getString("draft")
-                rule = if (saved != null) Gson().fromJson(saved, HighlightRule::class.java) else {
+                rule = if (saved != null) {
+                    Gson().fromJsonSafe(saved, HighlightRule::class.java) ?: HighlightRule()
+                } else {
                     val id = editingId
                     if (id == null) HighlightRule() else withContext(Dispatchers.IO) {
                         HighlightRules.store.all().find { it.id == id }

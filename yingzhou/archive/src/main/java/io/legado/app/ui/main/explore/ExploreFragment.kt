@@ -311,6 +311,12 @@ class ExploreFragment() : VMBaseFragment<ExploreViewModel>(R.layout.fragment_exp
                     onBookClick = ::showBookInfo,
                     onLoadMore = { loadDiscoverBooks(reset = false) },
                     onCanScrollBackwardChanged = { composeDiscoverCanScrollBackward = it },
+                    onLayoutModeChange = { mode ->
+                        // 页内切换列表/两卡/三卡，落盘与设置页同一偏好
+                        AppConfig.discoveryPageLayout = mode
+                        composeDiscoverLayoutMode.intValue = mode
+                        applyDiscoverBookLayout(force = true)
+                    },
                     fragment = this@ExploreFragment,
                     lifecycle = viewLifecycleOwner.lifecycle
                 )
@@ -1761,7 +1767,8 @@ class ExploreFragment() : VMBaseFragment<ExploreViewModel>(R.layout.fragment_exp
         val layoutMode = AppConfig.discoveryPageLayout
         composeDiscoverLayoutMode.intValue = layoutMode
         composeDiscoverListStyle.intValue = AppConfig.bookshelfListItemStyle
-        val useComposeList = layoutMode != 2
+        // 两卡/三卡/列表统一 Compose（旧瀑布流 Recycler 不再用，页内切换器恒可见）
+        val useComposeList = true
         binding.composeDiscoverBooks.isVisible = useComposeList
         binding.rvDiscoverBooks.isGone = useComposeList
         applyDiscoverBookContainerMargins(useComposeList)

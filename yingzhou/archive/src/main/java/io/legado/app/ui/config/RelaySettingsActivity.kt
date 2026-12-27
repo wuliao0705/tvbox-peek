@@ -77,6 +77,8 @@ import io.legado.app.utils.toastOnUi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import io.legado.app.utils.getBooleanSafe
+import io.legado.app.utils.getStringSafe
 
 class RelaySettingsActivity : BaseActivity<ViewBinding>() {
     override val binding: ViewBinding by lazy {
@@ -114,11 +116,11 @@ class RelaySettingsActivity : BaseActivity<ViewBinding>() {
             )
             setContent {
                 RelaySettingsScreen(
-                    initialWorkerUrl = prefs.getString(PreferKey.publicWebRelayWorkerUrl, "").orEmpty(),
-                    initialDeviceName = prefs.getString(PreferKey.publicWebRelayDeviceName, "").orEmpty(),
-                    initialEnabled = prefs.getBoolean(PreferKey.publicWebRelayEnabled, false),
-                    initialPermanentShare = prefs.getBoolean(PreferKey.publicWebRelayPermanentShare, false),
-                    initialShareProgressSync = prefs.getBoolean(PreferKey.publicWebRelayShareProgressSync, false),
+                    initialWorkerUrl = prefs.getStringSafe(PreferKey.publicWebRelayWorkerUrl, "").orEmpty(),
+                    initialDeviceName = prefs.getStringSafe(PreferKey.publicWebRelayDeviceName, "").orEmpty(),
+                    initialEnabled = prefs.getBooleanSafe(PreferKey.publicWebRelayEnabled, false),
+                    initialPermanentShare = prefs.getBooleanSafe(PreferKey.publicWebRelayPermanentShare, false),
+                    initialShareProgressSync = prefs.getBooleanSafe(PreferKey.publicWebRelayShareProgressSync, false),
                     deviceId = identityId,
                     secureStorageSupported = RelaySecretStore.isSupported,
                     onBack = ::finish,
@@ -195,7 +197,7 @@ class RelaySettingsActivity : BaseActivity<ViewBinding>() {
             return
         }
         config.identity.secret.fill(0)
-        if (defaultSharedPreferences.getBoolean(PreferKey.publicWebRelayEnabled, false)) {
+        if (defaultSharedPreferences.getBooleanSafe(PreferKey.publicWebRelayEnabled, false)) {
             RelayService.start(this)
         } else {
             RelayService.test(this)
@@ -243,7 +245,7 @@ class RelaySettingsActivity : BaseActivity<ViewBinding>() {
                     .putString(PreferKey.publicWebRelayDeviceHandle, handle)
                     .putString(PreferKey.publicWebRelayPairedWorkerUrl, normalizedWorkerUrl)
                     .apply()
-                if (defaultSharedPreferences.getBoolean(PreferKey.publicWebRelayEnabled, false)) {
+                if (defaultSharedPreferences.getBooleanSafe(PreferKey.publicWebRelayEnabled, false)) {
                     RelayService.start(this@RelaySettingsActivity)
                 }
             }

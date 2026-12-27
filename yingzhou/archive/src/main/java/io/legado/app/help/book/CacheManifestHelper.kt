@@ -26,9 +26,11 @@ object CacheManifestHelper {
 
     fun read(file: File): CacheBookManifest? {
         if (!file.isFile) return null
-        return runCatching {
+        val manifest = runCatching {
             GSON.fromJsonObject<CacheBookManifest>(file.readTextLimited(MAX_MANIFEST_BYTES)).getOrNull()
         }.getOrNull()
+        if (manifest == null) runCatching { file.delete() }
+        return manifest
     }
 
     fun listManifests(): List<CacheBookManifest> {

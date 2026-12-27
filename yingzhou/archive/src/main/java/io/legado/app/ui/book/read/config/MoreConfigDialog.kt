@@ -5,7 +5,6 @@ import android.content.DialogInterface
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
-import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import io.legado.app.R
@@ -24,7 +23,6 @@ import io.legado.app.ui.config.compose.SettingSectionSpec
 import io.legado.app.ui.config.compose.SettingSwitchSpec
 import io.legado.app.ui.book.read.ReadBookActivity
 import io.legado.app.ui.book.read.page.provider.ChapterProvider
-import io.legado.app.ui.widget.compose.showComposeNumberPickerDialog
 import io.legado.app.utils.canvasrecorder.CanvasRecorderFactory
 import io.legado.app.utils.dpToPx
 import io.legado.app.utils.postEvent
@@ -37,8 +35,8 @@ class MoreConfigDialog : BasePrefDialogFragment() {
         super.onStart()
         dialog?.window?.applyReaderBottomSheetWindow(
             height = minOf(
-                (resources.displayMetrics.heightPixels * 0.68f).toInt(),
-                520.dpToPx()
+                (resources.displayMetrics.heightPixels * 0.58f).toInt(),
+                440.dpToPx()
             ).coerceAtLeast(360.dpToPx())
         )
     }
@@ -77,8 +75,6 @@ class MoreConfigDialog : BasePrefDialogFragment() {
 
     class ReadPreferenceFragment : ComposeSettingFragment() {
 
-        private val slopSquare by lazy { ViewConfiguration.get(requireContext()).scaledTouchSlop }
-
         override val titleRes: Int = R.string.setting
 
         override val applyActivityTitle: Boolean = false
@@ -95,10 +91,18 @@ class MoreConfigDialog : BasePrefDialogFragment() {
         }
 
         override fun buildPageSpec(): SettingPageSpec {
+            // 正文设置只留真用项，分三组：屏幕 / 翻页与触控 / 阅读。
+            // 已删入口（偏好与默认值保留，不影响已有行为）：自动换源、亮度控件开关
+            // （主菜单恒有亮度滑杆）、滚动点击动画（界面页翻页方式管）、点击图片方式、
+            // 绘制优化、滑动/点击阈值数字、鼠标滚轮、长按音量键、朗读时音量键、
+            // 双页、进度条行为、排版技术开关（中文排版/两端对齐/底部对齐/特殊样式/
+            // 简繁正文/挖孔边距）、禁用返回键、自定义按键、展开文本菜单、选文菜单配置、
+            // 标题附加信息。
             return SettingPageSpec(
                 titleRes = titleRes,
                 sections = listOf(
                     SettingSectionSpec(
+                        title = "屏幕",
                         items = listOf(
                             choice(
                                 key = PreferKey.screenOrientation,
@@ -123,115 +127,16 @@ class MoreConfigDialog : BasePrefDialogFragment() {
                                 key = PreferKey.hideNavigationBar,
                                 title = getString(R.string.pt_hide_navigation_bar),
                                 defaultValue = false
-                            ),
-                            switch(
-                                key = PreferKey.readBodyToLh,
-                                title = getString(R.string.read_body_to_lh),
-                                defaultValue = true
-                            ),
-                            switch(
-                                key = PreferKey.paddingDisplayCutouts,
-                                title = getString(R.string.padding_display_cutouts),
-                                defaultValue = false
-                            ),
-                            choice(
-                                key = PreferKey.doublePageHorizontal,
-                                title = getString(R.string.double_page_horizontal),
-                                entriesRes = R.array.double_page_title,
-                                valuesRes = R.array.double_page_value,
-                                defaultValue = "0"
-                            ),
-                            choice(
-                                key = PreferKey.progressBarBehavior,
-                                title = getString(R.string.progress_bar_behavior),
-                                entriesRes = R.array.progress_bar_behavior_title,
-                                valuesRes = R.array.progress_bar_behavior_value,
-                                defaultValue = "page"
-                            ),
-                            switch(
-                                key = PreferKey.useZhLayout,
-                                title = getString(R.string.use_zh_layout),
-                                defaultValue = false
-                            ),
-                            switch(
-                                key = ReadBookConfig.layoutPreferenceKey(PreferKey.textFullJustify),
-                                title = getString(R.string.text_full_justify),
-                                defaultValue = true
-                            ),
-                            switch(
-                                key = PreferKey.textBottomJustify,
-                                title = getString(R.string.text_bottom_justify),
-                                defaultValue = true
-                            ),
-                            switch(
-                                key = PreferKey.adaptSpecialStyle,
-                                title = getString(R.string.adapt_special_style),
-                                defaultValue = true
-                            ),
-                            switch(
-                                key = PreferKey.mouseWheelPage,
-                                title = getString(R.string.mouse_wheel_page),
-                                defaultValue = true
-                            ),
+                            )
+                        )
+                    ),
+                    SettingSectionSpec(
+                        title = "翻页与触控",
+                        items = listOf(
                             switch(
                                 key = PreferKey.volumeKeyPage,
                                 title = getString(R.string.volume_key_page),
                                 defaultValue = true
-                            ),
-                            switch(
-                                key = PreferKey.volumeKeyPageOnPlay,
-                                title = getString(R.string.volume_key_page_on_play),
-                                defaultValue = false
-                            ),
-                            switch(
-                                key = PreferKey.keyPageOnLongPress,
-                                title = getString(R.string.key_page_on_long_press),
-                                defaultValue = false
-                            ),
-                            SettingActionSpec(
-                                key = PreferKey.pageTouchSlop,
-                                title = getString(R.string.page_touch_slop_title),
-                                summary = getString(R.string.page_touch_slop_summary, slopSquare.toString()),
-                                onClick = ::showPageTouchSlopDialog
-                            ),
-                            SettingActionSpec(
-                                key = PreferKey.pageTouchClick,
-                                title = getString(R.string.page_touch_click_title),
-                                summary = getString(R.string.page_touch_click_summary),
-                                onClick = ::showPageTouchClickDialog
-                            ),
-                            switch(
-                                key = PreferKey.autoChangeSource,
-                                title = getString(R.string.auto_change_source),
-                                defaultValue = true
-                            ),
-                            switch(
-                                key = PreferKey.textSelectAble,
-                                title = getString(R.string.selectText),
-                                defaultValue = true
-                            ),
-                            switch(
-                                key = PreferKey.showBrightnessView,
-                                title = getString(R.string.show_brightness_view),
-                                defaultValue = true
-                            ),
-                            switch(
-                                key = PreferKey.noAnimScrollPage,
-                                title = getString(R.string.no_anim_scroll_page),
-                                defaultValue = false
-                            ),
-                            choice(
-                                key = PreferKey.clickImgWay,
-                                title = getString(R.string.click_image_way),
-                                entriesRes = R.array.click_image_way_title,
-                                valuesRes = R.array.click_image_way_value,
-                                defaultValue = "0"
-                            ),
-                            switch(
-                                key = PreferKey.optimizeRender,
-                                title = getString(R.string.enable_optimize_render),
-                                defaultValue = false,
-                                visible = CanvasRecorderFactory.isSupport
                             ),
                             SettingActionSpec(
                                 key = KEY_CLICK_REGIONAL_CONFIG,
@@ -239,45 +144,18 @@ class MoreConfigDialog : BasePrefDialogFragment() {
                                 onClick = {
                                     (activity as? ReadBookActivity)?.showClickRegionalConfig()
                                 }
-                            ),
+                            )
+                        )
+                    ),
+                    SettingSectionSpec(
+                        title = getString(R.string.reading),
+                        items = listOf(
                             switch(
-                                key = KEY_DISABLE_RETURN_KEY,
-                                title = getString(R.string.disable_return_key),
-                                defaultValue = false
-                            ),
-                            SettingActionSpec(
-                                key = KEY_CUSTOM_PAGE_KEY,
-                                title = getString(R.string.custom_page_key),
-                                onClick = {
-                                    PageKeyDialog(requireContext()).show()
-                                }
-                            ),
-                            switch(
-                                key = PreferKey.expandTextMenu,
-                                title = getString(R.string.expand_text_menu),
-                                defaultValue = false
-                            ),
-                            SettingActionSpec(
-                                key = PreferKey.contentSelectMenuConfig,
-                                title = getString(R.string.content_select_menu_config),
-                                summary = getString(R.string.content_select_menu_config_summary),
-                                onClick = {
-                                    ContentSelectMenuConfigDialog()
-                                        .show(parentFragmentManager, "contentSelectMenuConfig")
-                                }
-                            ),
-                            switch(
-                                key = PreferKey.showReadTitleAddition,
-                                title = getString(R.string.show_read_title_addition),
+                                key = PreferKey.textSelectAble,
+                                title = getString(R.string.selectText),
                                 defaultValue = true
                             )
-                        ).filterNot { ReadBookConfig.usingEpubLayout && it.key in setOf(
-                            PreferKey.doublePageHorizontal, PreferKey.useZhLayout, PreferKey.textBottomJustify,
-                            PreferKey.adaptSpecialStyle, PreferKey.optimizeRender
-                        ) }.filterNot { ReadBook.usesPageTemplate() && it.key in setOf(
-                            PreferKey.textFullJustify, "epubLayout." + PreferKey.textFullJustify,
-                            PreferKey.showReadTitleAddition, PreferKey.paddingDisplayCutouts
-                        ) }
+                        )
                     )
                 )
             )
@@ -410,37 +288,8 @@ class MoreConfigDialog : BasePrefDialogFragment() {
                 ?: selectedValue
         }
 
-        private fun showPageTouchSlopDialog() {
-            showComposeNumberPickerDialog(
-                title = getString(R.string.page_touch_slop_dialog_title),
-                value = AppConfig.pageTouchSlop,
-                minValue = 0,
-                maxValue = 9999,
-                onValue = {
-                    AppConfig.pageTouchSlop = it
-                    postEvent(EventBus.UP_CONFIG, arrayListOf(4))
-                }
-            )
-        }
-
-        private fun showPageTouchClickDialog() {
-            showComposeNumberPickerDialog(
-                title = getString(R.string.page_touch_click_dialog_title),
-                value = AppConfig.pageTouchClick,
-                minValue = 0,
-                maxValue = 399,
-                onValue = {
-                    AppConfig.pageTouchClick = it
-                    postEvent(EventBus.UP_CONFIG, arrayListOf(12))
-                }
-            )
-        }
-
-
         companion object {
             private const val KEY_CLICK_REGIONAL_CONFIG = "clickRegionalConfig"
-            private const val KEY_CUSTOM_PAGE_KEY = "customPageKey"
-            private const val KEY_DISABLE_RETURN_KEY = "disableReturnKey"
         }
     }
 }

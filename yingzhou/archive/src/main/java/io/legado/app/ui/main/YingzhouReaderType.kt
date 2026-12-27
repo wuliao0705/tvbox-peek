@@ -10,37 +10,37 @@ package io.legado.app.ui.main
 object YingzhouReaderType {
 
     /** 页题（书源管理等整页标题）。 */
-    const val PAGE_TITLE_SP = 22f
+    const val PAGE_TITLE_SP = 18f
     /** 详情海报头书名。 */
-    const val DETAIL_TITLE_SP = 26f
-    const val DETAIL_TITLE_LINE_SP = 34f
+    const val DETAIL_TITLE_SP = 22f
+    const val DETAIL_TITLE_LINE_SP = 28f
     /** 继续阅读/今日货架大卡书名。 */
-    const val HERO_TITLE_SP = 19f
-    const val HERO_TITLE_LINE_SP = 26f
+    const val HERO_TITLE_SP = 17f
+    const val HERO_TITLE_LINE_SP = 23f
     /** 正文菜单顶栏书名。 */
-    const val MENU_TITLE_SP = 18f
+    const val MENU_TITLE_SP = 16f
     /** 分节头（全部书籍/为你发现/卷标题）。 */
-    const val SECTION_SP = 16f
-    const val SECTION_LINE_SP = 22f
+    const val SECTION_SP = 15f
+    const val SECTION_LINE_SP = 20f
     /** 书名行/目录章名/最近使用书名。 */
-    const val BOOK_TITLE_SP = 15f
-    const val BOOK_TITLE_LINE_SP = 21f
+    const val BOOK_TITLE_SP = 14.5f
+    const val BOOK_TITLE_LINE_SP = 19f
     /** 封面网格书名（封面下两行）。 */
-    const val GRID_TITLE_SP = 14f
-    const val GRID_TITLE_LINE_SP = 19f
+    const val GRID_TITLE_SP = 13.5f
+    const val GRID_TITLE_LINE_SP = 17f
     /** 正文/搜索输入。 */
-    const val BODY_SP = 14f
+    const val BODY_SP = 13.5f
     /** 简介预览：小一号但行高放宽，读着不挤。 */
-    const val INTRO_SP = 13f
-    const val INTRO_LINE_SP = 20f
+    const val INTRO_SP = 12.5f
+    const val INTRO_LINE_SP = 18f
     /** 页副题/分节标签/菜单动作标签。 */
-    const val SUBTITLE_SP = 13f
+    const val SUBTITLE_SP = 12f
     /** 作者·来源·进度等元信息一行。 */
-    const val META_SP = 12f
+    const val META_SP = 11.5f
     /** 眉标/角标（继续阅读/今日货架）。 */
-    const val CAPTION_SP = 11f
+    const val CAPTION_SP = 10.5f
     /** 书源总览状态主数字。 */
-    const val STAT_SP = 32f
+    const val STAT_SP = 24f
 
     /** 封面宽高比（宽/高），书架与发现网格统一。 */
     const val COVER_ASPECT = 0.75f

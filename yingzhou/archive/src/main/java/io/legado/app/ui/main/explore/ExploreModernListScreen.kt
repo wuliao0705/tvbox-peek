@@ -2,6 +2,7 @@ package io.legado.app.ui.main.explore
 
 import io.legado.app.ui.main.YingzhouReaderType
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -40,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalDensity
@@ -78,11 +80,15 @@ fun ExploreModernListScreen(
     onCanScrollBackwardChanged: (Boolean) -> Unit,
     fragment: Fragment,
     lifecycle: Lifecycle,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onLayoutModeChange: (Int) -> Unit = {}
 ) {
-    if (layoutMode == 3) {
+    val mode = YingzhouDiscoverLayout.normalizeMode(layoutMode)
+    if (mode != YingzhouDiscoverLayout.MODE_LIST) {
         ExploreModernGridScreen(
             books = books,
+            layoutMode = mode,
+            onLayoutModeChange = onLayoutModeChange,
             topPaddingPx = topPaddingPx,
             scrollToTopSignal = scrollToTopSignal,
             isLoading = isLoading,
@@ -141,13 +147,16 @@ fun ExploreModernListScreen(
             state = listState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
-                start = 8.dp,
+                start = 12.dp,
                 top = 8.dp,
-                end = 8.dp,
+                end = 12.dp,
                 bottom = 86.dp
             ),
-            verticalArrangement = Arrangement.spacedBy(if (listItemStyle == BookshelfListItemStyle.RoundedCard) 4.dp else 2.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            item(key = "yz_discover_layout_switch", contentType = "yz_discover_layout_switch") {
+                DiscoverLayoutSwitcher(mode = mode, renderConfig = renderConfig, onChange = onLayoutModeChange)
+            }
             discoverPartition.hero?.let { hero ->
                 item(key = "yz_discover_hero", contentType = "yz_discover_hero") {
                     YingzhouDiscoverHeroCard(
@@ -228,6 +237,8 @@ fun ExploreModernListScreen(
 @Composable
 private fun ExploreModernGridScreen(
     books: List<SearchBook>,
+    layoutMode: Int,
+    onLayoutModeChange: (Int) -> Unit,
     topPaddingPx: Int,
     scrollToTopSignal: Int,
     isLoading: Boolean,
@@ -281,7 +292,7 @@ private fun ExploreModernGridScreen(
             .clipToBounds()
     ) {
         LazyVerticalGrid(
-            columns = GridCells.Fixed(3),
+            columns = GridCells.Fixed(YingzhouDiscoverLayout.columnsForMode(layoutMode)),
             state = gridState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
@@ -293,6 +304,13 @@ private fun ExploreModernGridScreen(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            item(
+                key = "yz_discover_layout_switch",
+                contentType = "yz_discover_layout_switch",
+                span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }
+            ) {
+                DiscoverLayoutSwitcher(mode = layoutMode, renderConfig = renderConfig, onChange = onLayoutModeChange)
+            }
             discoverPartition.hero?.let { hero ->
                 item(
                     key = "yz_discover_hero",
@@ -331,6 +349,7 @@ private fun ExploreModernGridScreen(
             ) { book ->
                 ExploreGridBookItem(
                     book = book,
+                    showIntro = YingzhouDiscoverLayout.showIntroInGrid(layoutMode),
                     renderConfig = renderConfig,
                     fragment = fragment,
                     lifecycle = lifecycle,
@@ -376,6 +395,7 @@ private fun ExploreModernGridScreen(
 @Composable
 private fun ExploreGridBookItem(
     book: SearchBook,
+    showIntro: Boolean,
     renderConfig: BookshelfListRenderConfig,
     fragment: Fragment,
     lifecycle: Lifecycle,
@@ -387,6 +407,9 @@ private fun ExploreGridBookItem(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color(palette.rowColor))
+            .border(1.dp, palette.borderColor?.let { Color(it) } ?: palette.accent.copy(alpha = 0.25f), RoundedCornerShape(12.dp))
             .combinedClickable(
                 onClick = { onClick(book) },
                 onLongClick = { onPreview(coverBounds) }
@@ -416,7 +439,7 @@ private fun ExploreGridBookItem(
             fontFamily = palette.titleFontFamily,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 6.dp)
+            modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 6.dp)
         )
         // 微信读书网格层级：封面下书名 + 作者一行，作者缺失不占位。
         book.author.takeIf { it.isNotBlank() }?.let { author ->
@@ -426,8 +449,23 @@ private fun ExploreGridBookItem(
                 fontSize = YingzhouReaderType.META_SP.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 2.dp)
+                modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 2.dp)
             )
+        }
+        if (showIntro) {
+            book.intro?.takeIf { it.isNotBlank() }?.let { intro ->
+                Text(
+                    text = YingzhouReaderType.cleanIntro(intro),
+                    color = palette.primaryText,
+                    fontSize = YingzhouReaderType.INTRO_SP.sp,
+                    lineHeight = YingzhouReaderType.INTRO_LINE_SP.sp,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 8.dp)
+                )
+            } ?: Spacer(modifier = Modifier.height(8.dp))
+        } else {
+            Spacer(modifier = Modifier.height(8.dp))
         }
     }
 }
@@ -490,14 +528,14 @@ private fun YingzhouDiscoverHeroCard(
                 onClick = { onClick(book) },
                 onLongClick = { onPreview(coverBounds) }
             )
-            .padding(14.dp),
+            .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         BookCoverImage(
             book = book,
             modifier = Modifier
-                .width(84.dp)
-                .height(112.dp)
+                .width(72.dp)
+                .height(96.dp)
                 .clip(RoundedCornerShape(8.dp)),
             style = CoverImageView.CoverStyle.GRID,
             loadOnlyWifi = AppConfig.loadCoverOnlyWifi,
@@ -507,7 +545,7 @@ private fun YingzhouDiscoverHeroCard(
             fillBounds = true,
             onBoundsChanged = { coverBounds = it }
         )
-        Spacer(modifier = Modifier.width(14.dp))
+        Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = "今日货架",
@@ -542,10 +580,10 @@ private fun YingzhouDiscoverHeroCard(
             book.intro?.takeIf { it.isNotBlank() }?.let { intro ->
                 Text(
                     text = YingzhouReaderType.cleanIntro(intro),
-                    color = palette.secondaryText,
+                    color = palette.primaryText,
                     fontSize = YingzhouReaderType.INTRO_SP.sp,
                     lineHeight = YingzhouReaderType.INTRO_LINE_SP.sp,
-                    maxLines = 3,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(top = 6.dp)
                 )
@@ -561,7 +599,7 @@ private fun YingzhouDiscoverSectionHeader(total: Int) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 18.dp, bottom = 8.dp),
+            .padding(top = 12.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
@@ -588,5 +626,57 @@ private fun YingzhouDiscoverSectionHeader(total: Int) {
             fontSize = YingzhouReaderType.META_SP.sp,
             maxLines = 1
         )
+    }
+}
+
+
+/** 页内布局切换：列表 / 两卡一行 / 三卡一行，选中玻璃金（哥哥 2026-12-26）。 */
+@Composable
+private fun DiscoverLayoutSwitcher(
+    mode: Int,
+    renderConfig: BookshelfListRenderConfig,
+    onChange: (Int) -> Unit
+) {
+    val palette = renderConfig.palette
+    val options = listOf(
+        YingzhouDiscoverLayout.MODE_LIST to "列表",
+        YingzhouDiscoverLayout.MODE_TWO_CARDS to "两卡一行",
+        YingzhouDiscoverLayout.MODE_THREE_CARDS to "三卡一行"
+    )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(999.dp))
+            .background(Color(palette.rowColor))
+            .border(
+                1.dp,
+                palette.borderColor?.let { Color(it) } ?: palette.accent.copy(alpha = 0.35f),
+                RoundedCornerShape(999.dp)
+            )
+            .padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        options.forEach { (value, label) ->
+            val selected = value == mode
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(34.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(if (selected) palette.accent else Color.Transparent)
+                    .clickable { if (!selected) onChange(value) },
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = label,
+                    color = if (selected) {
+                        if (palette.accent.luminance() > 0.6f) Color.Black else Color.White
+                    } else palette.primaryText,
+                    fontSize = 12.5.sp,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    maxLines = 1
+                )
+            }
+        }
     }
 }

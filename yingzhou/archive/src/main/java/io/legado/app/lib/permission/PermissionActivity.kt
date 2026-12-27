@@ -20,6 +20,7 @@ import io.legado.app.utils.toastOnUi
 import kotlinx.coroutines.launch
 import androidx.core.content.edit
 import androidx.core.net.toUri
+import io.legado.app.utils.getIntSafe
 
 class PermissionActivity : AppCompatActivity() {
 
@@ -243,13 +244,13 @@ class PermissionActivity : AppCompatActivity() {
 
     private fun incrementDenyCount(permission: String): Int {
         val prefs = getSharedPreferences("permission_deny_count", MODE_PRIVATE)
-        val count = prefs.getInt(permission, 0) + 1
+        val count = prefs.getIntSafe(permission, 0) + 1
         prefs.edit { putInt(permission, count) }
         return count
     }
     private fun getDenyCount(permission: String): Int {
         val prefs = getSharedPreferences("permission_deny_count", MODE_PRIVATE)
-        return prefs.getInt(permission, 0)
+        return prefs.getIntSafe(permission, 0)
     }
     companion object {
 

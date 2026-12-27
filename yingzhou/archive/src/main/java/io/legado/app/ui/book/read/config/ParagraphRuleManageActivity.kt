@@ -55,6 +55,7 @@ import io.legado.app.utils.writeText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import io.legado.app.utils.fromJsonSafe
 
 class ParagraphRuleManageActivity : BaseActivity<ActivityThemeManageBinding>(), ItemTouchCallback.Callback {
 
@@ -323,7 +324,11 @@ class ParagraphRuleManageActivity : BaseActivity<ActivityThemeManageBinding>(), 
         lifecycleScope.launch {
             kotlin.runCatching {
                 val type = object : TypeToken<Map<String, String>>() {}.type
-                val values: Map<String, String> = if (raw.isBlank()) emptyMap() else GSON.fromJson(raw, type)
+                @Suppress("UNCHECKED_CAST")
+                val values: Map<String, String> = if (raw.isBlank()) emptyMap() else {
+                    GSON.fromJsonSafe(raw, type) as? Map<String, String>
+                        ?: throw IllegalArgumentException(getString(R.string.wrong_format))
+                }
                 withContext(Dispatchers.IO) {
                     appDb.paragraphRuleDao.deleteVars(ruleId)
                     values.forEach { (key, value) ->

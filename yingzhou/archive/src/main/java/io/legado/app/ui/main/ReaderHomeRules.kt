@@ -81,4 +81,27 @@ object ReaderHomeRules {
 
     /** 源不支持登录时不摆灰按钮占位，直接隐藏。 */
     fun loginButtonVisible(hasLoginUrl: Boolean): Boolean = hasLoginUrl
+
+    // ---- 底栏设计与主界面 GlassBottomBar 同逻辑（哥哥 2026-12-26）----
+    // 样式 liquid/frosted/minimal 已由投影映射 effectMode glass/frosted/solid；
+    // 圆角与主界面 bottomBarSpec 同值，显示方式/图标大小同设置枚举。
+    fun bottomBarRadiusDp(effectMode: String): Float = when (effectMode) {
+        "frosted" -> 18f
+        "solid" -> 14f
+        else -> 24f
+    }
+
+    /** 图标槽 dp：主界面 small/normal/large = 24/30/34，图形恒槽-6。 */
+    fun bottomBarIconSlotDp(iconSize: String): Int = when (iconSize) {
+        "small" -> 24
+        "large" -> 34
+        else -> 30
+    }
+
+    fun bottomBarGlyphDp(iconSize: String): Int = bottomBarIconSlotDp(iconSize) - 6
+
+    /** minimal 选中只留 22×3 航迹线，liquid/frosted 整格透镜常驻不消失。 */
+    fun bottomIndicatorPersistent(effectMode: String): Boolean = true
+
+    fun bottomIndicatorIsLine(effectMode: String): Boolean = effectMode == "solid"
 }

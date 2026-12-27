@@ -86,23 +86,26 @@ class LayoutEditorTest {
         assertEquals(31, undone.history.size)
     }
 
-    @Test fun all54DetailFieldsBelongToExactlyOneExpectedSection() {
+    @Test fun all68DetailFieldsBelongToExactlyOneExpectedSection() {
+        // 分类显示批新增 14 字段：PLAN 沉浸背景 2、TAGS 分类小显示 3、
+        // FILTERS 二级位置/布局/列数/间距 4、INK 二级配色 5。
         val expectedCounts = mapOf(
+            LayoutSection.PLAN to 2,
             LayoutSection.HERO to 10,
             LayoutSection.CARDS to 10,
             LayoutSection.BADGE to 5,
-            LayoutSection.TAGS to 8,
-            LayoutSection.FILTERS to 6,
+            LayoutSection.TAGS to 11,
+            LayoutSection.FILTERS to 10,
             LayoutSection.SPACE to 4,
-            LayoutSection.INK to 11,
+            LayoutSection.INK to 16,
         )
         val routed = LayoutSection.entries.flatMap { section ->
             assertEquals("${section.name} count", expectedCounts[section] ?: 0, section.keys.size)
             section.keys
         }
-        assertEquals(54, detailFields.size)
-        assertEquals(54, routed.size)
-        assertEquals("duplicate routed keys", 54, routed.toSet().size)
+        assertEquals(68, detailFields.size)
+        assertEquals(68, routed.size)
+        assertEquals("duplicate routed keys", 68, routed.toSet().size)
         assertEquals("missing or unknown keys", detailFields.keys, routed.toSet())
     }
 

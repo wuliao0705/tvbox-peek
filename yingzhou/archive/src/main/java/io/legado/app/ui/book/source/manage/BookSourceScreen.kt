@@ -130,8 +130,8 @@ internal fun BookSourceScreen(
                             contentDescription = stringResource(R.string.sort),
                             tint = palette.settings.secondaryText,
                             modifier = Modifier
-                                .padding(end = 6.dp)
-                                .size(22.dp)
+                                .padding(end = 4.dp)
+                                .size(18.dp)
                                 .draggableHandle(
                                     onDragStopped = { onReorder(orderedSources) }
                                 )
@@ -172,7 +172,7 @@ private fun BookSourceHostHeader(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 16.dp, top = 14.dp, end = 16.dp, bottom = 4.dp),
+            .padding(start = 14.dp, top = 10.dp, end = 14.dp, bottom = 2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
@@ -226,7 +226,7 @@ private fun BookSourceItemRow(
         onSwitchChange = onToggleEnabled,
         titleMaxLines = 1,
         subtitleMaxLines = 1,
-        minHeight = 56.dp,
+        minHeight = 52.dp,
         drawPanelImage = false,
         onClick = {
             if (isSelectMode) onToggleSelect() else onEdit()

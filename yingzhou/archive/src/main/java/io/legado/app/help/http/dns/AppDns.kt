@@ -9,13 +9,14 @@ import okhttp3.OkHttpClient
 import splitties.init.appCtx
 import java.io.File
 import java.util.EnumMap
+import io.legado.app.utils.getStringSafe
 
 /** One process snapshot shared by every scope. Preferences are applied after a
  * restart so clients retained by Glide/WebSocket cannot silently keep old routes. */
 object AppDns {
     val config: NetworkDnsConfig by lazy { NetworkDnsStore.load(appCtx) }
     private val hosts by lazy {
-        DnsHosts.parse(appCtx.defaultSharedPreferences.getString(PreferKey.customHosts, null))
+        DnsHosts.parse(appCtx.defaultSharedPreferences.getStringSafe(PreferKey.customHosts, null))
     }
     private val transport by lazy {
         DohTransport(config, File(appCtx.cacheDir, "network-doh-v1"))

@@ -9,6 +9,7 @@ import io.legado.app.help.config.AdvancedTitlePackageManager
 import io.legado.app.help.config.ReadBookConfig
 import io.legado.app.utils.defaultSharedPreferences
 import splitties.init.appCtx
+import io.legado.app.utils.getIntSafe
 
 object ReaderDataRepair {
 
@@ -60,7 +61,7 @@ object ReaderDataRepair {
     fun repair(force: Boolean = false): Report {
         val prefs = appCtx.defaultSharedPreferences
         val marker = runCatching {
-            prefs.getInt(PreferKey.readerDataRepairVersion, 0)
+            prefs.getIntSafe(PreferKey.readerDataRepairVersion, 0)
         }.getOrDefault(0)
         if (!force && marker >= REPAIR_VERSION) {
             return Report(

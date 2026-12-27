@@ -109,6 +109,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.legado.app.ui.widget.compose.BookCoverImage
+import io.legado.app.ui.widget.compose.readableColorOn
 import io.legado.app.ui.widget.compose.releaseComposeImage
 import androidx.compose.ui.zIndex
 import io.legado.app.R
@@ -328,8 +329,15 @@ fun bookInfoComposeStyle(context: Context, coverColor: Int? = null): BookInfoCom
     } else {
         coverAccent.coverTone(saturation = 0.44f, value = 0.18f)
     }
-    val primaryText = context.primaryTextColor
-    val secondaryText = context.secondaryTextColor
+    // 哥哥 2026-12-26：卡面由封面取色、文字色来自主题，两边不匹配时简介发淡看不清。
+    // 按实际落点（页底/内容底/卡面/变体面）校验对比度，不足翻黑/白，次级文字同门槛。
+    val textSurfaces = listOf(
+        Color(pageBackground), Color(contentBackground), Color(surface), Color(variant)
+    )
+    val primaryText = readableColorOn(Color(context.primaryTextColor), textSurfaces).toArgb()
+    val secondaryText = readableColorOn(
+        Color(context.secondaryTextColor), textSurfaces, minContrast = 4.5f
+    ).toArgb()
     return BookInfoComposeStyle(
         colors = BookInfoComposeColors(
             background = Color(pageBackground),
@@ -436,7 +444,7 @@ fun BookInfoComposeRoute(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 548.dp)
+                    .heightIn(min = 452.dp)
             ) {
                 BookInfoCoverBackdrop(
                     coverPath = state.coverPath,
@@ -449,7 +457,7 @@ fun BookInfoComposeRoute(
                         .fillMaxWidth()
                         .align(Alignment.BottomCenter)
                         .statusBarsPadding()
-                        .padding(top = 72.dp)
+                        .padding(top = 54.dp)
                         .padding(horizontal = 18.dp)
                         .padding(bottom = 20.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -726,7 +734,7 @@ private fun defaultBookInfoQuickActions(
     return listOfNotNull(
         BookInfoQuickActionItem(BookInfoQuickActionType.SOURCE).toQuickActionUi(state, actions, onSelectCloudEntry),
         BookInfoQuickActionItem(BookInfoQuickActionType.TOC).toQuickActionUi(state, actions, onSelectCloudEntry),
-        BookInfoQuickActionItem(BookInfoQuickActionType.GALLERY).toQuickActionUi(state, actions, onSelectCloudEntry)
+        BookInfoQuickActionItem(BookInfoQuickActionType.GROUP).toQuickActionUi(state, actions, onSelectCloudEntry)
     )
 }
 
@@ -746,7 +754,7 @@ private fun BookInfoMetricBox(
     var bounds by remember { mutableStateOf<Rect?>(null) }
     Box(
         modifier = modifier
-            .height(74.dp)
+            .height(62.dp)
             .shadow(2.dp, shape, clip = false)
             .clip(shape)
             .background(style.colors.metricTop.copy(alpha = 0.96f))
@@ -1090,7 +1098,7 @@ private fun BookInfoMoreActionSheet(
             Text(
                 text = stringResource(if (showCloudOptions) R.string.book_cloud_entry_mode else R.string.more),
                 color = style.colors.primaryText,
-                fontSize = 19.sp,
+                fontSize = 16.sp,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.padding(bottom = 6.dp)
             )
@@ -1190,7 +1198,7 @@ private fun BookInfoMoreActionItem(
             .clip(RoundedCornerShape(style.metrics.actionRadius))
             .background(style.colors.surfaceVariant.copy(alpha = 0.72f))
             .clickable(onClick = onClick)
-            .heightIn(min = 52.dp)
+            .heightIn(min = 46.dp)
             .padding(horizontal = 16.dp, vertical = 13.dp)
     )
 }
@@ -1208,7 +1216,7 @@ private fun BookInfoToggleActionItem(
             .clip(RoundedCornerShape(style.metrics.actionRadius))
             .background(style.colors.surfaceVariant.copy(alpha = 0.72f))
             .clickable(onClick = onClick)
-            .heightIn(min = 52.dp)
+            .heightIn(min = 46.dp)
             .padding(horizontal = 16.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -1255,7 +1263,7 @@ private fun BookInfoCloudEntrySelectorDialog(
         Text(
             text = stringResource(R.string.book_cloud_entry_mode),
             color = style.colors.primaryText,
-            fontSize = 19.sp,
+            fontSize = 16.sp,
             fontWeight = FontWeight.SemiBold
         )
         BookInfoCloudEntryModeRow(

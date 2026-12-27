@@ -8,7 +8,27 @@ class SettingsVisualRulesTest {
     @Test fun selectionMotionAndLinesAreUnified() {
         assertEquals(180, SettingsVisualRules.SELECTION_ANIM_MS)
         assertEquals(2, SettingsVisualRules.THEME_DESCRIPTION_LINES)
-        assertEquals(2, SettingsVisualRules.PLUGIN_DESCRIPTION_LINES)
+        assertEquals(1, SettingsVisualRules.PLUGIN_DESCRIPTION_LINES)
+    }
+
+    @Test fun compactTokensAreUnifiedAndTouchSafe() {
+        // 2026-12-25 全页紧凑令牌：各页共用，不再自写大间距/大图标座。
+        assertEquals(4, SettingsVisualRules.PAGE_TOP_DP)
+        assertEquals(10, SettingsVisualRules.SECTION_GAP_DP)
+        assertEquals(8, SettingsVisualRules.INNER_GAP_DP)
+        assertEquals(6, SettingsVisualRules.CHIP_GAP_DP)
+        assertEquals(6, SettingsVisualRules.ROW_PAD_V_DP)
+        assertEquals(34, SettingsVisualRules.ICON_SEAT_DP)
+        assertEquals(32, SettingsVisualRules.CHEVRON_SEAT_DP)
+        assertEquals(36, SettingsVisualRules.SEGMENT_MIN_DP)
+        assertEquals(2, SettingsVisualRules.DESCRIPTION_MAX_LINES)
+        assertEquals(2, SettingsVisualRules.SUBTITLE_MAX_LINES)
+        // 图标座+上下内边距装得进行高，行高不低于规格/触摸下限。
+        org.junit.Assert.assertTrue(
+            SettingsVisualRules.ICON_SEAT_DP +
+                SettingsVisualRules.ROW_PAD_V_DP * 2 <=
+                SettingsInnerPageRules.ROW_MIN_DP)
+        org.junit.Assert.assertTrue(SettingsInnerPageRules.ROW_MIN_DP >= 60)
     }
 
     @Test fun selectedBadgeCarriesCheckAndActionHint() {
@@ -33,6 +53,17 @@ class SettingsVisualRulesTest {
         assertEquals("暂无简介 · 点按预览整套效果",
             SettingsVisualRules.themeCardDescription("", ""))
     }
+
+    @Test fun compactOneLineKeepsFirstSentenceShort() {
+        assertEquals("书架、发现、书源",
+            SettingsVisualRules.compactOneLine("书架、发现、书源\n已启用 · 底栏已出现"))
+        assertEquals("一二三四五…",
+            SettingsVisualRules.compactOneLine("一二三四五六七八", maxChars = 5))
+        assertEquals("", SettingsVisualRules.compactOneLine("  \n "))
+    }
+
+    // 插件已删（入口已从导航/设置目录移除）：原 pluginCompactSubtitlesAreOneLine
+    // 断言过期，随插件一并移除，不再为死代码保测试。
 
     @Test fun pluginDescriptionAndStateLabel() {
         assertEquals("一行 简介", SettingsVisualRules.pluginRowDescription("一行\n简介"))

@@ -279,8 +279,9 @@ class ReadMenu @JvmOverloads constructor(
     private var onMenuOutEnd: (() -> Unit)? = null
     private var contentObserver: ContentObserver? = null
 
+    // 亮度滑杆恒显示（设置页已删开关，存量关掉的也恢复，避免无处开启）
     private val showBrightnessView: Boolean
-        get() = context.getPrefBoolean(PreferKey.showBrightnessView, true)
+        get() = true
 
     // Compose state
     private var isTopBarVisible by mutableStateOf(false)

@@ -254,11 +254,12 @@ fun Context.themeColorOrNull(key: String): Int? {
 private fun String?.toThemeColorIntOrNull(): Int? {
     val raw = this?.trim()?.takeIf { it.isNotBlank() } ?: return null
     val normalized = raw.normalizedThemeColorString() ?: return null
+    // 保留 alpha：映舟区块清晰度把不透明度烘进卡/静默面颜色的
+    // alpha 通道，剥掉后阅读区块恒实色、滑杆在阅读页不生效。
+    // 需实色的落点各自 forceOpaque，不在此一刀切。
     return runCatching {
         normalized.toColorInt()
-    }.getOrNull()?.let {
-        Color.rgb(Color.red(it), Color.green(it), Color.blue(it))
-    }
+    }.getOrNull()
 }
 
 private fun String.normalizedThemeColorString(): String? {

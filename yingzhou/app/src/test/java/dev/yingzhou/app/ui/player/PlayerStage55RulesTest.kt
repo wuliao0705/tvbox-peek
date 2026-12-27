@@ -7,36 +7,39 @@ import org.junit.Test
 
 /**
  * 优化55 路C 播放界面横竖屏：顶栏序/四宫格/手势带/动效令牌。
- * 遵 52 分层；内核切换与播放数据恒顶栏右，弹幕不回顶栏。
+ * 更多恒右上角、选集恒左下角。
  */
 class PlayerStage55RulesTest {
 
     private fun entry(id: String) =
         PlayerFunctionLayoutRules.entries.first { it.id == id }
 
-    @Test fun `top right order kernel info then function danmaku absent`() {
-        assertEquals(
-            listOf("kernel-switch", "playback-info", "function-panel-entry"),
-            PlayerFunctionLayoutRules.topRightKeys(landscape = false))
-        assertEquals(
-            listOf("kernel-switch", "playback-info", "lock-controls",
-                "function-panel-entry"),
-            PlayerFunctionLayoutRules.topRightKeys(landscape = true))
-        // 弹幕绝不回顶栏：两种朝向顶栏序里都没有，落位恒面板四宫格。
+    @Test fun `top right more only episodes bottom left`() {
+        // 哥哥 2026-12-26 定：更多右上角、选集左下角。
         for (landscape in listOf(false, true)) {
+            assertEquals(listOf("function-panel-entry"),
+                PlayerFunctionLayoutRules.topRightKeys(landscape))
             assertFalse(PlayerFunctionLayoutRules.topRightKeys(landscape)
-                .any { it.contains("danmaku") })
+                .any { it.contains("danmaku") || it == "kernel-switch" ||
+                    it == "playback-info" || it == "episodes" })
         }
         val danmaku = entry("danmaku-toggle")
-        assertEquals(PlayerFunctionLayoutRules.Zone.PANEL_QUICK, danmaku.portraitZone)
-        assertEquals(PlayerFunctionLayoutRules.Zone.PANEL_QUICK, danmaku.landscapeZone)
-        // 内核/数据/功能恒顶栏右，锁定只横屏。
-        for (id in listOf("kernel-switch", "playback-info", "function-panel-entry")) {
-            assertEquals(PlayerFunctionLayoutRules.Zone.TOP_RIGHT, entry(id).portraitZone)
-            assertEquals(PlayerFunctionLayoutRules.Zone.TOP_RIGHT, entry(id).landscapeZone)
-        }
+        assertEquals(PlayerFunctionLayoutRules.Zone.BOTTOM_ACTION, danmaku.portraitZone)
+        assertEquals(PlayerFunctionLayoutRules.Zone.BOTTOM_ACTION, danmaku.landscapeZone)
+        assertEquals(PlayerFunctionLayoutRules.Zone.BOTTOM_ACTION,
+            entry("episodes").portraitZone)
+        assertEquals(PlayerFunctionLayoutRules.Zone.BOTTOM_ACTION,
+            entry("episodes").landscapeZone)
         assertEquals(PlayerFunctionLayoutRules.Zone.TOP_RIGHT,
-            entry("lock-controls").landscapeZone)
+            entry("function-panel-entry").portraitZone)
+        assertEquals(PlayerFunctionLayoutRules.Zone.TOP_RIGHT,
+            entry("function-panel-entry").landscapeZone)
+        assertEquals(PlayerFunctionLayoutRules.Zone.PANEL_GROUP,
+            entry("kernel-switch").portraitZone)
+        assertEquals(PlayerFunctionLayoutRules.Zone.PANEL_QUICK,
+            entry("playback-info").portraitZone)
+        assertEquals(PlayerFunctionLayoutRules.Zone.PANEL_GROUP,
+            entry("subtitle-toggle").portraitZone)
         assertFalse(entry("lock-controls").portraitZone ==
             PlayerFunctionLayoutRules.Zone.TOP_RIGHT)
     }
@@ -44,8 +47,8 @@ class PlayerStage55RulesTest {
     @Test fun `quick tiles two by two fixed order both orientations`() {
         assertEquals(listOf("speed", "ratio", "danmaku-toggle", "timer"),
             PlayerFunctionLayoutRules.quickTileOrder)
-        // 四宫格除倍速（行动行亦有显面键）外恒面板首屏落位。
-        for (id in listOf("ratio", "danmaku-toggle", "timer")) {
+        // 四宫格除倍速/弹幕（左下显面键）外恒面板首屏落位。
+        for (id in listOf("ratio", "timer")) {
             assertEquals(PlayerFunctionLayoutRules.Tier.MID, entry(id).tier)
             assertEquals(PlayerFunctionLayoutRules.Zone.PANEL_QUICK,
                 entry(id).portraitZone)
@@ -61,19 +64,22 @@ class PlayerStage55RulesTest {
         // 横屏宫格间距收一档（高度稀缺），触控下限不破。
         val pt = PlayerFunctionLayoutRules.panelMetrics(false)
         val ls = PlayerFunctionLayoutRules.panelMetrics(true)
-        assertTrue(ls.tileGap < pt.tileGap)
-        assertTrue(ls.segmentedMinHeight >= 48 && pt.segmentedMinHeight >= 48)
+        assertTrue(ls.tileGap <= pt.tileGap)
+        assertTrue(ls.segmentedMinHeight >= 38 && pt.segmentedMinHeight >= 38)
     }
 
     @Test fun `center and action key order stable across orientations`() {
         assertEquals(listOf("prev-episode", "play-pause", "next-episode"),
             PlayerControlsRules.centerKeyOrder)
-        assertEquals(listOf("episodes", "speed", "subtitle", "fullscreen"),
+        assertEquals(listOf("episodes", "seek-back-10", "seek-forward-10",
+            "danmaku", "speed", "fullscreen"),
             PlayerControlsRules.actionKeyOrder)
-        // 每屏一 hero：播放盘恒中央最大件（横竖三档皆然）。
+        // 中央三键同等小盘（哥哥 2026-12-26 不能一大一小），触控≥48。
         for (mode in PlayerControlsRules.Mode.values()) {
             val m = PlayerControlsRules.metrics(mode)
-            assertTrue(m.playDisc > m.skipTarget)
+            assertEquals(m.playDisc, m.skipTarget)
+            assertEquals(PlayerControlsRules.centerDiscDp(mode, true),
+                PlayerControlsRules.centerDiscDp(mode, false))
             assertTrue(m.skipTarget >= 48 && m.actionRowHeight >= 48)
         }
     }

@@ -19,6 +19,7 @@ import android.security.keystore.KeyProperties
 import android.content.Context
 import io.legado.app.constant.PreferKey
 import io.legado.app.utils.defaultSharedPreferences
+import io.legado.app.utils.getStringSafe
 
 internal data class RelayIdentity(val deviceId: String, val secret: ByteArray)
 
@@ -42,9 +43,9 @@ internal class RelaySecretStore(private val context: Context) {
         check(isSupported) { "AndroidKeyStore AES-GCM requires Android 6.0 or newer" }
         val normalPrefs = context.defaultSharedPreferences
         val secretPrefs = context.getSharedPreferences(SECRET_PREFS, Context.MODE_PRIVATE)
-        val storedId = normalPrefs.getString(PreferKey.publicWebRelayDeviceId, null)
+        val storedId = normalPrefs.getStringSafe(PreferKey.publicWebRelayDeviceId, null)
             ?.takeIf { it.matches(Regex("^[A-Za-z0-9_-]{22}$")) }
-        val storedBlob = secretPrefs.getString(SECRET_BLOB, null)
+        val storedBlob = secretPrefs.getStringSafe(SECRET_BLOB, null)
         if (!storedId.isNullOrBlank() && !storedBlob.isNullOrBlank()) {
             runCatching { decrypt(storedBlob) }
                 .getOrNull()

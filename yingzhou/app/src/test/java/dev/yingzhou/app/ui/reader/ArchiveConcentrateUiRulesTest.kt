@@ -84,6 +84,23 @@ class ArchiveConcentrateUiRulesTest {
         assertTrue(plan.take(51).all { it in 0..50 }) // 已缓存优先保留
     }
 
+    @Test fun textSearchScopesSingleRangeAll() {
+        // 某一章 / 第X到第Y章 / 全部：章号 1 起，越界钳制、写反交换。
+        assertEquals(4..4, WholeBookSearchRules.resolveRange(5, 5, 100))
+        assertEquals(9..19, WholeBookSearchRules.resolveRange(20, 10, 100))
+        assertEquals(0..99, WholeBookSearchRules.resolveRange(0, 9999, 100))
+        assertEquals(null, WholeBookSearchRules.resolveRange(1, 2, 0))
+        val ranged = WholeBookSearchRules.scanPlan(
+            totalChapters = 100, currentIndex = 50, cached = setOf(3, 15),
+            range = WholeBookSearchRules.resolveRange(10, 20, 100))
+        assertEquals((9..19).toSet(), ranged.toSet())
+        assertEquals(15, ranged.first()) // 范围内已缓存先扫，范围外缓存不混入
+        val single = WholeBookSearchRules.scanPlan(
+            totalChapters = 100, currentIndex = 50, cached = emptySet(),
+            range = WholeBookSearchRules.resolveRange(7, 7, 100))
+        assertEquals(listOf(6), single)
+    }
+
     @Test fun wholeBookHitsCappedSortedDeduped() {
         val text = "剑来 ".repeat(50)
         val hits = WholeBookSearchRules.hitsInChapter(0, 3, "第三章", text, "剑来")

@@ -223,9 +223,19 @@ object NavigationBarIconConfig {
     fun apply(entry: Entry) {
         val config = normalizeConfig(entry.config)
         select(entry)
-        AppConfig.bottomBarLayoutMode = config.layoutMode
+        // 映舟底栏设计投影优先：旧导航包不得把样式覆盖回阅读自有口径。
+        if (AppConfig.yzBottomBarStyle.isNotEmpty()) {
+            AppConfig.bottomBarLayoutMode = "floating"
+            AppConfig.bottomBarEffectMode = when (AppConfig.yzBottomBarStyle) {
+                "frosted" -> "frosted"
+                "minimal" -> "solid"
+                else -> "glass"
+            }
+        } else {
+            AppConfig.bottomBarLayoutMode = config.layoutMode
+            AppConfig.bottomBarEffectMode = config.effectMode
+        }
         AppConfig.bottomBarSidebarGravity = config.sidebarGravity
-        AppConfig.bottomBarEffectMode = config.effectMode
         AppConfig.floatingBottomBarHideSearch = config.layoutMode == "floating" && config.hideSearchInFloatingStyle
         AppConfig.liquidGlassLevel = config.opacity
         AppConfig.frostedGlassLevel = config.opacity
@@ -241,9 +251,19 @@ object NavigationBarIconConfig {
 
     fun applyCurrentBottomConfig(isNight: Boolean) {
         val config = normalizeConfig(currentEntry(isNight).config)
-        AppConfig.bottomBarLayoutMode = config.layoutMode
+        // 映舟底栏设计投影优先：旧导航包不得把样式覆盖回阅读自有口径。
+        if (AppConfig.yzBottomBarStyle.isNotEmpty()) {
+            AppConfig.bottomBarLayoutMode = "floating"
+            AppConfig.bottomBarEffectMode = when (AppConfig.yzBottomBarStyle) {
+                "frosted" -> "frosted"
+                "minimal" -> "solid"
+                else -> "glass"
+            }
+        } else {
+            AppConfig.bottomBarLayoutMode = config.layoutMode
+            AppConfig.bottomBarEffectMode = config.effectMode
+        }
         AppConfig.bottomBarSidebarGravity = config.sidebarGravity
-        AppConfig.bottomBarEffectMode = config.effectMode
         AppConfig.floatingBottomBarHideSearch = config.layoutMode == "floating" && config.hideSearchInFloatingStyle
         AppConfig.liquidGlassLevel = config.opacity
         AppConfig.frostedGlassLevel = config.opacity

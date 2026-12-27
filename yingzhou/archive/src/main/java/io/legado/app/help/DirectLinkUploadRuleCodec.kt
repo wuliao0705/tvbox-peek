@@ -145,8 +145,11 @@ object DirectLinkUploadRuleCodec {
     }
 
     private fun parse(json: String): JsonElement {
-        return GSONStrict.fromJson(json, JsonElement::class.java)
-            ?: throw IllegalArgumentException("Direct link upload rule JSON is empty")
+        return try {
+            GSONStrict.fromJson(json, JsonElement::class.java)
+        } catch (error: Exception) {
+            throw IllegalArgumentException("Direct link upload rule JSON is invalid", error)
+        } ?: throw IllegalArgumentException("Direct link upload rule JSON is empty")
     }
 
     private fun requireJsonSize(json: String) {

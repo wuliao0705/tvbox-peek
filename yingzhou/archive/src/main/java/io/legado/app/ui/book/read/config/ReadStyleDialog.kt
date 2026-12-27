@@ -127,15 +127,15 @@ class ReadStyleDialog : ReaderBottomSheetComposeDialogFragment(),
                     )
                     return@Column
                 }
+                StyleLibrarySection(
+                    style = style,
+                    onThemeApplied = { selectedAnim = ReadBook.pageAnim() }
+                )
                 TextMetricSection(style = style)
                 AnimAndToolsSection(
                     style = style,
                     selectedAnim = selectedAnim,
                     onSelectedAnimChange = { selectedAnim = it }
-                )
-                StyleLibrarySection(
-                    style = style,
-                    onThemeApplied = { selectedAnim = ReadBook.pageAnim() }
                 )
             }
         }
@@ -147,14 +147,9 @@ class ReadStyleDialog : ReaderBottomSheetComposeDialogFragment(),
         selectedAnim: Int,
         onSelectedAnimChange: (Int) -> Unit
     ) {
-        var selectedAnimationSpeed by rememberSaveable {
-            mutableIntStateOf(ReadBookConfig.pageAnimationSpeed.preferenceValue)
-        }
-        var shareLayout by rememberSaveable { mutableIntStateOf(if (ReadBookConfig.shareLayout) 1 else 0) }
-        var textWeight by rememberSaveable { mutableIntStateOf(ReadBookConfig.textWeight) }
         var chineseMode by rememberSaveable { mutableIntStateOf(AppConfig.chineseConverterType) }
         val chineseLabels = stringArrayResource(R.array.chinese_mode)
-        ReaderSectionCard(style = style, title = null) {
+        ReaderSectionCard(style = style, title = "翻页") {
             ReaderSegmentedOptions(
                 options = pageAnimOptions(),
                 selectedValue = selectedAnim.toString(),
@@ -171,37 +166,6 @@ class ReadStyleDialog : ReaderBottomSheetComposeDialogFragment(),
                     callBack?.applyPageAnimationChange(previousPageAnim)
                 }
             }
-            Text(
-                text = stringResource(R.string.page_animation_speed),
-                color = style.secondaryText,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Medium,
-                modifier = Modifier.padding(top = 2.dp)
-            )
-            ReaderSegmentedOptions(
-                options = pageAnimationSpeedOptions(),
-                selectedValue = selectedAnimationSpeed.toString(),
-                style = style,
-                pillStyle = true
-            ) { value ->
-                val preferenceValue = value.toIntOrNull() ?: return@ReaderSegmentedOptions
-                val speed = PageAnimationSpeed.fromPreference(preferenceValue)
-                if (selectedAnimationSpeed != speed.preferenceValue) {
-                    ReadBookConfig.pageAnimationSpeed = speed
-                    selectedAnimationSpeed = speed.preferenceValue
-                }
-            }
-            FontWeightSlider(
-                value = textWeight,
-                style = style,
-                onValueChange = { value ->
-                    textWeight = value
-                    ReadBookConfig.textWeight = value
-                },
-                onValueChangeFinished = {
-                    postEvent(EventBus.UP_CONFIG, arrayListOf(8, 9, 6))
-                }
-            )
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(5.dp)
@@ -246,15 +210,6 @@ class ReadStyleDialog : ReaderBottomSheetComposeDialogFragment(),
                         TipConfigDialog().show(childFragmentManager, "tipConfigDialog")
                     }
                 )
-            }
-            ReaderSwitchRow(
-                title = stringResource(R.string.share_layout),
-                checked = shareLayout == 1,
-                style = style
-            ) { checked ->
-                shareLayout = if (checked) 1 else 0
-                ReadBookConfig.shareLayout = checked
-                postEvent(EventBus.UP_CONFIG, arrayListOf(1, 2, 5))
             }
         }
     }
@@ -316,12 +271,9 @@ class ReadStyleDialog : ReaderBottomSheetComposeDialogFragment(),
     @Composable
     private fun TextMetricSection(style: AppDialogStyle) {
         var textSize by rememberSaveable { mutableIntStateOf(ReadBookConfig.textSize - 5) }
-        var letterSpacing by rememberSaveable {
-            mutableIntStateOf((ReadBookConfig.letterSpacing * 100).toInt() + 50)
-        }
         var lineSpacing by rememberSaveable { mutableIntStateOf(ReadBookConfig.lineSpacingExtra) }
         var paragraphSpacing by rememberSaveable { mutableIntStateOf(ReadBookConfig.paragraphSpacing) }
-        ReaderSectionCard(style = style, title = null) {
+        ReaderSectionCard(style = style, title = "文字") {
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(5.dp)
@@ -340,19 +292,6 @@ class ReadStyleDialog : ReaderBottomSheetComposeDialogFragment(),
                         onValueChange = {
                             textSize = it
                             ReadBookConfig.textSize = it + 5
-                            postEvent(EventBus.UP_CONFIG, arrayListOf(8, 5))
-                        }
-                    )
-                    MetricSliderTile(
-                        label = stringResource(R.string.text_letter_spacing),
-                        value = letterSpacing,
-                        valueText = ((letterSpacing - 50) / 100f).toString(),
-                        range = 0..100,
-                        style = style,
-                        modifier = Modifier.weight(1f),
-                        onValueChange = {
-                            letterSpacing = it
-                            ReadBookConfig.letterSpacing = (it - 50) / 100f
                             postEvent(EventBus.UP_CONFIG, arrayListOf(8, 5))
                         }
                     )
@@ -459,7 +398,7 @@ class ReadStyleDialog : ReaderBottomSheetComposeDialogFragment(),
         var selectedIndex by rememberSaveable { mutableIntStateOf(ReadBookConfig.styleSelect) }
         var version by rememberSaveable { mutableIntStateOf(0) }
         val configs = remember(version) { ReadBookConfig.configList.toList() }
-        ReaderSectionCard(style = style, title = null) {
+        ReaderSectionCard(style = style, title = "纸面预设") {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -503,17 +442,16 @@ class ReadStyleDialog : ReaderBottomSheetComposeDialogFragment(),
         val context = LocalContext.current
         Column(
             modifier = Modifier
-                .width(62.dp),
+                .width(62.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+                .padding(vertical = 4.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Box(
                 modifier = Modifier
-                    .size(48.dp)
+                    .size(52.dp)
                     .clip(CircleShape)
-                    .combinedClickable(
-                        onClick = onClick,
-                        onLongClick = onLongClick
-                    )
             ) {
                 AndroidView(
                     factory = { viewContext ->
@@ -532,11 +470,15 @@ class ReadStyleDialog : ReaderBottomSheetComposeDialogFragment(),
                     imageView.setTextBold(selected)
                 },
                 onRelease = { it.releaseComposeImage() },
-                modifier = Modifier.size(48.dp)
+                modifier = Modifier.size(52.dp)
             )
+                // AndroidView 会吞触摸：覆盖层必须自己接 combinedClickable，
+                // 空 Box 不消费指针事件，点选/长按仍会落到 ImageView 上丢掉。
+                Box(Modifier.matchParentSize()
+                    .combinedClickable(onClick = onClick, onLongClick = onLongClick))
             }
             Text(
-                text = config.name.ifBlank { stringResource(R.string.text) },
+                text = (if (selected) "✓ " else "") + config.name.ifBlank { stringResource(R.string.text) },
                 color = if (selected) style.accent else style.secondaryText,
                 fontSize = 11.sp,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,

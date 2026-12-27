@@ -58,6 +58,8 @@ import kotlinx.coroutines.withContext
 import splitties.init.appCtx
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
+import io.legado.app.utils.getBooleanSafe
+import io.legado.app.utils.getIntSafe
 
 internal fun resolveVideoBookshelfState(
     sourceType: Int?,
@@ -93,25 +95,25 @@ object VideoPlay : CoroutineScope by MainScope(){
     private val videoPrefs: SharedPreferences by lazy { appCtx.getSharedPreferences(VIDEO_PREF_NAME, MODE_PRIVATE) }
     /**  是否自动播放  **/
     var autoPlay
-        get() = videoPrefs.getBoolean("autoPlay", true)
+        get() = videoPrefs.getBooleanSafe("autoPlay", true)
         set(value) {
             videoPrefs.edit { putBoolean("autoPlay", value) }
         }
     /**  直接全屏，需先启用自动播放  **/
     var startFull
-        get() = videoPrefs.getBoolean("startFull", false)
+        get() = videoPrefs.getBooleanSafe("startFull", false)
         set(value) {
             videoPrefs.edit { putBoolean("startFull", value) }
         }
     /**  长按倍速  **/
     var longPressSpeed
-        get() = videoPrefs.getInt("longPressSpeed", 30)
+        get() = videoPrefs.getIntSafe("longPressSpeed", 30)
         set(value) {
             videoPrefs.edit { putInt("longPressSpeed", value) }
         }
     /**  全屏底部进度条  **/
     var fullBottomProgressBar
-        get() = videoPrefs.getBoolean("fullBottomProgressBar", true)
+        get() = videoPrefs.getBooleanSafe("fullBottomProgressBar", true)
         set(value) {
             videoPrefs.edit { putBoolean("fullBottomProgressBar", value) }
         }

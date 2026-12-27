@@ -24,7 +24,9 @@ import com.bumptech.glide.Glide
 import com.bumptech.glide.load.DataSource
 import com.bumptech.glide.load.engine.GlideException
 import com.bumptech.glide.request.RequestListener
+import com.bumptech.glide.load.resource.bitmap.CenterCrop
 import com.bumptech.glide.request.target.Target
+import io.legado.app.help.glide.BlurTransformation
 import com.bumptech.glide.signature.ObjectKey
 import io.legado.app.utils.ImageTypeUtils
 import java.io.File
@@ -48,9 +50,13 @@ fun ComposeThemeImageLayer(
                 file = state.file,
                 animate = state.animated,
                 alpha = state.alpha,
+                blur = state.blur,
                 crop = state.crop,
                 stableWidthScale = stableWidthScale
             )
+            if (state.scrimColor != 0) {
+                Box(Modifier.fillMaxSize().background(Color(state.scrimColor)))
+            }
         }
     }
 }
@@ -60,14 +66,15 @@ private fun ComposeThemeImage(
     file: File,
     animate: Boolean,
     alpha: Float,
+    blur: Int,
     crop: ComposeThemeImageCrop?,
     stableWidthScale: Boolean
 ) {
     // Include file stamp so same-path wallpaper replacements bypass stale Glide cache.
     val fileLength = file.length()
     val fileLastModified = file.lastModified()
-    val loadKey = remember(file.absolutePath, fileLength, fileLastModified, animate, crop) {
-        ComposeThemeImageLoadKey(file.absolutePath, fileLength, fileLastModified, animate, crop)
+    val loadKey = remember(file.absolutePath, fileLength, fileLastModified, animate, blur, crop) {
+        ComposeThemeImageLoadKey(file.absolutePath, fileLength, fileLastModified, animate, blur, crop)
     }
     AndroidView(
         modifier = Modifier.fillMaxSize(),
@@ -101,6 +108,7 @@ private fun ComposeThemeImage(
                 } else {
                     requestManager.asBitmap().load(file)
                         .signature(ObjectKey(loadKey.cacheKey))
+                        .apply { if (blur > 0) transform(BlurTransformation(blur.coerceIn(1, 25))) }
                         .into(imageView)
                 }
             } else {
@@ -111,8 +119,12 @@ private fun ComposeThemeImage(
                         .listener(imageView.drawableStartListener())
                         .into(imageView)
                 } else {
-                    requestManager.asBitmap().load(file).centerCrop()
+                    requestManager.asBitmap().load(file)
                         .signature(ObjectKey(loadKey.cacheKey))
+                        .apply {
+                            if (blur > 0) transform(BlurTransformation(blur.coerceIn(1, 25)), CenterCrop())
+                            else centerCrop()
+                        }
                         .into(imageView)
                 }
             }
@@ -221,6 +233,8 @@ data class ComposeThemeImageState(
     val file: File?,
     val animated: Boolean = ImageTypeUtils.isAnimatedImage(file),
     val alpha: Float = 1f,
+    val blur: Int = 0,
+    val scrimColor: Int = 0,
     val crop: ComposeThemeImageCrop? = null,
     val fallbackColor: Int
 )
@@ -230,9 +244,10 @@ private data class ComposeThemeImageLoadKey(
     val length: Long,
     val lastModified: Long,
     val animated: Boolean,
+    val blur: Int,
     val crop: ComposeThemeImageCrop?
 ) {
-    val cacheKey: String = "$path:$length:$lastModified:$animated:$crop"
+    val cacheKey: String = "$path:$length:$lastModified:$animated:$blur:$crop"
 }
 
 data class ComposeThemeImageCrop(

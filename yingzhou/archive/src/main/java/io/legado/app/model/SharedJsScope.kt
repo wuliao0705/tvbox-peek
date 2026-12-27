@@ -20,6 +20,7 @@ import splitties.init.appCtx
 import java.io.File
 import java.lang.ref.WeakReference
 import kotlin.coroutines.CoroutineContext
+import io.legado.app.utils.fromJsonSafe
 
 object SharedJsScope {
 
@@ -39,14 +40,15 @@ object SharedJsScope {
                 getRuntimeScope(ScriptBindings())
             }
             if (jsLib.isJsonObject()) {
-                val jsMap: Map<String, String> = GSON.fromJson(
+                @Suppress("UNCHECKED_CAST")
+                val jsMap = GSON.fromJsonSafe(
                     jsLib,
                     TypeToken.getParameterized(
                         Map::class.java,
                         String::class.java,
                         String::class.java
                     ).type
-                )
+                ) as? Map<String, String> ?: emptyMap()
                 jsMap.values.forEach { value ->
                     if (value.isAbsUrl()) {
                         val fileName = MD5Utils.md5Encode(value)
@@ -85,14 +87,15 @@ object SharedJsScope {
             return
         }
         if (jsLib.isJsonObject()) {
-            val jsMap: Map<String, String> = GSON.fromJson(
+            @Suppress("UNCHECKED_CAST")
+            val jsMap = GSON.fromJsonSafe(
                 jsLib,
                 TypeToken.getParameterized(
                     Map::class.java,
                     String::class.java,
                     String::class.java
                 ).type
-            )
+            ) as? Map<String, String> ?: emptyMap()
             jsMap.values.forEach { value ->
                 if (value.isAbsUrl()) {
                     val fileName = MD5Utils.md5Encode(value)

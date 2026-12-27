@@ -4,6 +4,7 @@ import android.content.Context
 import io.legado.app.constant.PreferKey
 import io.legado.app.help.config.AppConfig
 import io.legado.app.utils.defaultSharedPreferences
+import io.legado.app.utils.getBooleanSafe
 
 object ThemeRuntimeKeys {
 
@@ -33,7 +34,7 @@ object ThemeRuntimeKeys {
 
     fun migrateLegacyNightValues(context: Context) {
         val prefs = context.defaultSharedPreferences
-        if (prefs.getBoolean(legacyNightMigratedKey, false)) return
+        if (prefs.getBooleanSafe(legacyNightMigratedKey, false)) return
         val all = prefs.all
         val editor = prefs.edit()
         legacyNightPairs.forEach { (dayKey, nightKey) ->

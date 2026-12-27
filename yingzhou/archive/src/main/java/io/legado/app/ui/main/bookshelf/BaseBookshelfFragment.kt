@@ -128,11 +128,8 @@ abstract class BaseBookshelfFragment(layoutId: Int) : VMBaseFragment<BookshelfVi
     override fun onCompatOptionsItemSelected(item: MenuItem) {
         super.onCompatOptionsItemSelected(item)
         when (item.itemId) {
-            // 核心入口（大改造审计恢复）：此前菜单瘦身把网址加书/远程书籍/
-            // 分组管理/书架管理/离线缓存一并摘掉且别处无入口，功能成孤儿。
-            R.id.menu_remote -> startActivity<RemoteBookActivity>()
-            R.id.menu_add_url -> showAddBookByUrlAlert()
-            R.id.menu_group_manage -> showDialogFragment<GroupManageDialog>()
+            // 哥哥 2026-12-26 删冗余：网址加书/远程书籍/分组管理/导出导入书架
+            // 已从三点菜单删除（分组管理在书架管理页、备份走设置）。
             R.id.menu_bookshelf_manage -> startActivity<BookshelfManageActivity> {
                 putExtra("groupId", groupId)
             }
@@ -145,21 +142,7 @@ abstract class BaseBookshelfFragment(layoutId: Int) : VMBaseFragment<BookshelfVi
                 putExtra("groupId", groupId)
             }
             R.id.menu_add_local -> startActivity<ImportBookActivity>()
-            R.id.menu_export_bookshelf -> lifecycleScope.launch {
-                val bookUrls = books.map { it.bookUrl }
-                val fullBooks = withContext(IO) {
-                    appDb.bookDao.getBooksSafe(bookUrls)
-                }
-                viewModel.exportBookshelf(fullBooks) { file ->
-                    exportResult.launch {
-                        mode = HandleFileContract.EXPORT
-                        fileData =
-                            HandleFileContract.FileData("bookshelf.json", file, "application/json")
-                    }
-                }
-            }
 
-            R.id.menu_import_bookshelf -> importBookshelfAlert(groupId)
         }
     }
 

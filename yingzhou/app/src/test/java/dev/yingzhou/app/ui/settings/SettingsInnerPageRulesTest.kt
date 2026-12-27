@@ -12,7 +12,7 @@ class SettingsInnerPageRulesTest {
         assertEquals(1, SettingsInnerPageRules.columnsForWidth(719))
         assertEquals(2, SettingsInnerPageRules.columnsForWidth(720))
         assertEquals(2, SettingsInnerPageRules.columnsForWidth(1280))
-        assertEquals(70, SettingsInnerPageRules.ROW_MIN_DP)
+        assertEquals(62, SettingsInnerPageRules.ROW_MIN_DP) // 2026-12-25 紧凑化 70→62，仍 ≥规格下限 60
     }
 
     @Test fun splitKeepsReadingOrder() {

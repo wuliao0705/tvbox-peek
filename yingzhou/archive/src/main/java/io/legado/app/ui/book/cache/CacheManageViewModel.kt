@@ -1321,11 +1321,12 @@ class CacheManageViewModel(application: Application) : BaseViewModel(application
     }
 
     private fun loadSelectedSourceKeys(): HashMap<String, String> {
-        return GSON.fromJsonObject<Map<String, String>>(CacheManager.get(SELECTED_SOURCE_CACHE_KEY))
-            .getOrNull()
-            ?.toMap()
-            ?.let { HashMap(it) }
-            ?: hashMapOf()
+        val raw = CacheManager.get(SELECTED_SOURCE_CACHE_KEY)
+        val parsed = GSON.fromJsonObject<Map<String, String>>(raw).getOrNull()
+        if (parsed == null && !raw.isNullOrBlank()) {
+            CacheManager.delete(SELECTED_SOURCE_CACHE_KEY)
+        }
+        return parsed?.let { HashMap(it) } ?: hashMapOf()
     }
 
     private fun saveSelectedSourceKeys() {

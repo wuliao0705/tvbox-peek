@@ -18,6 +18,8 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowManager
+import android.widget.ImageView
+import android.widget.TextView
 import android.view.animation.AccelerateDecelerateInterpolator
 import android.view.animation.OvershootInterpolator
 import androidx.activity.addCallback
@@ -145,9 +147,6 @@ class MainActivity : VMBaseActivity<ActivityMainBinding, MainViewModel>(),
     }
     private var mainBackgroundVersion by mutableIntStateOf(0)
     private var mainBackgroundSignature: MainThemeBackgroundSignature? = null
-    private val bottomBarCornerRadius by lazy {
-        resources.getDimension(R.dimen.main_bottom_bar_corner_radius)
-    }
     private val bottomIndicatorCornerRadius by lazy {
         resources.getDimension(R.dimen.main_bottom_indicator_corner_radius)
     }
@@ -568,10 +567,14 @@ class MainActivity : VMBaseActivity<ActivityMainBinding, MainViewModel>(),
             floatingBottomControlsBottomPadding()
         )
         bottomControls.requestLayout()
+        // 与主界面同逻辑：显示方式/图标大小跟随「底部导航栏」设计设置。
         bottomNavigationView.labelVisibilityMode =
-            NavigationBarView.LABEL_VISIBILITY_LABELED
+            if (AppConfig.yzBottomBarLabelMode == "icon")
+                NavigationBarView.LABEL_VISIBILITY_UNLABELED
+            else NavigationBarView.LABEL_VISIBILITY_LABELED
         bottomNavigationView.itemIconSize =
-            resources.getDimensionPixelSize(R.dimen.main_bottom_nav_icon_size)
+            ReaderHomeRules.bottomBarGlyphDp(AppConfig.yzBottomBarIconSize).dpToPx()
+        bottomNavigationView.post { applyBottomDesignToItems() }
         bottomNavigationView.setPadding(horizontalPadding, 0, horizontalPadding, 0)
         bottomNavigationView.minimumHeight = floatingContentHeight
         bottomNavigationGlass.layoutParams = bottomNavigationGlass.layoutParams.apply {
@@ -588,7 +591,8 @@ class MainActivity : VMBaseActivity<ActivityMainBinding, MainViewModel>(),
 
     private fun setupLiquidGlass() {
         binding.run {
-            val bottomPillRadius = measuredPillRadius(bottomNavigationGlass, bottomBarCornerRadius)
+            val bottomPillRadius = ReaderHomeRules
+                .bottomBarRadiusDp(AppConfig.bottomBarEffectMode).dpToPx()
             val indicatorPillRadius = measuredPillRadius(
                 bottomNavigationIndicatorContainer,
                 bottomIndicatorCornerRadius
@@ -766,12 +770,12 @@ class MainActivity : VMBaseActivity<ActivityMainBinding, MainViewModel>(),
         val selectedColor = readableColorIntOn(
             accentColor,
             listOf(selectedSurface),
-            minContrast = 3.5f
+            minContrast = 4.5f
         )
         val unselectedColor = readableColorIntOn(
             secondaryTextColor,
             bottomBackground,
-            minContrast = 3.5f
+            minContrast = 4.5f
         )
         val colors = ColorStateList(
             arrayOf(
@@ -856,7 +860,16 @@ class MainActivity : VMBaseActivity<ActivityMainBinding, MainViewModel>(),
     ): GradientDrawable {
         val baseColor = bottomBackground
         val isLight = AppColorUtils.isColorLight(baseColor)
-        val surfaceColor = if (isLight) Color.WHITE else Color.rgb(22, 24, 28)
+        // 映舟风格：选中透镜带主题强调色（暖金）玻璃面，未选保持中性玻璃。
+        val surfaceColor = if (selected) {
+            val a = accentColor
+            val base = if (isLight) Color.WHITE else Color.rgb(22, 24, 28)
+            Color.rgb(
+                (Color.red(base) * 0.55f + Color.red(a) * 0.45f).toInt(),
+                (Color.green(base) * 0.55f + Color.green(a) * 0.45f).toInt(),
+                (Color.blue(base) * 0.55f + Color.blue(a) * 0.45f).toInt()
+            )
+        } else if (isLight) Color.WHITE else Color.rgb(22, 24, 28)
         val fallbackBoost = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) 0.08f else 0f
         val startAlpha = (0.18f + glassLevel * 0.16f + fallbackBoost).coerceIn(0f, 0.44f)
         val centerAlpha = (0.10f + glassLevel * 0.12f + fallbackBoost * 0.65f).coerceIn(0f, 0.32f)
@@ -877,7 +890,11 @@ class MainActivity : VMBaseActivity<ActivityMainBinding, MainViewModel>(),
             }
             setStroke(
                 1.dpToPx(),
-                bottomBarBorderColor() ?: AppColorUtils.withAlpha(surfaceColor, strokeAlpha)
+                bottomBarBorderColor() ?: if (selected) {
+                    AppColorUtils.withAlpha(accentColor, 0.55f)
+                } else {
+                    AppColorUtils.withAlpha(surfaceColor, strokeAlpha)
+                }
             )
         }
     }
@@ -927,17 +944,20 @@ class MainActivity : VMBaseActivity<ActivityMainBinding, MainViewModel>(),
             ?: return
         val indicator = binding.bottomNavigationIndicatorContainer
         // 选中透镜与主界面同宽口径：整格宽减左右各 3dp。
-        val targetWidth = (itemView.width - 6.dpToPx()).coerceAtLeast(42.dpToPx())
-        val targetHeight =
-            resources.getDimensionPixelSize(R.dimen.main_bottom_indicator_height)
+        val line = ReaderHomeRules.bottomIndicatorIsLine(AppConfig.bottomBarEffectMode)
+        val targetWidth = if (line) 22.dpToPx()
+            else (itemView.width - 6.dpToPx()).coerceAtLeast(42.dpToPx())
+        val targetHeight = if (line) 3.dpToPx()
+            else resources.getDimensionPixelSize(R.dimen.main_bottom_indicator_height)
         indicator.layoutParams = indicator.layoutParams.apply {
             width = targetWidth
             height = targetHeight
         }
         val baseX = binding.bottomNavigationView.x + menuView.x + itemView.x
         val targetX = baseX + (itemView.width - targetWidth) / 2f
-        val targetY =
-            (binding.bottomNavigationGlass.height - targetHeight).coerceAtLeast(0) / 2f
+        val targetY = if (line)
+            (binding.bottomNavigationGlass.height - targetHeight - 5.dpToPx()).coerceAtLeast(0).toFloat()
+            else (binding.bottomNavigationGlass.height - targetHeight).coerceAtLeast(0) / 2f
         indicator.y = targetY
         if (!animate || !indicator.isLaidOut) {
             indicator.x = targetX
@@ -990,7 +1010,71 @@ class MainActivity : VMBaseActivity<ActivityMainBinding, MainViewModel>(),
                 }
                 .start()
         }
-        indicator.postDelayed(hideBottomIndicatorRunnable, 780L)
+        // 与主界面一致：选中透镜/航迹线常驻，不再 780ms 后消失。
+        applyBottomDesignToItems()
+    }
+
+    /**
+     * 底栏单格设计与主界面 GlassNavItem 同逻辑：仅文字时藏图标、
+     * 选中彩色图标块（书架绿/发现青固定配色+白图形）或主色图标、
+     * 动作键（书源/返回主页）永不选中。Material item 内部图标/标签
+     * 视图按类型遍历，不依赖内部 id。
+     */
+    private fun applyBottomDesignToItems() = binding.run {
+        val menuView = bottomNavigationView.getChildAt(0) as? ViewGroup ?: return@run
+        val labelMode = AppConfig.yzBottomBarLabelMode
+        val tile = AppConfig.yzBottomBarSelectedTile && labelMode != "text"
+        val slot = ReaderHomeRules.bottomBarIconSlotDp(AppConfig.yzBottomBarIconSize).dpToPx()
+        var visibleIndex = 0
+        for (index in 0 until menuView.childCount) {
+            val item = menuView.getChildAt(index)
+            if (item.visibility != View.VISIBLE) continue
+            val key = ReaderHomeRules.bottomKeys.getOrNull(visibleIndex++)
+            val selected = key != null && ReaderHomeRules.isPagerKey(key) &&
+                ReaderHomeRules.pagerPosition(key) == pagePosition
+            fun walk(view: View) {
+                when (view) {
+                    is ImageView -> {
+                        view.isVisible = labelMode != "text"
+                        if (labelMode == "text") {
+                            view.layoutParams = view.layoutParams.apply { width = 0; height = 0 }
+                        }
+                        if (selected && tile) {
+                            view.tag = "yzTile"
+                            view.layoutParams = view.layoutParams.apply {
+                                width = slot; height = slot
+                            }
+                            val hue = if (key == ReaderHomeRules.BottomKey.DISCOVERY) 176f else 122f
+                            view.background = GradientDrawable(
+                                GradientDrawable.Orientation.TL_BR,
+                                intArrayOf(
+                                    Color.HSVToColor(floatArrayOf(hue, .78f, .62f)),
+                                    Color.HSVToColor(floatArrayOf(hue + 28f, .78f, .72f))
+                                )
+                            ).apply {
+                                cornerRadius = slot * .34f
+                                setStroke(1.dpToPx(), Color.argb(140, 255, 255, 255))
+                            }
+                            view.setPadding(slot / 4, slot / 4, slot / 4, slot / 4)
+                            view.imageTintList = ColorStateList.valueOf(Color.WHITE)
+                        } else if (view.tag == "yzTile") {
+                            view.tag = null
+                            view.background = null
+                            view.setPadding(0, 0, 0, 0)
+                            view.imageTintList = null
+                            val glyph = ReaderHomeRules
+                                .bottomBarGlyphDp(AppConfig.yzBottomBarIconSize).dpToPx()
+                            view.layoutParams = view.layoutParams.apply {
+                                width = glyph; height = glyph
+                            }
+                        }
+                    }
+                    is TextView -> view.isVisible = labelMode != "icon"
+                }
+                if (view is ViewGroup) for (i in 0 until view.childCount) walk(view.getChildAt(i))
+            }
+            walk(item)
+        }
     }
 
     private fun findBottomNavigationItemView(menuView: ViewGroup, itemId: Int): View? {

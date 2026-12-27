@@ -3,6 +3,7 @@ package io.legado.app.help.config
 import android.content.Context.MODE_PRIVATE
 import androidx.core.content.edit
 import splitties.init.appCtx
+import io.legado.app.utils.getIntSafe
 
 object SourceConfig {
     private val sp = appCtx.getSharedPreferences("SourceConfig", MODE_PRIVATE)
@@ -21,11 +22,11 @@ object SourceConfig {
     }
 
     fun getBookScore(origin: String, name: String, author: String): Int {
-        return sp.getInt("${origin}_${name}_${author}", 0)
+        return sp.getIntSafe("${origin}_${name}_${author}", 0)
     }
 
     fun getSourceScore(origin: String): Int {
-        return sp.getInt(origin, 0)
+        return sp.getIntSafe(origin, 0)
     }
 
 

@@ -2222,6 +2222,22 @@ object AppConfig : SharedPreferences.OnSharedPreferenceChangeListener {
             )
         }
 
+    /** 映舟「底部导航栏」设计投影：样式/显示方式与主界面 GlassBottomBar 同口径。 */
+    val yzBottomBarStyle: String
+        get() = appCtx.getPrefString(PreferKey.yzBottomBarStyle, "")
+            ?.takeIf { it in setOf("liquid", "frosted", "minimal") } ?: ""
+
+    val yzBottomBarLabelMode: String
+        get() = appCtx.getPrefString(PreferKey.yzBottomBarLabelMode, "icon-text")
+            ?.takeIf { it in setOf("icon-text", "icon", "text") } ?: "icon-text"
+
+    val yzBottomBarIconSize: String
+        get() = appCtx.getPrefString(PreferKey.yzBottomBarIconSize, "normal")
+            ?.takeIf { it in setOf("small", "normal", "large") } ?: "normal"
+
+    val yzBottomBarSelectedTile: Boolean
+        get() = appCtx.getPrefBoolean(PreferKey.yzBottomBarSelectedTile, true)
+
     var bottomBarLayoutMode: String
         get() = appCtx.getPrefString(PreferKey.bottomBarLayoutMode, "floating")
             ?.takeIf { it in setOf("floating", "sidebar", "standard") }

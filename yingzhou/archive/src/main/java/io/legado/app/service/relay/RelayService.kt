@@ -22,6 +22,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import io.legado.app.utils.getBooleanSafe
 
 class RelayService : BaseService() {
     companion object {
@@ -134,7 +135,7 @@ class RelayService : BaseService() {
         releaseWakeLock()
         if (callbackRegistered) runCatching { connectivityManager.unregisterNetworkCallback(networkCallback) }
         callbackRegistered = false
-        if (!defaultSharedPreferences.getBoolean(PreferKey.publicWebRelayEnabled, false) && !testOnly) {
+        if (!defaultSharedPreferences.getBooleanSafe(PreferKey.publicWebRelayEnabled, false) && !testOnly) {
             RelayStateRepository.update(RelayConnectionState.Disabled)
         }
         super.onDestroy()

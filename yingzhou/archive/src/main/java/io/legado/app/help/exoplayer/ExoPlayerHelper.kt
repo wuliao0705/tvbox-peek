@@ -34,6 +34,7 @@ import okhttp3.CacheControl
 import splitties.init.appCtx
 import java.io.File
 import java.util.concurrent.TimeUnit
+import io.legado.app.utils.fromJsonSafe
 
 
 @Suppress("unused")
@@ -82,10 +83,10 @@ object ExoPlayerHelper {
                 val urls = it.uri.toString().split(SPLIT_TAG)
                 val url = urls[0]
                 res = res.withUri(Uri.parse(url))
-                try {
-                    val headers: Map<String, String> = GSON.fromJson(urls[1], mapType)
-                    okhttpDataFactory.setDefaultRequestProperties(headers)
-                } catch (_: Exception) {
+                @Suppress("UNCHECKED_CAST")
+                val headers = GSON.fromJsonSafe(urls[1], mapType) as? Map<String, String>
+                if (headers != null) {
+                    runCatching { okhttpDataFactory.setDefaultRequestProperties(headers) }
                 }
             }
 

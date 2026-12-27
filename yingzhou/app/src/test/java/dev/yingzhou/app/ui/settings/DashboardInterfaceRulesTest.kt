@@ -6,22 +6,31 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DashboardInterfaceRulesTest {
-    @Test fun `单卡八行顺序与预览一版一致且分组其余入口不丢不重复`() {
-        assertEquals(
-            listOf("interfaces", "player", "appearance", "danmaku",
-                "tmdb", "plugins", "backup", "update"),
-            SettingsDashboardRules.MAIN_KEYS)
-        assertEquals(SettingsDashboardRules.MAIN_KEYS,
-            SettingsDashboardRules.mainEntries().map { it.key })
-        assertEquals(
-            listOf("接口管理", "播放器设置", "外观个性化", "弹幕设置",
-                "TMDB 详情", "插件中心", "备份与恢复", "关于映舟"),
-            SettingsDashboardRules.mainEntries().map { it.title })
+    @Test fun `主卡分组入口不丢不重复且无插件入口`() {
+        // 2026-12-26 重新划分：无常用功能主卡，四组摊开全部入口。
+        assertEquals(emptyList<String>(), SettingsDashboardRules.MAIN_KEYS)
+        assertEquals(listOf("内容与播放", "外观与显示", "数据与隐私", "系统维护"),
+            SettingsCatalog.CATEGORIES.map { it.title })
+        assertEquals(listOf("interfaces", "player", "danmaku", "tmdb"),
+            SettingsDashboardRules.groupEntries("content").map { it.key })
+        assertEquals(listOf("appearance", "badge"),
+            SettingsDashboardRules.groupEntries("appearance").map { it.key })
+        assertEquals(listOf("cache", "incognito"),
+            SettingsDashboardRules.groupEntries("data").map { it.key })
         val grouped = SettingsCatalog.CATEGORIES.flatMap {
             SettingsDashboardRules.groupEntries(it.key) }.map { it.key }
-        assertEquals(listOf("quickimport", "cache", "incognito", "logs"),
+        assertEquals(listOf("interfaces", "player", "danmaku", "tmdb",
+            "appearance", "badge", "cache", "incognito",
+            "logs", "backup", "update"),
             grouped.sortedBy { SettingsCatalog.ENTRIES.indexOfFirst { e -> e.key == it } })
         assertTrue(grouped.none { it in SettingsDashboardRules.MAIN_KEYS })
+        // 最后组系统维护，调试日志/备份/应用更新，更新最后。
+        assertEquals("系统维护", SettingsCatalog.category("about")?.title)
+        assertEquals(listOf("logs", "backup", "update"),
+            SettingsDashboardRules.groupEntries("about").map { it.key })
+        // 插件模式已删：无插件入口，主卡+分组即全部入口。
+        assertTrue("plugins" !in grouped)
+        assertTrue(SettingsCatalog.search("插件仓库").isEmpty())
         assertEquals(SettingsCatalog.ENTRIES.size,
             grouped.size + SettingsDashboardRules.MAIN_KEYS.size)
     }
@@ -52,9 +61,9 @@ class DashboardInterfaceRulesTest {
             SettingsDashboardRules.appearanceStatus("light", 0))
         assertEquals("深色 · 已隐藏 2 个区块",
             SettingsDashboardRules.appearanceStatus("dark", 2))
-        assertEquals("主题、日夜、底栏区块",
+        assertEquals("主题库 · 日夜 · 首页布局",
             SettingsDashboardRules.appearanceRowSubtitle(0))
-        assertEquals("主题、日夜、底栏区块 · 已隐藏 2 个",
+        assertEquals("主题库 · 日夜 · 首页布局 · 已隐藏 2 个区块",
             SettingsDashboardRules.appearanceRowSubtitle(2))
         assertEquals("已关闭", SettingsDashboardRules.danmakuStatus(false, true))
         assertEquals("已启用 · 服务已设置",
@@ -66,12 +75,7 @@ class DashboardInterfaceRulesTest {
             SettingsDashboardRules.tmdbStatus(true, true))
         assertEquals("已开启 · 未填 Token",
             SettingsDashboardRules.tmdbStatus(true, false))
-        assertEquals("已装、导入、区块、更新",
-            SettingsDashboardRules.pluginStatus(null, 0))
-        assertEquals("还没有插件 · 点按导入",
-            SettingsDashboardRules.pluginStatus(0, 0))
-        assertEquals("已装 5 个 · 启用 3 个",
-            SettingsDashboardRules.pluginStatus(5, 3))
+        // 插件模式已删（见首测），pluginStatus 旧断言随之移除，不复活死代码。
         assertEquals("接口、设置、收藏历史",
             SettingsDashboardRules.backupStatus(null, null))
         assertEquals("历史 12 条 · 收藏 4 条 · 接口与设置",

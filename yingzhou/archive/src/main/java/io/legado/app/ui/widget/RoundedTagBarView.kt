@@ -93,9 +93,12 @@ class RoundedTagBarView @JvmOverloads constructor(
             ?: TopBarConfig.withOpacity(tagBarColor, config.tagBarAlpha)
         background = when (displayMode) {
             DisplayMode.TEXT -> null
-            else -> UiCorner.opaqueRounded(
-                effectiveBarColor,
-                UiCorner.panelRadius(context)
+            // 液态玻璃胶囊：半透明底透出页面氛围 + 顶缘高光描边，不再整条实色大块
+            else -> UiCorner.opaqueRoundedStroke(
+                TopBarConfig.withOpacity(effectiveBarColor, 72),
+                UiCorner.panelRadius(context),
+                (1f * resources.displayMetrics.density).toInt().coerceAtLeast(1),
+                Color.argb(46, 255, 255, 255)
             )
         }
         val horizontalPadding = resources.getDimensionPixelSize(R.dimen.bookshelf_tag_bar_padding_horizontal)

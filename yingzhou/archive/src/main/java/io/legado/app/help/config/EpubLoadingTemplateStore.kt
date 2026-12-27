@@ -8,6 +8,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
 import java.util.UUID
+import io.legado.app.utils.getStringSafe
 
 /** Small, backed-up preference documents. No file or network work is needed for built-in loading. */
 object EpubLoadingTemplateStore {
@@ -21,7 +22,7 @@ object EpubLoadingTemplateStore {
 
     fun selected(context: Context): EpubLoadingTemplate {
         val prefs = context.defaultSharedPreferences
-        val id = prefs.getString(SELECTION_KEY, null)
+        val id = prefs.getStringSafe(SELECTION_KEY, null)
         if (id == "builtin.loading_portal") {
             val fallback = EpubLoadingTemplate.default
             prefs.edit { putString(SELECTION_KEY, fallback.id) }
@@ -34,7 +35,7 @@ object EpubLoadingTemplateStore {
 
     @Synchronized
     fun all(context: Context): List<EpubLoadingTemplate> {
-        val raw = context.defaultSharedPreferences.getString(TEMPLATES_KEY, "[]").orEmpty()
+        val raw = context.defaultSharedPreferences.getStringSafe(TEMPLATES_KEY, "[]").orEmpty()
         if (cachedRaw != raw) {
             cachedCustom = runCatching {
                 val array = JSONArray(raw)
@@ -81,7 +82,7 @@ object EpubLoadingTemplateStore {
         val prefs = context.defaultSharedPreferences
         prefs.edit {
             putString(TEMPLATES_KEY, encodeList(custom))
-            if (prefs.getString(SELECTION_KEY, null) == template.id) {
+            if (prefs.getStringSafe(SELECTION_KEY, null) == template.id) {
                 putString(SELECTION_KEY, EpubLoadingTemplate.default.id)
             }
         }

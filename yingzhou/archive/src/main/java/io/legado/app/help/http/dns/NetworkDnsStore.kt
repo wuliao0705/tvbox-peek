@@ -5,14 +5,15 @@ import androidx.annotation.WorkerThread
 import androidx.core.content.edit
 import io.legado.app.constant.PreferKey
 import io.legado.app.utils.defaultSharedPreferences
+import io.legado.app.utils.getStringSafe
 
 object NetworkDnsStore {
     fun load(context: Context): NetworkDnsConfig = runCatching {
-        NetworkDnsConfig.decode(context.defaultSharedPreferences.getString(PreferKey.networkDnsConfig, null))
+        NetworkDnsConfig.decode(context.defaultSharedPreferences.getStringSafe(PreferKey.networkDnsConfig, null))
     }.getOrDefault(NetworkDnsConfig())
 
     fun hasInvalidSettings(context: Context): Boolean = runCatching {
-        NetworkDnsConfig.decode(context.defaultSharedPreferences.getString(PreferKey.networkDnsConfig, null))
+        NetworkDnsConfig.decode(context.defaultSharedPreferences.getStringSafe(PreferKey.networkDnsConfig, null))
     }.isFailure
 
     fun save(context: Context, config: NetworkDnsConfig) {

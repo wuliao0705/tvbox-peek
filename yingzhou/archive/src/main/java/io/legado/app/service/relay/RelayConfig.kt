@@ -6,6 +6,7 @@ import io.legado.app.constant.PreferKey
 import io.legado.app.utils.defaultSharedPreferences
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import io.legado.app.utils.getStringSafe
 
 internal data class RelayConfig(
     val workerUrl: HttpUrl,
@@ -28,16 +29,16 @@ internal data class RelayConfig(
                 "Android 6.0 or newer is required for secure credential storage"
             }
             val prefs = context.defaultSharedPreferences
-            val rawUrl = prefs.getString(PreferKey.publicWebRelayWorkerUrl, "").orEmpty()
+            val rawUrl = prefs.getStringSafe(PreferKey.publicWebRelayWorkerUrl, "").orEmpty()
             val url = normalizeWorkerUrl(rawUrl)
-            val deviceName = prefs.getString(PreferKey.publicWebRelayDeviceName, null)
+            val deviceName = prefs.getStringSafe(PreferKey.publicWebRelayDeviceName, null)
                 .orEmpty()
                 .trim()
                 .ifBlank { Build.MODEL?.trim().orEmpty().ifBlank { "Android device" } }
                 .take(64)
             val identity = RelaySecretStore(context).loadOrCreate()
-            val pairedWorkerUrl = prefs.getString(PreferKey.publicWebRelayPairedWorkerUrl, null)
-            val deviceHandle = prefs.getString(PreferKey.publicWebRelayDeviceHandle, null)
+            val pairedWorkerUrl = prefs.getStringSafe(PreferKey.publicWebRelayPairedWorkerUrl, null)
+            val deviceHandle = prefs.getStringSafe(PreferKey.publicWebRelayDeviceHandle, null)
                 ?.trim()
                 ?.takeIf { it == "${identity.deviceId}.${it.substringAfter('.', "")}" }
                 ?.takeIf { it.matches(Regex("^[A-Za-z0-9_-]{22}\\.[A-Za-z0-9_-]{22}$")) }

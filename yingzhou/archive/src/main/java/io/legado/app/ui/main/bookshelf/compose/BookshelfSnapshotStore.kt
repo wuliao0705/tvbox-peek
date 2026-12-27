@@ -12,6 +12,7 @@ import java.io.InputStreamReader
 import java.io.OutputStreamWriter
 import java.security.MessageDigest
 import java.util.LinkedHashMap
+import io.legado.app.utils.fromJsonObject
 
 object BookshelfSnapshotStore {
 
@@ -75,11 +76,12 @@ object BookshelfSnapshotStore {
 
     fun read(key: String): List<BookshelfItemUi>? {
         getMemory(key)?.let { return it }
-        return runCatching {
-            val file = snapshotFile(key)
-            if (!file.exists()) return null
-            InputStreamReader(file.inputStream(), Charsets.UTF_8).use { reader ->
-                (GSON.fromJson(reader, snapshotType) as? Snapshot)
+        val file = snapshotFile(key)
+        if (!file.exists()) return null
+        // 旧版快照字段类型不兼容在解析期判失败并删文件重建，不带毒进 UI 强转崩
+        val items = runCatching {
+            file.inputStream().use { input ->
+                GSON.fromJsonObject<Snapshot>(input).getOrNull()
                     ?.takeIf { it.isValid(key) }
                     ?.also { snapshot ->
                         synchronized(memorySnapshots) {
@@ -89,6 +91,8 @@ object BookshelfSnapshotStore {
                     ?.toItems()
             }
         }.getOrNull()
+        if (items == null) runCatching { file.delete() }
+        return items
     }
 
     fun save(key: String, items: List<BookshelfItemUi>) {

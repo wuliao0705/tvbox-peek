@@ -6,6 +6,7 @@ import io.legado.app.help.reader.ReaderAssetReferences
 import io.legado.app.help.reader.ReaderAssetStore
 import java.io.File
 import java.io.FileOutputStream
+import io.legado.app.utils.fromJsonSafe
 
 /** Small atomic JSON index plus deduplicated assets; independent of Room's CursorWindow limit. */
 class HighlightRuleStore(val directory: File, private val sharedAssets: ReaderAssetStore? = null) {
@@ -24,7 +25,9 @@ class HighlightRuleStore(val directory: File, private val sharedAssets: ReaderAs
         val file = index.takeIf { it.isFile } ?: backup.takeIf { it.isFile }
         val rules = if (file == null) emptyList() else file.inputStream().use { input ->
             val json = HighlightPackageParser.readLimited(input, 8 * 1024 * 1024).toString(Charsets.UTF_8)
-            val data = requireNotNull(gson.fromJson(json, Index::class.java)) { "高亮规则索引为空" }
+            val data = requireNotNull(gson.fromJsonSafe(json, Index::class.java)) {
+                "高亮规则索引损坏或结构不兼容，原文件已保留"
+            }
             require(data.version == 1) { "高亮规则索引格式不支持" }
             validate(data.rules).sortedBy { it.sortOrder }
         }

@@ -24,13 +24,14 @@ class PlayerControlsRulesTest {
     @Test fun `metrics keep touch targets and hierarchy`() {
         for (mode in PlayerControlsRules.Mode.values()) {
             val m = PlayerControlsRules.metrics(mode)
-            // 行动行与上下集触控目标不低于 48dp，拇指可达。
+            // 行动行触控不低于 48dp；上下集热区恒 ≥56dp（优化58 路3）。
             assertTrue(m.actionRowHeight >= 48)
             assertTrue(m.skipTarget >= 48)
-            // 播放键恒为中央最大件，上下集图标保持大图标不缩水。
-            assertTrue(m.playDisc > m.skipTarget)
-            assertTrue(m.skipIcon >= 30)
-            assertTrue(m.playIcon > m.skipIcon || mode == PlayerControlsRules.Mode.COMPACT)
+            assertTrue(m.playDisc >= 48)
+            // 中央三键同等小尺寸，图标一致，触控热区保留。
+            assertEquals(m.playDisc, m.skipTarget)
+            assertEquals(m.playIcon, m.skipIcon)
+            assertEquals(PlayerControlsRules.centerDiscDp(mode, true), PlayerControlsRules.centerDiscDp(mode, false))
             // 压暗带只盖上下带，不糊画面中央：顶带小于底带且有上限。
             assertTrue(m.scrimTop < m.scrimBottom)
             assertTrue(m.scrimTop <= 96)
@@ -43,6 +44,14 @@ class PlayerControlsRulesTest {
         assertTrue(fs.centerGap > pt.centerGap)
         assertTrue(cp.chromeHeight < pt.chromeHeight)
         assertTrue(pt.chromeHeight < fs.chromeHeight)
+    }
+
+    @Test fun `compact chrome fits small portrait without overlap`() {
+        assertFalse(PlayerControlsRules.showBadgeRow(PlayerControlsRules.Mode.COMPACT))
+        assertTrue(PlayerControlsRules.showBadgeRow(PlayerControlsRules.Mode.FULLSCREEN))
+        assertTrue(PlayerControlsRules.compactChromeVisualHeight() <= 202)
+        assertEquals(36, PlayerControlsRules.centerDiscDp(PlayerControlsRules.Mode.COMPACT, true))
+        assertEquals(36, PlayerControlsRules.centerDiscDp(PlayerControlsRules.Mode.COMPACT, false))
     }
 
     @Test fun `progress fraction and seek position clamp`() {
@@ -144,10 +153,11 @@ class PlayerControlsRulesTest {
         assertEquals(0.14f, PlayerControlsRules.previewBubbleCenterFraction(0f), 0.001f)
         assertEquals(0.5f, PlayerControlsRules.previewBubbleCenterFraction(0.5f), 0.001f)
         assertEquals(0.86f, PlayerControlsRules.previewBubbleCenterFraction(1f), 0.001f)
-        assertEquals(3500L, PlayerControlsRules.autoHideDelayMs(
+        // 优化58 路3 分场景：播放 4 秒、暂停 8 秒隐藏。
+        assertEquals(4000L, PlayerControlsRules.autoHideDelayMs(
             playing = true, dragging = false, swipeSeeking = false, boosting = false))
-        // 暂停/拖动/横滑/加速中常显。
-        assertEquals(-1L, PlayerControlsRules.autoHideDelayMs(false, false, false, false))
+        assertEquals(8000L, PlayerControlsRules.autoHideDelayMs(false, false, false, false))
+        // 拖动/横滑/加速中常显。
         assertEquals(-1L, PlayerControlsRules.autoHideDelayMs(true, true, false, false))
         assertEquals(-1L, PlayerControlsRules.autoHideDelayMs(true, false, true, false))
         assertEquals(-1L, PlayerControlsRules.autoHideDelayMs(true, false, false, true))
@@ -166,5 +176,76 @@ class PlayerControlsRulesTest {
         assertEquals(0.40f, PlayerControlsRules.accentLightenFraction(0.20f), 0.001f)
         assertEquals(0.20f, PlayerControlsRules.accentLightenFraction(0.30f), 0.001f)
         assertEquals(0f, PlayerControlsRules.accentLightenFraction(0.60f), 0.001f)
+    }
+
+    @Test fun `landscape edge key layout more top right episodes bottom left`() {
+        // 更多恒右上角、选集恒左下角（哥哥 2026-12-26 定）。
+        assertEquals(listOf("more"),
+            PlayerControlsRules.topRightKeyOrder)
+        assertEquals(
+            listOf("episodes", "seek-back-10", "seek-forward-10",
+                "danmaku", "subtitle", "timer", "speed", "exit-fullscreen"),
+            PlayerControlsRules.fullscreenBottomKeyOrder)
+        assertEquals(4, PlayerControlsRules.FULLSCREEN_BOTTOM_LEFT_KEYS)
+        val fs = PlayerControlsRules.planeKeys(true)
+        assertEquals(fs.size, fs.toSet().size)
+        assertTrue(fs.containsAll(listOf("danmaku",
+            "ratio", "lock-controls", "more")))
+        // 横屏底边补字幕/定时真键；竖屏不摆、收进更多面板。
+        assertTrue(fs.contains("timer"))
+        assertTrue(fs.contains("subtitle"))
+        assertFalse(PlayerControlsRules.planeKeys(false).contains("timer"))
+        assertFalse(PlayerControlsRules.planeKeys(false).contains("subtitle"))
+        assertFalse(PlayerControlsRules.planeKeys(false).contains("ratio"))
+        assertFalse(PlayerControlsRules.planeKeys(false).contains("lock-controls"))
+        assertFalse(fs.contains("audio-track"))
+        assertFalse(PlayerControlsRules.fullscreenBottomKeyOrder.contains("more"))
+        assertFalse(fs.contains("kernel-switch"))
+        assertFalse(fs.contains("playback-info"))
+        assertTrue(fs.contains("episodes"))
+        assertEquals(listOf("back", "more", "episodes", "seek-back-10",
+            "seek-forward-10", "danmaku", "speed", "fullscreen"),
+            PlayerControlsRules.planeKeys(false))
+        assertTrue(PlayerControlsRules.planeKeys(false).contains("danmaku"))
+        // 横屏边距贴最边上（4），仍宽于竖屏（2）。
+        val f = PlayerControlsRules.metrics(PlayerControlsRules.Mode.FULLSCREEN)
+        assertEquals(4, f.horizontalPadding)
+        assertEquals(44, PlayerControlsRules.centerDiscDp(
+            PlayerControlsRules.Mode.FULLSCREEN, true))
+        assertEquals(44, PlayerControlsRules.centerDiscDp(
+            PlayerControlsRules.Mode.FULLSCREEN, false))
+    }
+
+    @Test fun `compact spec caps feedback badge and icon sizes`() {
+        // 2026-12-25 全页设计升级：反馈气泡不超 titleLarge 档、徽章与角标同档、
+        // 顶栏/行动行图标只用 22/20 两档，三档行动图标统一不再 21 漂移。
+        assertEquals(17, PlayerControlsRules.FEEDBACK_SP)
+        assertEquals(15, PlayerControlsRules.SEEK_HINT_SP)
+        assertEquals(18, PlayerControlsRules.BADGE_HEIGHT_DP)
+        assertEquals(10, PlayerControlsRules.BADGE_SP)
+        assertEquals(22, PlayerControlsRules.TOP_ICON_DP)
+        for (mode in PlayerControlsRules.Mode.values()) {
+            val m = PlayerControlsRules.metrics(mode)
+            assertEquals(20, m.actionIcon)
+            assertEquals(13, m.actionLabelSp)
+            assertTrue(m.titleSp <= 17)
+        }
+        assertEquals(28, PlayerControlsRules.metrics(
+            PlayerControlsRules.Mode.FULLSCREEN).centerGap)
+    }
+
+    @Test fun `kernel dropdown stays small anchored filter`() {
+        // 哥哥 2026-12-26：点内核名只弹小下拉不跳页，比参考再小。
+        assertEquals(148, PlayerControlsRules.KERNEL_DROPDOWN_WIDTH_DP)
+        assertEquals(40, PlayerControlsRules.KERNEL_DROPDOWN_ITEM_DP)
+        assertEquals(13, PlayerControlsRules.KERNEL_DROPDOWN_SP)
+        // 四档总高不超 180dp，不遮画面中央。
+        assertTrue(PlayerControlsRules.KERNEL_DROPDOWN_ITEM_DP * 4 <= 180)
+    }
+
+    @Test fun `narrow portrait episode dock label compacts`() {
+        assertTrue(PlayerControlsRules.compactEpisodeDockLabel(360f, false))
+        assertFalse(PlayerControlsRules.compactEpisodeDockLabel(480f, false))
+        assertFalse(PlayerControlsRules.compactEpisodeDockLabel(360f, true))
     }
 }

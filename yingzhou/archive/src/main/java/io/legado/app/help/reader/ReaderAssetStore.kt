@@ -7,6 +7,7 @@ import java.io.FileOutputStream
 import java.io.InputStream
 import java.security.MessageDigest
 import java.util.UUID
+import io.legado.app.utils.fromJsonSafe
 
 class ReaderAssetStore(val directory: File) {
     private val gson = Gson()
@@ -21,7 +22,9 @@ class ReaderAssetStore(val directory: File) {
         atomic.recoverInterruptedCommit()
         val result = if (index.isFile) {
             require(index.length() <= 4L * 1024 * 1024) { "素材目录过大" }
-            requireNotNull(gson.fromJson(index.readText(Charsets.UTF_8), ReaderAssetLibrary::class.java)) { "素材目录为空" }
+            requireNotNull(gson.fromJsonSafe(index.readText(Charsets.UTF_8), ReaderAssetLibrary::class.java)) {
+                "素材目录损坏或结构不兼容，原文件已保留"
+            }
         } else ReaderAssetLibrary()
         validate(result)
         cached = result
@@ -174,7 +177,7 @@ class ReaderAssetStore(val directory: File) {
 
     private fun save(value: ReaderAssetLibrary) {
         validate(value)
-        atomic.writeVerified(gson.toJson(value)) { gson.fromJson(it, ReaderAssetLibrary::class.java) == value }
+        atomic.writeVerified(gson.toJson(value)) { gson.fromJsonSafe(it, ReaderAssetLibrary::class.java) == value }
         cached = value; generation++
     }
 

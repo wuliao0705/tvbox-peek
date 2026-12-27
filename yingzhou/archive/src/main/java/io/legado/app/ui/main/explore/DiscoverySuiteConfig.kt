@@ -6,6 +6,7 @@ import io.legado.app.utils.getPrefString
 import io.legado.app.utils.putPrefString
 import splitties.init.appCtx
 import java.util.UUID
+import io.legado.app.utils.fromJsonSafe
 
 data class DiscoverySuiteConfig(
     val suites: List<DiscoverySuite> = emptyList()
@@ -81,7 +82,7 @@ object DiscoverySuiteStore {
             return DiscoverySuiteConfig()
         }
         return runCatching {
-            GSON.fromJson(raw, DiscoverySuiteConfig::class.java)?.sanitize()
+            GSON.fromJsonSafe(raw, DiscoverySuiteConfig::class.java)?.sanitize()
         }.getOrNull()
             ?: DiscoverySuiteConfig()
     }

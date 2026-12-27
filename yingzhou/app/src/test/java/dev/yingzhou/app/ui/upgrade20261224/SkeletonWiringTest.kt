@@ -10,10 +10,11 @@ class SkeletonWiringTest {
 
     // ---- 点卡分发 ----
 
-    @Test fun cardTapGoesDirectToPlayerAndAutoplays() {
+    @Test fun cardTapGoesToSelectionPageWithoutAutoplay() {
+        // 哥哥定：点视频先进入选择界面，点播放/选集才播。
         val d = SkeletonWiring.decideTap(SkeletonWiring.TapIntent.CARD, isFolder = false)
-        assertEquals(SkeletonWiring.TapDestination.PLAYER, d.destination)
-        assertTrue(d.autoplay)
+        assertEquals(SkeletonWiring.TapDestination.DETAIL, d.destination)
+        assertFalse(d.autoplay)
         assertTrue(d.detailPreviewRetained)
     }
 

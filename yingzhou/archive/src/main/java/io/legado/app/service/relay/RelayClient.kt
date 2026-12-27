@@ -27,6 +27,7 @@ import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.ConcurrentHashMap
 import okio.ByteString.Companion.toByteString
+import io.legado.app.utils.fromJsonSafe
 
 internal class RelayClient(
     private val config: RelayConfig,
@@ -140,10 +141,9 @@ internal class RelayClient(
                     protocolFailure(webSocket, disconnected, "control_frame_too_large")
                     return
                 }
-                val message = runCatching {
-                    GSON.fromJson(text, RelayControlMessage::class.java)
-                }.getOrNull()
-                if (message == null || message.v != RelayProtocol.VERSION || message.type.isBlank()) {
+                val message = GSON.fromJsonSafe(text, RelayControlMessage::class.java)
+                if (message == null || message.v != RelayProtocol.VERSION ||
+                    (message.type as String?).isNullOrBlank()) {
                     protocolFailure(webSocket, disconnected, "invalid_control_frame")
                     return
                 }

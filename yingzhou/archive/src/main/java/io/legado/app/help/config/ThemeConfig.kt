@@ -3,7 +3,9 @@ package io.legado.app.help.config
 import android.content.Context
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
+import android.graphics.drawable.LayerDrawable
 import android.util.DisplayMetrics
 import androidx.annotation.Keep
 import androidx.appcompat.app.AppCompatDelegate
@@ -157,9 +159,25 @@ object ThemeConfig {
             if (!isUsableThemeImage(File(filePath))) return null
             path = filePath
         }
+        // 映舟壁纸投影的透明度/遮罩：子页（书源等）decor 背景与
+        // 书架/发现背景层同一口径；无投影时 alpha=255、遮罩 0 原样。
+        val night = themeMode == Theme.Dark
+        val alphaPercent = context.getPrefInt(
+            if (night) "yzWallpaperAlphaNight" else "yzWallpaperAlpha", 100)
+            .coerceIn(0, 100)
+        val scrimColor = context.getPrefInt(
+            if (night) "yzWallpaperScrimNight" else "yzWallpaperScrim", 0)
+        fun wrap(drawable: Drawable?): Drawable? {
+            drawable ?: return null
+            if (alphaPercent >= 100 && scrimColor == 0) return drawable
+            drawable.alpha = alphaPercent * 255 / 100
+            val layers = mutableListOf<Drawable>(
+                ColorDrawable(getFallbackBackgroundColor(context)), drawable)
+            if (scrimColor != 0) layers += ColorDrawable(scrimColor)
+            return LayerDrawable(layers.toTypedArray())
+        }
         if (path.endsWith(".9.png")) {
-            val bgDrawable = BitmapUtils.decodeNinePatchDrawable(path)
-            return bgDrawable
+            return wrap(BitmapUtils.decodeNinePatchDrawable(path))
         }
         val bgImgBlu = when (themeMode) {
             Theme.Light -> context.getPrefInt(PreferKey.bgImageBlurring, 0)
@@ -169,7 +187,7 @@ object ThemeConfig {
         val bgImage = BitmapUtils
             .decodeBitmap(path, metrics.widthPixels, metrics.heightPixels)
         if (bgImgBlu == 0) {
-            return bgImage?.let { CenterCropBitmapDrawable(context.resources, it) }
+            return wrap(bgImage?.let { CenterCropBitmapDrawable(context.resources, it) })
         }
         val source = bgImage ?: return null
         val blurred = try {
@@ -179,7 +197,7 @@ object ThemeConfig {
             throw error
         }
         if (blurred !== source && !source.isRecycled) source.recycle()
-        return CenterCropBitmapDrawable(context.resources, blurred)
+        return wrap(CenterCropBitmapDrawable(context.resources, blurred))
     }
 
     fun hasUsableBgImage(context: Context): Boolean {

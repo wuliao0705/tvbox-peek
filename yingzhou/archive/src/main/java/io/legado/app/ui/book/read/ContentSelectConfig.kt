@@ -7,6 +7,7 @@ import io.legado.app.utils.getPrefString
 import io.legado.app.utils.getPrefStringSet
 import io.legado.app.utils.putPrefString
 import java.net.URLEncoder
+import io.legado.app.utils.fromJsonSafe
 
 object ContentSelectConfig {
 
@@ -147,9 +148,7 @@ object ContentSelectConfig {
     fun searchEngines(context: Context): List<SearchEngine> {
         val raw = context.getPrefString(PreferKey.contentSelectSearchEngines).orEmpty()
         val parsed = raw.takeIf { it.isNotBlank() }?.let {
-            runCatching {
-                GSON.fromJson(it, Array<SearchEngine>::class.java).toList()
-            }.getOrNull()
+            GSON.fromJsonSafe(it, Array<SearchEngine>::class.java)?.toList()
         }
         val sanitized = sanitizeSearchEngines(parsed.orEmpty())
         if (isLegacyDefaultSearchEngines(sanitized)) {

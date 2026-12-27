@@ -11,6 +11,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okio.Buffer
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import io.legado.app.utils.fromJsonSafe
 
 internal data class RelayShareResult(
     val id: String,
@@ -51,7 +52,8 @@ internal class RelayControlClient(
                 .put(bodyBytes.toRequestBody(JSON))
                 .header("Authorization", "Bearer $token")
                 .build()
-            val response = GSON.fromJson(execute(request), ProvisionResult::class.java)
+            val response = GSON.fromJsonSafe(execute(request), ProvisionResult::class.java)
+                ?: throw IOException("Worker returned an invalid provision result")
             require(response.deviceId == config.identity.deviceId)
             val parts = response.deviceHandle.split('.')
             return response.deviceHandle.takeIf {
@@ -85,7 +87,8 @@ internal class RelayControlClient(
             .signed(proof)
             .build()
         val response = execute(request)
-        val parsed = GSON.fromJson(response, RelayShareResult::class.java)
+        val parsed = GSON.fromJsonSafe(response, RelayShareResult::class.java)
+            ?: throw IOException("Worker returned an invalid share result")
         val shareUrl = parsed.shareUrl.toHttpUrlOrNull()
         val expectedPath = "/d/${config.requireDeviceHandle()}/"
         val token = shareUrl?.fragment?.removePrefix("token=")
