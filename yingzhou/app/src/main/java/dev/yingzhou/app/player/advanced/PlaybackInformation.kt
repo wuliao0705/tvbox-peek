@@ -23,11 +23,16 @@ data class PlaybackInformationSnapshot(
     val duration: String,
     val buffered: String,
     val url: String = "",
+    /** 真实网速估计/缓冲健康（PlaybackHealthRules 口径）。 */
+    val bandwidth: String = "",
+    val bufferedAhead: String = "",
+    val bufferHealth: String = "",
 )
 
 @OptIn(UnstableApi::class)
 object PlaybackInformation {
-    fun read(item: PlaybackItem, player: Player, kernelId: String = "exo"): PlaybackInformationSnapshot {
+    fun read(item: PlaybackItem, player: Player, kernelId: String = "exo",
+        bandwidthBps: Long? = null): PlaybackInformationSnapshot {
         val tracks = runCatching {
             if (player.isCommandAvailable(Player.COMMAND_GET_TRACKS)) player.currentTracks else Tracks.EMPTY
         }.getOrDefault(Tracks.EMPTY)
@@ -60,6 +65,10 @@ object PlaybackInformation {
             audio = audio?.let(PlaybackTrackSelection::formatLabel) ?: "尚未选择音轨",
             position = time { player.currentPosition }, duration = time { player.duration },
             buffered = time { player.totalBufferedDuration }, url = item.data.url.trim(),
+            bandwidth = PlaybackHealthRules.bandwidthLabel(bandwidthBps),
+            bufferedAhead = PlaybackHealthRules.aheadLabel(aheadMs(player)),
+            bufferHealth = PlaybackHealthRules.healthLabel(
+                runCatching { player.playbackState }.getOrDefault(0), aheadMs(player)),
         )
     }
 
@@ -69,6 +78,11 @@ object PlaybackInformation {
         }
         return null
     }
+
+    private fun aheadMs(player: Player): Long = runCatching {
+        PlaybackHealthRules.bufferedAheadMs(
+            player.bufferedPosition, player.currentPosition, player.duration)
+    }.getOrDefault(0L)
 
     private inline fun time(read: () -> Long): String = runCatching { PlaybackTrackSelection.timeLabel(read()) }.getOrDefault("未知")
 }

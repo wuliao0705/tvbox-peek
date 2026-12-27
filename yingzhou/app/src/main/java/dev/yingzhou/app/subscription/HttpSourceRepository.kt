@@ -11,6 +11,7 @@ import org.json.JSONObject
  * Either kind tolerates the other wire format when a server answers differently. */
 class HttpSourceRepository(private val subscriptions: SubscriptionRepository,
     private val context: android.content.Context? = null) {
+    private val emby = EmbyRepository(subscriptions)
     /** 猫源：动作前确保 Node 运行时并对齐本机地址；未展开的占位站先展开取首站。 */
     private suspend fun align(site: SubscriptionSite): SubscriptionSite {
         if (site.kind != AdapterKind.CAT_NODE || context == null) return site
@@ -20,14 +21,24 @@ class HttpSourceRepository(private val subscriptions: SubscriptionRepository,
         val (base, catalog) = dev.yingzhou.app.catnode.CatNodeRuntime.catalog(
             context, jsUrl, site.raw.optString("yzCatMd5"))
         val first = catalog.firstOrNull() ?: throw dev.yingzhou.app.data.YingzhouException("猫源目录为空")
-        val path = first.optString("api").ifBlank { "/spider/" + first.optString("key") + "/3" }
-        return site.copy(api = base + path)
+        val path = first.optString("api").ifBlank {
+            "/spider/" + SubscriptionUrls.encodeLoose(first.optString("key")) + "/3" }
+        return site.copy(api = if (path.startsWith("http://", true) ||
+            path.startsWith("https://", true)) path
+            else base + if (path.startsWith("/")) path else "/$path")
     }
     private suspend fun request(rawSite: SubscriptionSite, params: Map<String, String>,
         xmlParams: Map<String, String> = params): JSONObject {
         val site = align(rawSite)
         return withContext(Dispatchers.IO) {
-        val builder = site.api.toHttpUrl().newBuilder()
+        // 站点 api 可能带中文域名/中文路径/user:pass@：先规范化再 toHttpUrl，
+        // 非法地址给人话（旧版 IllegalArgumentException 原样抛到 UI）。
+        // userinfo 保留在 URL 里，传输层会拆成 Basic 头。
+        val normalizedApi = SubscriptionUrls.normalize(site.api)
+            ?.takeIf { SubscriptionUrls.isHttp(it) }
+            ?: throw YingzhouException("${site.name}：站点地址无效，请更新接口或换同接口其他站")
+        val builder = runCatching { normalizedApi.toHttpUrl().newBuilder() }
+            .getOrElse { throw YingzhouException("${site.name}：站点地址无效，请更新接口或换同接口其他站") }
         (if (site.kind == AdapterKind.CMS_XML) xmlParams else params)
             .forEach { (key, value) -> builder.setQueryParameter(key, value) }
         val bytes = subscriptions.resources.fetch(builder.build().toString(), site.headers, 8 * 1024 * 1024)
@@ -51,12 +62,15 @@ class HttpSourceRepository(private val subscriptions: SubscriptionRepository,
         else ({ value -> TvBoxJson.resolveRelative(site.api, value) })
     // TvBoxJson 解析统一在 IO 线程：request 只保证取数/JSON 壳在 IO，
     // 旧版模型解析回落调用方（多为 Main），大列表直接掉帧。
-    suspend fun home(site: SubscriptionSite): HomeData = withContext(Dispatchers.IO) {
+    suspend fun home(site: SubscriptionSite): HomeData =
+        if (site.kind == AdapterKind.EMBY) withContext(Dispatchers.IO) { emby.home(site) }
+        else withContext(Dispatchers.IO) {
         TvBoxJson.home(request(site,
             if (site.kind == AdapterKind.T4 || site.kind == AdapterKind.CAT_NODE) mapOf("filter" to "true") else emptyMap(), emptyMap()),
             normalizer(site))
     }
     suspend fun category(site: SubscriptionSite, tid: String, page: Int, filters: Map<String, String>): PageData {
+        if (site.kind == AdapterKind.EMBY) return withContext(Dispatchers.IO) { emby.category(site, tid, page) }
         val pg = page.coerceAtLeast(1)
         val cleanFilters = filters.filterValues { it.isNotBlank() }
         val p = mutableMapOf("ac" to (if (site.kind == AdapterKind.T4 || site.kind == AdapterKind.CAT_NODE) "detail" else "videolist"),
@@ -71,11 +85,14 @@ class HttpSourceRepository(private val subscriptions: SubscriptionRepository,
         }
         return withContext(Dispatchers.IO) { TvBoxJson.page(request(site, p), pg, tid, normalizer(site)) }
     }
-    suspend fun detail(site: SubscriptionSite, id: String): Vod? = withContext(Dispatchers.IO) {
+    suspend fun detail(site: SubscriptionSite, id: String): Vod? =
+        if (site.kind == AdapterKind.EMBY) withContext(Dispatchers.IO) { emby.detail(site, id) }
+        else withContext(Dispatchers.IO) {
         TvBoxJson.list(request(site, mapOf("ac" to "detail", "ids" to id),
             mapOf("ac" to "videolist", "ids" to id)), normalizer(site)).firstOrNull()
     }
     suspend fun search(site: SubscriptionSite, key: String, page: Int): PageData {
+        if (site.kind == AdapterKind.EMBY) return withContext(Dispatchers.IO) { emby.search(site, key, page) }
         val pg = page.coerceAtLeast(1)
         return withContext(Dispatchers.IO) {
             TvBoxJson.page(request(site, mapOf("wd" to key, "pg" to pg.toString()),
@@ -84,7 +101,8 @@ class HttpSourceRepository(private val subscriptions: SubscriptionRepository,
         }
     }
     suspend fun player(site: SubscriptionSite, flag: String, id: String): PlayerData =
-        if (site.kind == AdapterKind.T4 || site.kind == AdapterKind.CAT_NODE)
+        if (site.kind == AdapterKind.EMBY) withContext(Dispatchers.IO) { emby.player(site, id) }
+        else if (site.kind == AdapterKind.T4 || site.kind == AdapterKind.CAT_NODE)
             withContext(Dispatchers.IO) {
                 TvBoxJson.player(request(site, mapOf("play" to id, "flag" to flag)), normalizer(site))
             }
@@ -147,23 +165,40 @@ class LiveSourceRepository(private val subscriptions: SubscriptionRepository) {
     suspend fun stats(site: SubscriptionSite): LiveStats =
         read(site) { LiveStats(it.channelCount, it.groupCount, it.epgUrl) }
 
-    private val epgCache = mutableMapOf<String, Pair<Long, EpgGuide?>>()
-    /** 节目单：源声明 x-tvg-url 优先，用户单独添加的 EPG 地址作备用（XMLTV，兼容 .gz），缓存 6 小时。 */
+    private val epgCache = mutableMapOf<String, Pair<Long, EpgGuide>>()
+    /**
+     * 节目单：源声明 x-tvg-url 优先，声明的拉不到/解析空时回退用户
+     * 单独添加的备用 EPG（XMLTV，兼容 .gz），缓存 6 小时。
+     * 无任何地址返回 null（真未声明）；有地址但全失败抛异常，
+     * UI 据此报「加载失败·点刷新重试」，不再误报「未声明节目单」
+     * （旧版失败吞成 null，epgFailed 永远走不到）。
+     */
     suspend fun epg(site: SubscriptionSite, fallbackUrl: String = ""): EpgGuide? = withContext(Dispatchers.IO) {
-        val url = playlists.get(site).epgUrl.takeIf { it.isNotBlank() }
-            ?: fallbackUrl.trim().takeIf { it.isNotBlank() } ?: return@withContext null
-        synchronized(epgCache) { epgCache[url] }?.let { (at, guide) ->
-            if (System.currentTimeMillis() - at < 6 * 3600_000L) return@withContext guide
+        val declared = playlists.get(site).epgUrl.trim().takeIf { it.isNotBlank() }
+        val fallback = fallbackUrl.trim().takeIf { it.isNotBlank() && it != declared }
+        val urls = listOfNotNull(declared, fallback)
+        if (urls.isEmpty()) return@withContext null
+        var lastError: Exception? = null
+        for (url in urls) {
+            synchronized(epgCache) { epgCache[url] }?.let { (at, guide) ->
+                if (System.currentTimeMillis() - at < 6 * 3600_000L) return@withContext guide
+            }
+            try {
+                // EPG 常为第三方 x-tvg-url：跨域不带站点 Cookie/Authorization。
+                val headers = SubscriptionParser.scopedHeaders(site.api, url, site.headers)
+                val bytes = subscriptions.resources.download(url, headers, 32 * 1024 * 1024).bytes
+                val xml = SubscriptionCodec.decode(bytes)
+                val guide = EpgGuide.parse(xml).takeIf { it.programmeCount > 0 }
+                    ?: error("节目单为空或无法解析")
+                synchronized(epgCache) { epgCache[url] = System.currentTimeMillis() to guide }
+                return@withContext guide
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // 失败不缓存：一次网络抖动不能让该源 6 小时无节目单。
+                lastError = e
+            }
         }
-        val guide = runCatching {
-            // EPG 常为第三方 x-tvg-url：跨域不带站点 Cookie/Authorization。
-            val headers = SubscriptionParser.scopedHeaders(site.api, url, site.headers)
-            val bytes = subscriptions.resources.download(url, headers, 32 * 1024 * 1024).bytes
-            val xml = SubscriptionCodec.decode(bytes)
-            EpgGuide.parse(xml).takeIf { it.programmeCount > 0 }
-        }.getOrNull()
-        // 失败不缓存：一次网络抖动不能让该源 6 小时无节目单，下次进直播可重试。
-        if (guide != null) synchronized(epgCache) { epgCache[url] = System.currentTimeMillis() to guide }
-        guide
+        throw lastError ?: IllegalStateException("节目单加载失败")
     }
 }

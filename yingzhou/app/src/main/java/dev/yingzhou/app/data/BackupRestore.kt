@@ -31,10 +31,22 @@ object BackupRestore {
             fontScale = appearance.fontScale, bottomBarStyle = appearance.bottomBarStyle,
             accent = appearance.accent, glassEnabled = appearance.glassEnabled,
             blindRatingEnabled = appearance.blindRatingEnabled,
-            hiddenNav = appearance.hiddenNav.toList(),
+            hiddenNav = appearance.hiddenNav.toList(), navOrder = appearance.navOrder,
             autoSwitchSource = playback.autoSwitchSource, adFilter = playback.adFilter,
             backgroundPlay = playback.backgroundPlay,
             subtitleSizeSp = playback.subtitleSizeSp, searchHistory = search,
+            bottomBarLabelMode = appearance.bottomBarLabelMode,
+            bottomBarIconSize = appearance.bottomBarIconSize,
+            bottomBarSelectedTile = appearance.bottomBarSelectedTile,
+            customLight = appearance.customLight,
+            customDark = appearance.customDark,
+            homeBackgroundMode = appearance.homeBackgroundMode,
+            wallpaperOpacity = appearance.wallpaperOpacity,
+            wallpaperBlur = appearance.wallpaperBlur,
+            wallpaperScrim = appearance.wallpaperScrim,
+            blockOpacity = appearance.blockOpacity,
+            readingWallpaper = dev.yingzhou.app.reader
+                .ReaderUiPreferences(context).useAppWallpaper,
         ).normalized()
     }
 
@@ -79,15 +91,35 @@ object BackupRestore {
         val playbackPrefs = dev.yingzhou.app.player.advanced
             .PlaybackAdvancedPreferences(context)
         val beforePlayback = playbackPrefs.read()
+        val beforeReadingWallpaper = dev.yingzhou.app.reader
+            .ReaderUiPreferences(context).useAppWallpaper
         return runCatching {
             val appearanceOk = store.update {
                 it.copy(themeMode = s.themeMode, palette = s.palette,
                     fontScale = s.fontScale, bottomBarStyle = s.bottomBarStyle,
                     accent = s.accent, glassEnabled = s.glassEnabled,
                     blindRatingEnabled = s.blindRatingEnabled,
-                    hiddenNav = s.hiddenNav.toSet())
+                    hiddenNav = s.hiddenNav.toSet(),
+                    navOrder = if (s.navOrder.isEmpty()) it.navOrder else s.navOrder,
+                    // 可空字段旧备份无值时保留当前，不回默认覆盖。
+                    bottomBarLabelMode = s.bottomBarLabelMode ?: it.bottomBarLabelMode,
+                    bottomBarIconSize = s.bottomBarIconSize ?: it.bottomBarIconSize,
+                    bottomBarSelectedTile = s.bottomBarSelectedTile
+                        ?: it.bottomBarSelectedTile,
+                    customLight = s.customLight ?: it.customLight,
+                    customDark = s.customDark ?: it.customDark,
+                    homeBackgroundMode = s.homeBackgroundMode
+                        ?: it.homeBackgroundMode,
+                    wallpaperOpacity = s.wallpaperOpacity ?: it.wallpaperOpacity,
+                    wallpaperBlur = s.wallpaperBlur ?: it.wallpaperBlur,
+                    wallpaperScrim = s.wallpaperScrim ?: it.wallpaperScrim,
+                    blockOpacity = s.blockOpacity ?: it.blockOpacity)
             }
             check(appearanceOk) { "外观设置落盘失败" }
+            s.readingWallpaper?.let {
+                dev.yingzhou.app.reader.ReaderUiPreferences(context)
+                    .useAppWallpaper = it
+            }
             playbackPrefs.write(beforePlayback.copy(
                 autoSwitchSource = s.autoSwitchSource, adFilter = s.adFilter,
                 backgroundPlay = s.backgroundPlay, subtitleSizeSp = s.subtitleSizeSp))
@@ -102,6 +134,10 @@ object BackupRestore {
             // 回滚：外观与播放开关恢复到应用前，搜索词合并无害不回滚。
             runCatching { store.update { beforeAppearance } }
             runCatching { playbackPrefs.write(beforePlayback) }
+            runCatching {
+                dev.yingzhou.app.reader.ReaderUiPreferences(context)
+                    .useAppWallpaper = beforeReadingWallpaper
+            }
             false
         }
     }

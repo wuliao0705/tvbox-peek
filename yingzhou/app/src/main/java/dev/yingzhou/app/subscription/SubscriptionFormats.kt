@@ -107,6 +107,23 @@ internal object SubscriptionFormats {
             }
             else -> JSONObject()
         }
+        // Emby/Jellyfin：{"type":"emby","server":..,"apiKey":..} 或 System/Info 响应
+        run {
+            val declared = listOf(root.optString("type"), root.optString("kind"))
+                .any { it.equals("emby", true) || it.equals("jellyfin", true) }
+            val server = listOf("server", "serverUrl", "host", "url", "api")
+                .firstNotNullOfOrNull { root.optString(it).takeIf { v -> v.startsWith("http") } }
+            val systemInfo = root.has("ServerName") && root.has("Version") && root.has("Id")
+            if ((declared && server != null) || systemInfo) {
+                val api = server ?: origin
+                val site = JSONObject().put("key", "emby")
+                    .put("name", root.optString("name").ifBlank { root.optString("ServerName") }.ifBlank { "Emby" })
+                    .put("api", SubscriptionParser.resolve(origin, api)).put("type", 4)
+                    .put("yzKind", "emby").put("ext", root.toString())
+                return JSONObject().put("sites", JSONArray().put(site))
+                    .put("yzInvalidCount", 0).put("yzNormalized", true)
+            }
+        }
         root.optJSONArray("urls")?.let { urls ->
             require(urls.length() in 1..5000) { "线路数须为1至5000" }
             val lines = (0 until urls.length()).mapNotNull { i ->
@@ -240,6 +257,9 @@ internal object SubscriptionFormats {
             val pyContent = "class Spider" in clean || "from base.spider" in head || "(Spider)" in head ||
                 Regex("(?m)^\\s*def\\s+(homeContent|categoryContent|detailContent|playerContent|searchContent)\\s*\\(")
                     .containsMatchIn(head)
+            val idjContent = path.endsWith(".idjplugin") || "idj1" in head ||
+                Regex("(?m)manifest\\s*[:=].{0,200}(shortdrama|video|live)").containsMatchIn(head)
+            val rexContent = path.endsWith(".rex") || "WidgetMetadata" in head
             val jsContent = "var rule" in head || "var rule" in trimmed.take(8192) || "__jsEvalReturn" in head ||
                 Regex("(?m)^\\s*rule\\s*=\\s*\\{").containsMatchIn(head)
             // 单直播对象 {"name":"..","url":"..m3u"}（无 sites/lives 包裹）。
@@ -261,6 +281,8 @@ internal object SubscriptionFormats {
                             if (singleLiveUrl.substringBefore('?').endsWith(".txt", true)) "txt" else "m3u")
                 cms -> JSONObject().put("key", "api").put("name", "CMS JSON").put("api", origin).put("type", 1)
                 clean.startsWith("<") -> JSONObject().put("key", "xml").put("name", "CMS XML").put("api", origin).put("type", 0)
+                idjContent -> JSONObject().put("key", "idj").put("name", "iDuanju 插件").put("api", origin).put("type", 3).put("yzKind", "idj")
+                rexContent -> JSONObject().put("key", "rex").put("name", "Rex JS 模块").put("api", origin).put("type", 3).put("yzKind", "rex")
                 pyContent || path.endsWith(".py") -> JSONObject().put("key", "python").put("name", "Python").put("api", origin).put("type", 3).put("yzKind", "python")
                 jsContent || path.endsWith(".js") -> JSONObject().put("key", "js").put("name", "JavaScript").put("api", origin).put("type", 3).put("yzKind", "js")
                 else -> {

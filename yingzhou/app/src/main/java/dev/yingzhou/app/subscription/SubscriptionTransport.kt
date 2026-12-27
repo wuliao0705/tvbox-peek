@@ -33,6 +33,23 @@ class SubscriptionTransport(
     private val platform: PlatformHttpTransport.Downloader = PlatformHttpTransport.defaultDownloader(),
     private val budgetNanos: Long = TimeUnit.SECONDS.toNanos(40),
 ) {
+    // 导入取消（哥哥 2026-12-26：导入一直转、返回键没反应）：阻塞式
+    // call.execute() 不响应协程取消，必须显式 cancel 正在飞的 OkHttp call，
+    // 否则镜像阶梯逐个 40 秒能转好几分钟且弹窗关不掉。
+    private val activeCalls = java.util.Collections.newSetFromMap(
+        java.util.concurrent.ConcurrentHashMap<okhttp3.Call, Boolean>())
+    @Volatile private var cancelRequested = false
+
+    /** 取消当前所有在飞下载；下一次 download() 开始时自动复位。 */
+    fun cancelActiveDownloads() {
+        cancelRequested = true
+        activeCalls.forEach { runCatching { it.cancel() } }
+    }
+
+    /** 镜像循环在候选之间查：取消若落在上一候选失败与下一候选开始之间，
+     *  下一候选的 download() 会复位标记把取消吞掉，必须先在这里拦住。 */
+    fun isCancelRequested(): Boolean = cancelRequested
+
     internal enum class Strategy(val label: String) {
         DEFAULT("默认"), PLATFORM("平台引擎"), COMPATIBLE_HTTP11("兼容TLS+HTTP/1.1"), TLS12_HTTP11("TLS1.2+HTTP/1.1")
     }
@@ -60,6 +77,7 @@ class SubscriptionTransport(
     }
 
     fun download(url: String, headers: Map<String, String>, limit: Int): SubscriptionDownload {
+        cancelRequested = false
         val started = System.nanoTime()
         // One shared budget across retries: at most 2 backoff retries on timeout/429/5xx.
         val deadline = started + budgetNanos.coerceIn(1, TimeUnit.SECONDS.toNanos(40))
@@ -81,13 +99,16 @@ class SubscriptionTransport(
         while (true) {
             try {
                 val result = downloadImpl(url, attemptHeaders(), limit, deadline)
-                dev.yingzhou.app.diagnostics.AppLog.record("接口", "下载配置", method = "GET", url = url,
+                dev.yingzhou.app.diagnostics.AppLog.record("接口", "下载配置", method = "GET", url = redactUrl(url),
                     status = 200, elapsedMs = (System.nanoTime() - started) / 1_000_000,
                     detail = "已取得 ${result.bytes.size} 字节" + if (attempt > 0) "（重试 $attempt 次后）" else "")
                 return result
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
+                // 取消落在失败处理窗口时绝不进退避重试：重试的 downloadImpl
+                // 虽查标记，但退避+日志会让取消看起来没反应。
+                if (cancelRequested) throw CancellationException("下载已取消")
                 val reason = failure as? SubscriptionFailure ?: SubscriptionFailure.from(failure, "连接")
                 val httpCode = reason.code.removePrefix("HTTP_").toIntOrNull()
                 val retryable = reason.code in setOf("TIMEOUT", "CONNECTION", "TLS_CONNECTION") || httpCode == 429 || (httpCode != null && httpCode in 500..599)
@@ -111,17 +132,23 @@ class SubscriptionTransport(
                     deadline - System.nanoTime() > TimeUnit.MILLISECONDS.toNanos(backoffMs + 2000)) {
                     if (uaRetryable) uaIndex++ else attempt++
                     dev.yingzhou.app.diagnostics.AppLog.record("接口", "下载重试", level = "WARN",
-                        method = "GET", url = url, status = httpCode ?: 0,
+                        method = "GET", url = redactUrl(url), status = httpCode ?: 0,
                         detail = "${reason.code}，${backoffMs}ms 后重试" +
                             if (uaRetryable) "（换 UA 梯队第 $uaIndex 级）"
                             else "（第 $attempt 次，${decision.reason}）")
-                    try { Thread.sleep(backoffMs) } catch (interrupted: InterruptedException) {
-                        Thread.currentThread().interrupt()
-                        throw CancellationException("下载已取消")
+                    var slept = 0L
+                    while (slept < backoffMs) {
+                        if (cancelRequested) throw CancellationException("下载已取消")
+                        val slice = minOf(100L, backoffMs - slept)
+                        try { Thread.sleep(slice) } catch (interrupted: InterruptedException) {
+                            Thread.currentThread().interrupt()
+                            throw CancellationException("下载已取消")
+                        }
+                        slept += slice
                     }
                     continue
                 }
-                dev.yingzhou.app.diagnostics.AppLog.record("接口", "下载失败", level = "error", method = "GET", url = url,
+                dev.yingzhou.app.diagnostics.AppLog.record("接口", "下载失败", level = "error", method = "GET", url = redactUrl(url),
                     status = httpCode ?: 0,
                     elapsedMs = (System.nanoTime() - started) / 1_000_000, detail = "${reason.stage} · ${reason.code}")
                 throw failure
@@ -134,6 +161,17 @@ class SubscriptionTransport(
         require(limit >= 0)
         var target = SubscriptionUrls.normalize(SubscriptionUrls.cleanInput(url)) ?: url
         var scoped = headers
+        // 带账号密码的接口地址（user:pass@host，唐门猫源形态）：OkHttp 不会
+        // 自动发 Authorization，旧版直接 401。拆出凭据转 Basic 头、地址去
+        // 凭据（不进日志/重定向），跨源重定向时 scopedHeaders 会剥掉该头。
+        run {
+            val (clean, userInfo) = CatNodeSource.splitUserInfo(target)
+            if (userInfo.isNotBlank()) {
+                target = clean
+                if (scoped.keys.none { it.equals("Authorization", true) })
+                    scoped = scoped + ("Authorization" to CatNodeSource.basicAuthHeader(userInfo))
+            }
+        }
         var sticky: Strategy? = null
         fun redirectHeaders(from: String, to: String, original: Map<String, String>): Map<String, String> {
             val a = java.net.URI(from); val b = java.net.URI(to)
@@ -188,8 +226,15 @@ class SubscriptionTransport(
             if (java.net.URI(from).scheme == "https" && java.net.URI(next).scheme == "http")
                 // 用户主动填的接口允许 https→http 降级；凭据 header 已剥离并记录。
                 dev.yingzhou.app.diagnostics.AppLog.record("接口", "重定向降级", level = "WARN",
-                    method = "GET", url = next, detail = "https 重定向至 http，已剥离凭据 header")
-            return HopOutcome.Redirect(next, redirectHeaders(from, next, scoped))
+                    method = "GET", url = redactUrl(next), detail = "https 重定向至 http，已剥离凭据 header")
+            // Location 自带 user:pass@（网盘/猫源签名跳转形态）：OkHttp 不会
+            // 自动转 Basic，旧版下一跳直接 401。拆出凭据只给这一跳的源，
+            // 跨源再跳时 redirectHeaders 会剥掉。
+            val (cleanNext, nextUserInfo) = CatNodeSource.splitUserInfo(next)
+            val nextHeaders = redirectHeaders(from, cleanNext, scoped)
+            return HopOutcome.Redirect(cleanNext, if (nextUserInfo.isBlank()) nextHeaders
+                else nextHeaders.filterKeys { !it.equals("Authorization", true) } +
+                    ("Authorization" to CatNodeSource.basicAuthHeader(nextUserInfo)))
         }
         fun attemptOkHttp(strategy: Strategy, hop: Int): HopOutcome {
             val request = Request.Builder().url(target)
@@ -198,8 +243,14 @@ class SubscriptionTransport(
             effectiveHeaders().forEach { (key, value) -> runCatching { request.header(key, value) } }
             val remaining = deadline - System.nanoTime()
             if (remaining <= 0) throw SubscriptionFailure("连接", "TIMEOUT", "下载总时限已到，请稍后重试")
+            if (cancelRequested) throw CancellationException("下载已取消")
             val call = clientFor(strategy).newCall(request.build())
             call.timeout().timeout(remaining, TimeUnit.NANOSECONDS)
+            activeCalls += call
+            // 注册后复查：取消若落在上面检查与注册之间，cancelActiveDownloads
+            // 扫不到这个 call，execute 会阻塞到总时限（返回键无反应竞态）。
+            if (cancelRequested) call.cancel()
+            try {
             call.execute().use { response ->
                 if (response.code in setOf(301, 302, 303, 307, 308)) {
                     val location = response.header("Location")
@@ -226,12 +277,56 @@ class SubscriptionTransport(
                         "响应正文被截断（${output.size()}/$declared 字节），请稍后重试")
                 return HopOutcome.Done(SubscriptionDownload(output.toByteArray(), target, body.contentType()?.charset()?.name()))
             }
+            } catch (e: java.io.IOException) {
+                if (call.isCanceled() || cancelRequested)
+                    throw CancellationException("下载已取消")
+                throw e
+            } finally { activeCalls -= call }
         }
         fun attemptPlatform(hop: Int): HopOutcome? {
             if (deadline - System.nanoTime() <= 0)
                 throw SubscriptionFailure("连接", "TIMEOUT", "下载总时限已到，请稍后重试")
-            val fallback = try { platform.download(target, effectiveHeaders(), limit, deadline) }
-                catch (_: LinkageError) { null }
+            if (cancelRequested) throw CancellationException("下载已取消")
+            // 平台引擎是阻塞 latch 等待，协程取消/掐 call 都够不着它：放守护
+            // 线程里跑、调用线程 100ms 轮询取消标记，取消时调用方立刻退出
+            // （后台 Cronet 请求跑到自身时限为止、结果丢弃），不再等满 40 秒。
+            val platformUrl = target; val platformHeaders = effectiveHeaders()
+            val fallback = try {
+                val future = java.util.concurrent.CompletableFuture.supplyAsync(
+                    { platform.download(platformUrl, platformHeaders, limit, deadline) },
+                    PLATFORM_EXECUTOR)
+                var result: PlatformHttpTransport.Response? = null
+                var done = false
+                while (!done) {
+                    if (cancelRequested) {
+                        future.cancel(true)
+                        throw CancellationException("下载已取消")
+                    }
+                    try {
+                        result = future.get(100, java.util.concurrent.TimeUnit.MILLISECONDS)
+                        done = true
+                    } catch (_: java.util.concurrent.TimeoutException) {
+                        if (System.nanoTime() >= deadline) {
+                            future.cancel(true)
+                            throw SubscriptionFailure("连接", "TIMEOUT", "下载总时限已到，请稍后重试")
+                        }
+                    } catch (e: java.util.concurrent.ExecutionException) {
+                        when (val cause = e.cause) {
+                            is Exception -> throw cause
+                            is LinkageError -> throw cause
+                            else -> throw e
+                        }
+                    } catch (e: InterruptedException) {
+                        // 调用线程被中断（协程取消的线程侧信号）：转取消异常，
+                        // 旧版原样抛进阶梯被包装成 INVALID 还可能继续换策略。
+                        Thread.currentThread().interrupt()
+                        future.cancel(true)
+                        throw CancellationException("下载已取消")
+                    }
+                }
+                result
+            } catch (_: LinkageError) { null }
+            if (cancelRequested) throw CancellationException("下载已取消")
             if (fallback == null) return null // 平台引擎不可用（API<34/未初始化），继续下一策略
             if (System.nanoTime() >= deadline) throw SubscriptionFailure("连接", "TIMEOUT", "下载总时限已到，请稍后重试")
             if (fallback.status in setOf(301, 302, 303, 307, 308)) {
@@ -239,7 +334,7 @@ class SubscriptionTransport(
                     ?: throw SubscriptionFailure("HTTP", "REDIRECT_LOCATION", "重定向未提供Location")
                 return resolveRedirect(target, location, hop)
             }
-            if (fallback.status !in 200..299) throw httpFailure(fallback.status)
+            if (fallback.status !in 200..299) throw httpFailure(fallback.status, fallback.retryAfter)
             if (fallback.bytes.size > limit) throw SubscriptionFailure("读取", "TOO_LARGE", "配置超过大小限制")
             return HopOutcome.Done(SubscriptionDownload(fallback.bytes, target, fallback.charset))
         }
@@ -248,7 +343,8 @@ class SubscriptionTransport(
                 require(java.net.URI(target).scheme in setOf("http", "https")) { "资源只接受 HTTP(S)" }
                 val https = java.net.URI(target).scheme.equals("https", true)
                 var firstError: Exception? = null
-                for (strategy in strategyOrder(https, sticky)) {
+                val order = strategyOrder(https, sticky)
+                for ((strategyIndex, strategy) in order.withIndex()) {
                     phase.set("连接")
                     try {
                         val outcome = if (strategy == Strategy.PLATFORM) attemptPlatform(hop)
@@ -269,11 +365,16 @@ class SubscriptionTransport(
                         throw cancelled
                     } catch (e: Exception) {
                         if (firstError == null) firstError = e
-                        val escalate = isConnectionInterruption(e, phase.get()) &&
-                            strategy != strategyOrder(https, sticky).last()
+                        val next = order.getOrNull(strategyIndex + 1)
+                        // 超时/DNS 只升到平台引擎（换 DNS/QUIC/路由才有意义），
+                        // 且剩余预算够平台引擎跑一轮；升兼容 TLS 只会再超时一次。
+                        val escalate = next != null && shouldEscalate(
+                            e, phase.get(), next == Strategy.PLATFORM) &&
+                            (next != Strategy.PLATFORM ||
+                                deadline - System.nanoTime() > TimeUnit.SECONDS.toNanos(8))
                         if (!escalate) throw e
                         dev.yingzhou.app.diagnostics.AppLog.record("接口", "连接兜底", level = "WARN",
-                            method = "GET", url = target.substringBefore('?'),
+                            method = "GET", url = redactUrl(target).substringBefore('?'),
                             detail = "${strategy.label} 被中断（${phase.get()} · ${e.javaClass.simpleName}），换下一策略重试")
                     }
                 }
@@ -285,6 +386,15 @@ class SubscriptionTransport(
     }
 
     companion object {
+        /** 平台引擎阻塞下载的守护线程池（取消时中断等待，不占调用线程）。 */
+        private val PLATFORM_EXECUTOR = java.util.concurrent.Executors.newCachedThreadPool { runnable ->
+            Thread(runnable, "yz-platform-http").apply { isDaemon = true }
+        }
+
+        /** 日志用地址脱敏：user:pass@ 一律剥掉，凭据不进诊断日志。 */
+        internal fun redactUrl(url: String): String =
+            CatNodeSource.splitUserInfo(url).first
+
         const val BROWSER_UA =
             "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36"
 
@@ -338,6 +448,26 @@ class SubscriptionTransport(
             // 部分站掐握手只抛 SSLException 无 EOF 链，旧条件永不兜底。
             if (chain.any { it is SSLException }) return interrupted || stage == "TLS"
             return interrupted && stage in setOf("连接", "TLS", "HTTP", "读取")
+        }
+
+        /**
+         * 阶梯是否继续：连接中断全阶梯换；连接超时/DNS 失败只值得升到
+         * 平台引擎（Chromium 自带 DNS/QUIC/不同路由，OkHttp 默认策略
+         * 超时后旧版直接外层重试同一策略，永远轮不到平台引擎——真机
+         * 「TLS 下载失败」里混着这类）。证书/域名校验失败永不升。
+         * 猫源运行时下载共用同一判定（nextIsPlatform 按其阶梯传）。
+         */
+        internal fun shouldEscalate(error: Exception, stage: String,
+            nextIsPlatform: Boolean): Boolean {
+            if (isConnectionInterruption(error, stage)) return true
+            if (!nextIsPlatform) return false
+            if (error is SubscriptionFailure) return error.code in setOf("TIMEOUT", "DNS")
+            val chain = generateSequence<Throwable>(error) { it.cause }.take(8).toList()
+            if (chain.any { it is SSLPeerUnverifiedException ||
+                    it is java.security.cert.CertificateException ||
+                    it is java.security.GeneralSecurityException }) return false
+            return chain.any { it is java.net.UnknownHostException ||
+                it is java.net.SocketTimeoutException }
         }
     }
 }

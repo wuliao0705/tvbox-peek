@@ -19,6 +19,8 @@ data class RatingInfo(
     val score: Double,
     /** 评分人数；0 表示未知。 */
     val count: Int = 0,
+    /** 星级分布百分比（5 星→1 星，0..100）；空表示来源未给，不编造。 */
+    val starDistribution: List<Double> = emptyList(),
 )
 
 data class CastMember(
@@ -148,6 +150,20 @@ data class ExternalDetail(
     val seasons: List<TmdbSeasonInfo> = emptyList(),
     /** 主创团队（导演/编剧/制片等 crew，与 cast 分开呈现）。 */
     val crew: List<CastMember> = emptyList(),
+    /** TMDB 关键词（append keywords，真数据才有）。 */
+    val keywords: List<String> = emptyList(),
+    /** TMDB 观看渠道（append watch/providers，按设置地区取 flatrate/rent/buy 名）。 */
+    val watchProviders: List<String> = emptyList(),
+    val watchRegion: String = "",
+    /** 分级（movie release_dates / tv content_ratings，优先设置地区再 US）。 */
+    val certification: String = "",
+    /** 剧集下一集播出（next_episode_to_air，如「第2季第5集 · 2026-01-03」）。 */
+    val nextEpisodeAir: String = "",
+    /** TMDB 状态/播出平台（如「Returning Series · Netflix」原文拼接）。 */
+    val statusText: String = "",
+    val imdbId: String = "",
+    /** 完整上映/首播日期 yyyy-MM-dd（TMDB 真字段，无则空）。 */
+    val releaseDate: String = "",
 )
 
 /** 合并后的详情展示模型。所有列表为空即隐藏对应分区。 */
@@ -167,6 +183,8 @@ data class EnrichedTitleDetail(
     val comments: List<CommentInfo> = emptyList(),
     val reviews: List<ReviewInfo> = emptyList(),
     val commentTotal: Int = 0,
+    /** 豆瓣评分（含人数/分布），不受评分来源设置过滤，评论区汇总专用。 */
+    val doubanRating: RatingInfo? = null,
     val doubanId: String = "",
     val doubanType: String = "",
     val related: List<DiscoverTitle> = emptyList(),
@@ -182,6 +200,16 @@ data class EnrichedTitleDetail(
     val tmdbSeasons: List<TmdbSeasonInfo> = emptyList(),
     val tmdbCast: List<CastMember> = emptyList(),
     val tmdbCrew: List<CastMember> = emptyList(),
+    /** 豆瓣/TMDB 补齐进行中：评论空态先报加载中，不误报未匹配。 */
+    val enriching: Boolean = false,
+    val keywords: List<String> = emptyList(),
+    val watchProviders: List<String> = emptyList(),
+    val watchRegion: String = "",
+    val certification: String = "",
+    val nextEpisodeAir: String = "",
+    val statusText: String = "",
+    val imdbId: String = "",
+    val releaseDate: String = "",
 )
 
 /** 豆瓣搜索候选（search/movie 同时返回电影与剧集，target_type 区分）。 */
@@ -307,29 +335,76 @@ object TitleDetailRules {
      * 站点已有字段不被外部覆盖（海报、年份、地区、简介、演员、导演以站点为准），
      * 外部只补空缺与站点没有的分区（评分人数、剧照、预告、短评、演员头像/角色）。
      */
-    fun merge(vod: Vod, douban: ExternalDetail?, tmdb: ExternalDetail?): EnrichedTitleDetail {
+
+    /**
+     * 站点文本明写的平台评分解析：IMDb/烂番茄/Metacritic/Bangumi
+     * 后跟数字才认（如「IMDb 8.5」「烂番茄 92%」→9.2），
+     * 没明写绝不编造。10 分制归一，% 除以 10。
+     */
+    fun explicitPlatformRatings(text: String): List<RatingInfo> {
+        if (text.isBlank()) return emptyList()
+        val specs = listOf(
+            "IMDb" to Regex("""(?i)imdb\s*[:：]?\s*(\d+(?:\.\d+)?)\s*(%|/\s*10)?"""),
+            "烂番茄" to Regex("""(?:烂番茄|rotten\s*tomatoes)\s*[:：]?\s*(\d+(?:\.\d+)?)\s*(%|/\s*10)?""", RegexOption.IGNORE_CASE),
+            "Metacritic" to Regex("""(?i)metacritic\s*[:：]?\s*(\d+(?:\.\d+)?)\s*(%|/\s*100|/\s*10)?"""),
+            "Bangumi" to Regex("""(?i)bangumi\s*[:：]?\s*(\d+(?:\.\d+)?)\s*(/\s*10)?"""),
+        )
+        return specs.mapNotNull { (source, regex) ->
+            val m = regex.find(text) ?: return@mapNotNull null
+            var score = m.groupValues[1].toDoubleOrNull() ?: return@mapNotNull null
+            val suffix = m.groupValues.getOrNull(2).orEmpty()
+            if (suffix.contains('%') || suffix.contains("100") || score > 10.0) score /= 10.0
+            score.takeIf { it in 0.1..10.0 }?.let { RatingInfo(source, it) }
+        }
+    }
+
+    fun merge(
+        vod: Vod, douban: ExternalDetail?, tmdb: ExternalDetail?,
+        ratingSource: RatingSource = RatingSource.BOTH,
+        enhance: TmdbEnhanceToggles = TmdbEnhanceToggles(),
+    ): EnrichedTitleDetail {
         val externals = listOfNotNull(douban, tmdb)
         val siteCast = splitNames(vod.vodActor).map { CastMember(it) }
-        val externalCast = externals.firstOrNull { it.cast.isNotEmpty() }?.cast.orEmpty()
+        // 增强开关真生效（此前只落盘无人消费）：关演员回落站点名单，
+        // 关海报/背景只用站点图，关剧照/预告整段隐藏。
+        val externalCast = if (enhance.cast)
+            externals.firstOrNull { it.cast.isNotEmpty() }?.cast.orEmpty() else emptyList()
         // 站点演员名单与外部同名时借用其头像/角色；外部有完整演员表时直接用外部表。
         val cast = when {
             externalCast.isNotEmpty() -> externalCast
             siteCast.isNotEmpty() -> siteCast
             else -> emptyList()
         }
-        val ratings = buildList {
-            douban?.rating?.let { add(it) }
-            tmdb?.rating?.let { add(it) }
-            if (isEmpty()) {
-                parseScore(vod.vodDoubanScore)?.let { add(RatingInfo("豆瓣", it)) }
-                    ?: parseScore(vod.vodScore)?.let { add(RatingInfo("站点", it)) }
-            }
+        // 评分来源真生效：按设置选展示哪边，缺边回落另一边/站点，不编分。
+        val siteRating = parseScore(vod.vodDoubanScore)?.let { RatingInfo("豆瓣", it) }
+            ?: parseScore(vod.vodScore)?.let { RatingInfo("站点", it) }
+        // 九门口径：评分平台徽章多点——真实有的都上（TMDB/豆瓣/站点
+        // 分开标来源不混分）；站点文本里明写的 IMDb/烂番茄等平台分
+        // 一并解析（只认明写数字，不编造）。
+        val explicit = explicitPlatformRatings(
+            listOf(vod.vodRemarks, vod.vodContent, vod.vodScore).joinToString(" "))
+        val ratings = when (ratingSource) {
+            RatingSource.BOTH -> (listOfNotNull(douban?.rating, tmdb?.rating) +
+                listOfNotNull(parseScore(vod.vodScore)?.let { RatingInfo("站点", it) }) +
+                explicit).distinctBy { it.source.lowercase() }
+                .ifEmpty { listOfNotNull(siteRating) }
+            RatingSource.DOUBAN_FIRST ->
+                listOfNotNull(douban?.rating ?: tmdb?.rating ?: siteRating)
+            RatingSource.TMDB_FIRST ->
+                listOfNotNull(tmdb?.rating ?: douban?.rating ?: siteRating)
+            RatingSource.SITE_ONLY -> listOfNotNull(
+                parseScore(vod.vodScore)?.let { RatingInfo("站点", it) })
         }
         return EnrichedTitleDetail(
-            backdrop = tmdb?.backdrop?.takeIf { it.isNotBlank() }
+            backdrop = (if (enhance.backdrop)
+                tmdb?.backdrop?.takeIf { it.isNotBlank() } else null)
                 ?: vod.vodBackdrop.takeIf { it.isNotBlank() }
-                ?: douban?.backdrop.orEmpty(),
-            poster = vod.vodPic.ifBlank { externals.firstOrNull { it.poster.isNotBlank() }?.poster.orEmpty() },
+                ?: (if (enhance.backdrop) douban?.backdrop.orEmpty() else ""),
+            poster = vod.vodPic.ifBlank {
+                if (enhance.poster)
+                    externals.firstOrNull { it.poster.isNotBlank() }?.poster.orEmpty()
+                else ""
+            },
             year = vod.vodYear.ifBlank { externals.firstOrNull { it.year.isNotBlank() }?.year.orEmpty() },
             area = vod.vodArea.ifBlank {
                 externals.firstOrNull { it.countries.isNotEmpty() }?.countries?.joinToString(" / ").orEmpty()
@@ -348,11 +423,16 @@ object TitleDetailRules {
                 externals.firstOrNull { it.overview.isNotBlank() }?.overview.orEmpty()
             },
             ratings = ratings,
-            stills = externals.firstOrNull { it.stills.isNotEmpty() }?.stills.orEmpty(),
-            trailers = externals.flatMap { it.trailers }.distinctBy { it.url },
+            stills = if (enhance.stills)
+                externals.firstOrNull { it.stills.isNotEmpty() }?.stills.orEmpty()
+                else emptyList(),
+            trailers = if (enhance.trailer)
+                externals.flatMap { it.trailers }.distinctBy { it.url }
+                else emptyList(),
             comments = douban?.comments.orEmpty(),
             reviews = douban?.reviews.orEmpty(),
             commentTotal = douban?.commentTotal ?: 0,
+            doubanRating = douban?.rating,
             doubanId = douban?.doubanId.orEmpty(),
             doubanType = douban?.doubanType.orEmpty(),
             related = tmdb?.related.orEmpty(),
@@ -364,8 +444,16 @@ object TitleDetailRules {
             tmdbTagline = tmdb?.tagline.orEmpty(),
             tmdbOverview = tmdb?.overview.orEmpty(),
             tmdbSeasons = tmdb?.seasons.orEmpty(),
-            tmdbCast = tmdb?.cast.orEmpty(),
+            tmdbCast = if (enhance.cast) tmdb?.cast.orEmpty() else emptyList(),
             tmdbCrew = tmdb?.crew.orEmpty(),
+            keywords = tmdb?.keywords.orEmpty(),
+            watchProviders = tmdb?.watchProviders.orEmpty(),
+            watchRegion = tmdb?.watchRegion.orEmpty(),
+            certification = tmdb?.certification.orEmpty(),
+            nextEpisodeAir = tmdb?.nextEpisodeAir.orEmpty(),
+            statusText = tmdb?.statusText.orEmpty(),
+            imdbId = tmdb?.imdbId.orEmpty(),
+            releaseDate = tmdb?.releaseDate.orEmpty(),
         )
     }
 

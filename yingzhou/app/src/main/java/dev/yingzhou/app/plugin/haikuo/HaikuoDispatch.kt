@@ -114,6 +114,11 @@ object HaikuoHostAdapter {
                 versionCode = engine.manifest.versionCode.coerceAtLeast(1),
                 enabled = engine.enabled)
         }
+        // 同步语义是全量清单：已卸载的小程序从运行时摘掉，不留幽灵入口/会话
+        val currentMiniIds = plugins.filter { isMini(it) }
+            .map { it.manifest.id }.toSet()
+        for (staleId in runtime.installedMiniIds.filter { it !in currentMiniIds })
+            runtime.uninstallMini(staleId)
         for (plugin in plugins.filter { isMini(it) }) {
             val m = plugin.manifest
             val zone = m.zone!!

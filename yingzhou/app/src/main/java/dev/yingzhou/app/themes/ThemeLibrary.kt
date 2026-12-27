@@ -17,22 +17,20 @@ import dev.yingzhou.app.data.getStringSafe
 
 /** Files are private immutable packages; importing never applies a theme. */
 data class LibraryTheme(val key: String, val manifest: ThemeManifest, val folder: File)
-data class ThemeLibraryState(val themes: List<LibraryTheme> = emptyList(), val active: String = "",
-    val loaded: Boolean = false, val corruptCount: Int = 0)
+data class ThemeLibraryState(
+    val themes: List<LibraryTheme> = emptyList(),
+    val active: String = "",
+    val loaded: Boolean = false,
+    val corruptCount: Int = 0,
+)
 class ThemeLibrary private constructor(context: Context) {
-    private val retiredBuiltinIds = setOf("studio.mist", "studio.film", "studio.paper", "studio.tide",
-        "studio.neon", "studio.grove", "studio.orbit", "studio.vinyl")
-    // 内置只留这 7 套；八号放映厅及之后那批（橘园午后/环星漫游/纸鹤来信/逐浪蓝潮等）
-    // 资产已删，但旧版已装进 filesDir/themes 的副本还在、会冒充"我的主题"，
-    // 必须按名/id 清理落盘副本，用户自制主题（非 yingzhou.* 内置命名空间）不动。
-    private val keptBuiltinIds = setOf("yingzhou.mist-white", "yingzhou.disc-shelf",
-        "yingzhou.midnight", "yingzhou.celadon-study", "yingzhou.neon-market",
-        "yingzhou.paper-cinema", "yingzhou.deepsea-radio",
-        "yingzhou.crimson-premiere", "yingzhou.peach-mist")
-    private val retiredBuiltinNames = setOf("八号放映厅", "橘园午后", "环星漫游", "纸鹤来信", "逐浪蓝潮")
+    // 旧内置主题已全部删除（哥哥 2026-12-25 定），2026-12-26 重新设计
+    // 一批新内置主题（BuiltinThemes，新 id/新名字）：代码生成清单种子
+    // 落盘，预览/套用/导出走既有真链路，内置不可删。旧版落盘副本仍按
+    // 精确 id/名清理；用户导入的主题即使 id 在 yingzhou.* 命名空间
+    // （如蓝天白云）也不动。默认外观（active=""）仍不可删。
     private fun isRetiredBuiltin(theme: LibraryTheme): Boolean =
-        theme.manifest.id in retiredBuiltinIds || theme.manifest.name in retiredBuiltinNames ||
-            (theme.manifest.id.startsWith("yingzhou.") && theme.manifest.id !in keptBuiltinIds)
+        BuiltinThemeRetirement.isRetired(theme.manifest.id, theme.manifest.name)
     private val app = context.applicationContext
     private val folder = File(app.filesDir, "themes").apply { mkdirs() }
     private val prefs = app.getSharedPreferences("yingzhou_theme_library", Context.MODE_PRIVATE)
@@ -105,32 +103,10 @@ class ThemeLibrary private constructor(context: Context) {
         importContents(ThemeArchive.read(trimmed.toByteArray(Charsets.UTF_8)))
     }
     suspend fun importContents(contents: ThemeArchive.Contents): LibraryTheme = withContext(Dispatchers.IO) {
-        awaitLoaded(); install(ThemeArchive.validate(contents), builtin = false)
+        awaitLoaded(); install(ThemeArchive.validate(contents))
     }
-    private suspend fun install(checked: ThemeArchive.Contents, builtin: Boolean): LibraryTheme = mutex.withLock {
+    private suspend fun install(checked: ThemeArchive.Contents): LibraryTheme = mutex.withLock {
         ready(); currentCoroutineContext().ensureActive()
-        // Check and publish under the same lock; explicit imports may share an ID.
-        if (builtin) state.value.themes.firstOrNull { it.manifest.id == checked.manifest.id }?.let { existing ->
-            // 内置主题升级原地刷新（key/active 不变）：旧逻辑同 id 直接返回落盘旧版，
-            // 新版内置配色永远进不了已装机，改了资产等于没改。版本没变新才跳过，
-            // 避免每次启动重写；用户自制主题走非 builtin 路径，不受影响。
-            if (!isNewerThemeVersion(checked.manifest.version, existing.manifest.version))
-                return@withLock existing
-            checked.resources.forEach { (name, bytes) ->
-                val file = File(existing.folder, name)
-                check(file.parentFile == null || file.parentFile!!.isDirectory || file.parentFile!!.mkdirs())
-                FileOutputStream(file).use { it.write(bytes); it.fd.sync() }
-            }
-            existing.folder.walkBottomUp().filter { it.isFile }.forEach { file ->
-                val rel = file.relativeTo(existing.folder).path
-                if (rel != "theme.json" && rel !in checked.resources.keys) file.delete()
-            }
-            atomic(File(existing.folder, "theme.json"), checked.manifest.original)
-            val updated = existing.copy(manifest = checked.manifest)
-            publish(state.value.themes.map { if (it.key == existing.key) updated else it }
-                .sortedBy { it.manifest.name })
-            return@withLock updated
-        }
         val dir = File(folder, "import-${UUID.randomUUID()}"); check(dir.mkdirs()) { "主题目录创建失败" }
         try {
             checked.resources.forEach { (name, bytes) ->
@@ -147,11 +123,32 @@ class ThemeLibrary private constructor(context: Context) {
             item
         } catch (e: Exception) { dir.deleteRecursively(); throw e }
     }
-    /** 返回未能载入的内置主题数（0=全部就绪），界面据此提示重试而非装作无事。 */
-    suspend fun installBuiltins(): Int = withContext(Dispatchers.IO) {
+    /**
+     * 新内置主题种子落盘：确定性目录 theme-builtin-*，清单与代码不一致
+     * 就原子覆盖（升级主题配色随版本走）；用户主题目录永不触碰。
+     * 种子失败不挡启动（主题库少几张卡好过启动门卡死），下次启动再补。
+     */
+    private fun ensureBuiltinThemes() {
+        BuiltinThemes.specs.forEach { spec ->
+            runCatching {
+                val dir = File(folder, "theme-${spec.key}").apply { mkdirs() }
+                val json = BuiltinThemes.manifestJson(spec)
+                // 先自校验再落盘：坏清单绝不写进主题库。
+                ThemeManifest.parse(json.toByteArray(Charsets.UTF_8))
+                val file = File(dir, "theme.json")
+                val current = runCatching { file.readText(Charsets.UTF_8) }.getOrNull()
+                if (current != json) atomic(file, json)
+            }
+        }
+    }
+
+    /**
+     * 清理旧版落盘的内置主题副本（资产已删不等于手机上副本消失）。
+     * 当前套用的若是被删内置主题，回退默认外观（active="" + 默认布局），不崩。
+     * 用户导入/自制主题不清理。
+     */
+    suspend fun purgeRetiredBuiltins() = withContext(Dispatchers.IO) {
         awaitLoaded()
-        // Retired builtins: purge already-installed copies (assets 已删不等于
-        // 手机上落盘副本消失）。当前套用的若是被删主题，一并恢复默认布局。
         mutex.withLock {
             val retired = state.value.themes.filter(::isRetiredBuiltin)
             if (retired.isNotEmpty()) {
@@ -164,23 +161,6 @@ class ThemeLibrary private constructor(context: Context) {
                 publish(state.value.themes.filterNot { it in retired })
             }
         }
-        // CI 解码后是 .yzpack；本地/未解码包里是 .yzpack.b64，两种都认，
-        // 否则本地构建的主题库会空无一物。单个内置损坏不拖垮其余内置。
-        var failed = 0
-        for (name in app.assets.list("themes").orEmpty()
-            .filter { it.endsWith(".yztheme") || it.endsWith(".yzpack") || it.endsWith(".yzpack.b64") }) {
-            currentCoroutineContext().ensureActive()
-            runCatching {
-                val raw = app.assets.open("themes/$name").use {
-                    ThemeArchive.bounded(it, ThemeArchive.MAX_PACKAGE * 2)
-                }
-                val bytes = if (name.endsWith(".b64"))
-                    android.util.Base64.decode(raw, android.util.Base64.DEFAULT) else raw
-                val contents = ThemeArchive.read(bytes)
-                if (contents.manifest.id in keptBuiltinIds) install(contents, builtin = true)
-            }.onFailure { if (it is CancellationException) throw it; failed++ }
-        }
-        failed
     }
 
     // v2 deliberately contains no appearance data or paths to personal files.
@@ -228,7 +208,22 @@ class ThemeLibrary private constructor(context: Context) {
                 if (journal != null) clear(pending)
             }
         }
-        publish(items)
+        // 新内置主题种子 + 旧内置副本清理都在启动恢复时做，不等进主题库；
+        // 套用中的是旧内置主题则回退默认外观。我的主题不动。
+        ensureBuiltinThemes()
+        val seeded = installed()
+        val retired = seeded.filter(::isRetiredBuiltin)
+        if (retired.isEmpty()) {
+            publish(seeded)
+        } else {
+            val activeRetired = retired.any { it.key == active() }
+            retired.forEach { it.folder.deleteRecursively() }
+            if (activeRetired) {
+                prefs.edit().putString("active", "").commit()
+                runCatching { HomeThemeStore.get(app).applyThemeDurably(HomeLayoutSpec()) }
+            }
+            publish(seeded.filterNot { it in retired })
+        }
     }
 
     private fun entry(key: String) = state.value.themes.firstOrNull { it.key == key } ?: error("主题文件已移除")
@@ -271,6 +266,7 @@ class ThemeLibrary private constructor(context: Context) {
     suspend fun remove(key: String) = withContext(Dispatchers.IO) { awaitLoaded(); mutex.withLock {
         ready()
         val item = state.value.themes.firstOrNull { it.key == key } ?: return@withLock
+        check(!BuiltinThemes.isBuiltin(item.manifest.id)) { "内置主题不能删除，可停用或切换其他主题" }
         check(state.value.active != key && active() != key) { "请先停用或切换首页主题，再删除该主题" }
         check(item.folder.canonicalFile == File(folder.canonicalFile, key))
         val discardUndo = undoPoint(state.value.themes)?.second?.key == key
@@ -303,7 +299,12 @@ class ThemeLibrary private constructor(context: Context) {
         val home = JSONObject(HomeThemeStore.get(app).state.value.toJson())
         // Float.toDouble can put .9f/1.1f just outside the manifest's inclusive bounds.
         home.put("fontScale", home.getDouble("fontScale").coerceIn(.9, 1.1))
-        j.put("home", home).put("minAppVersion", "0.11.0")
+        j.put("home", home).put("minAppVersion",
+            // 带非默认首页形态字段时旧版本不认该字段，抬最低版本
+            // 明示需要新版，而不是让旧版报「未支持字段」摸不着头脑。
+            if (home.has("homeForm") || home.has("homeShowHistory") ||
+                home.has("homeShowCategories"))
+                dev.yingzhou.app.BuildConfig.VERSION_NAME else "0.11.0")
         if (item == null) {
             // 无套用主题时当前配置住在外观设置里：模式/基础配色/字号/底栏/自定义
             // 配色一并导出，别人导入后才能复现，而不是只剩一个首页布局。
@@ -344,15 +345,4 @@ class ThemeLibrary private constructor(context: Context) {
             instance ?: ThemeLibrary(context.applicationContext).also { instance=it }
         }
     }
-}
-
-/** x.y.z 版本比较（清单校验已保证格式）：新版内置才刷新落盘副本。 */
-internal fun isNewerThemeVersion(candidate: String, installed: String): Boolean {
-    fun parts(v: String) = v.split('.').map { it.toIntOrNull() ?: 0 }
-    val a = parts(candidate); val b = parts(installed)
-    for (i in 0 until maxOf(a.size, b.size)) {
-        val x = a.getOrElse(i) { 0 }; val y = b.getOrElse(i) { 0 }
-        if (x != y) return x > y
-    }
-    return false
 }

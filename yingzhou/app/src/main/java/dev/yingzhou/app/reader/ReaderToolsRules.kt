@@ -250,6 +250,8 @@ data class ReaderComfortSettings(
     /** 手动亮度 0.05..1.0，仅 followSystemBrightness=false 时生效。 */
     val brightness: Float = 0.7f,
     val autoFlipEnabled: Boolean = false,
+    /** 音量键翻页（py 小说/漫画）：音量-下一页、音量+上一页，默认开（同阅读专区）。 */
+    val volumeKeyPage: Boolean = true,
     /** 自动翻页间隔秒，5..120。仅左右翻页模式生效；上下滚动用自动滚屏。 */
     val autoFlipSeconds: Int = 20,
     /** 专注标尺（Moon+ 式高亮带），默认关不扰人。 */

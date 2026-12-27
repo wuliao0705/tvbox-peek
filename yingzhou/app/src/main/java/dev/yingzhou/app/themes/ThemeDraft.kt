@@ -39,7 +39,16 @@ data class ThemeDraft(
     val wallpaperBlur: Float = 4f,
     val wallpaperScrim: Float = 0.12f,
     val sourceHadWallpaper: Boolean = false,
+    // 首页形态（路C）：以现有主题为底改时原样保留，保存不悄悄回落
+    // classic；制作界面暂不逐项编辑（布局编辑器里可切换形态）。
+    val homeForm: String = dev.yingzhou.app.ui.home.HomeFormRules.CLASSIC,
+    val homeShowHistory: Boolean = true,
+    val homeShowCategories: Boolean = true,
 ) {
+    /** 非默认形态字段存在时旧版本 App 不认，导出须抬最低版本。 */
+    val needsFormSupport: Boolean
+        get() = homeForm != dev.yingzhou.app.ui.home.HomeFormRules.CLASSIC ||
+            !homeShowHistory || !homeShowCategories
     val effectiveHomeFontScale: Float get() = homeFontScale ?: fontScale
     fun toJson(): String {
         fun colors(map: Map<String, String>): JSONObject {
@@ -53,7 +62,7 @@ data class ThemeDraft(
             .put("format", ThemeManifest.FORMAT).put("schemaVersion", 1)
             .put("id", id.trim()).put("name", name.trim()).put("version", version.trim())
             .put("author", author.trim()).put("description", description.trim())
-            .put("minAppVersion", "0.11.0")
+            .put("minAppVersion", if (needsFormSupport) dev.yingzhou.app.BuildConfig.VERSION_NAME else "0.11.0")
             .put("appearance", JSONObject().put("mode", mode).put("palette", palette)
                 .put("fontScale", scale(fontScale.coerceIn(.85f, 1.15f))).put("navigation", navigation))
             .put("colors", JSONObject().put("light", colors(light)).put("dark", colors(dark)))
@@ -65,6 +74,10 @@ data class ThemeDraft(
                 .put("tone", tone).put("fontScale", scale(effectiveHomeFontScale.coerceIn(.9f, 1.1f)))
                 .put("borderWidthDp", scale(borderWidthDp.coerceIn(0f, 1f)))
                 .apply {
+                    if (homeForm != dev.yingzhou.app.ui.home.HomeFormRules.CLASSIC)
+                        put("homeForm", homeForm)
+                    if (!homeShowHistory) put("homeShowHistory", false)
+                    if (!homeShowCategories) put("homeShowCategories", false)
                     detailJson?.let { raw ->
                         runCatching { JSONObject(raw) }.getOrNull()
                             ?.takeIf { it.length() > 0 }?.let { put("detail", it) }
@@ -302,6 +315,9 @@ data class ThemeDraft(
                 detailJson = m.home.detail.json().takeIf { it.length() > 0 }?.toString(),
                 wallpaperOpacity = m.wallpaperOpacity, wallpaperBlur = m.wallpaperBlur,
                 wallpaperScrim = m.wallpaperScrim, sourceHadWallpaper = m.wallpaper != null,
+                homeForm = m.home.homeForm,
+                homeShowHistory = m.home.homeShowHistory,
+                homeShowCategories = m.home.homeShowCategories,
             )
         }
     }

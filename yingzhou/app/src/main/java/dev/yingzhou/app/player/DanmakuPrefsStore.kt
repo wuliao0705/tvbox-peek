@@ -32,6 +32,7 @@ class DanmakuPrefsStore(context: Context) {
             // 默认 0 等于功能不存在；用户可在弹幕页关，关后写入 0 不再被默认覆盖。
             dedupeWindowMs = prefs.getLongSafe("filterDedupeMs", 3_000L),
         ),
+        customApiTemplate = prefs.getStringSafe("customApiTemplate", "").orEmpty(),
     ).normalized()
 
     private fun lines(key: String): List<String> =
@@ -47,7 +48,8 @@ class DanmakuPrefsStore(context: Context) {
             .putString("filterAllowed", p.filter.allowedKeywords.joinToString("\n"))
             .putString("filterModes", p.filter.blockedModes.joinToString(","))
             .putInt("filterMaxLength", p.filter.maxLength)
-            .putLong("filterDedupeMs", p.filter.dedupeWindowMs).apply()
+            .putLong("filterDedupeMs", p.filter.dedupeWindowMs)
+            .putString("customApiTemplate", p.customApiTemplate.trim()).apply()
     }
 
     var serviceBase: String

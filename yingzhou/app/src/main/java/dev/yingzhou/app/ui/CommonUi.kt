@@ -261,8 +261,15 @@ fun InlineEmptyState(
                         spotColor = c.primary.copy(alpha = .16f))
                     .clip(YzShape.prowControl)
                     .background(
-                        Brush.radialGradient(
-                            listOf(c.primary.copy(alpha = .24f), c.primary.copy(alpha = .06f)),
+                        // 空态图标座全 App 同口径：按标题确定性彩色液态渐变。
+                        Brush.linearGradient(
+                            YzGlassIconPalette.huePair(title).let { pair ->
+                                listOf(
+                                    Color.hsl((pair.startHue - 14f + 360f) % 360f, .72f, .62f),
+                                    Color.hsl(pair.startHue % 360f, .72f, .50f),
+                                    Color.hsl(pair.endHue % 360f, .72f, .40f),
+                                )
+                            },
                         ),
                     )
                     .border(1.dp, yzEdgeBrush(LocalThemeDark.current, c.primary,
@@ -270,7 +277,7 @@ fun InlineEmptyState(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(icon, contentDescription = null, modifier = Modifier.size(YzIcon.standard),
-                    tint = c.primary)
+                    tint = Color.White)
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(title, style = MaterialTheme.typography.titleSmall,
@@ -307,9 +314,9 @@ fun PosterPlaceholder(modifier: Modifier = Modifier, label: String = "") {
             .clip(shape)
             // 占位渐变：主色容器斜切到容器色，与真海报同明暗节奏，加载不闪白。
             .background(Brush.linearGradient(listOf(
-                c.primaryContainer.copy(alpha = .55f),
-                c.surfaceContainerHigh.copy(alpha = .85f),
-                c.surfaceContainer.copy(alpha = .92f))))
+                c.primaryContainer.copy(alpha = .92f),
+                c.tertiaryContainer.copy(alpha = .75f),
+                c.primary.copy(alpha = .35f))))
             .border(1.dp, yzEdgeBrush(LocalThemeDark.current, c.primary,
                 c.outlineVariant), shape),
         contentAlignment = Alignment.Center,
@@ -331,8 +338,11 @@ fun PosterPlaceholder(modifier: Modifier = Modifier, label: String = "") {
                 Spacer(Modifier.height(YzSpace.tight))
                 Text(
                     label,
-                    style = MaterialTheme.typography.labelSmall,
-                    maxLines = 1,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 10.dp),
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     color = c.onSurfaceVariant,
                 )

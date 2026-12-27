@@ -33,6 +33,8 @@ data class KernelPluginDecl(
 )
 
 object KernelPlugins {
+    /** 选择档「自动」：不是内核 id，按片源选核（KernelSelectionRules）。 */
+    const val AUTO = "auto"
     const val EXO = "exo"
     const val IJK = "ijk"
     const val MPV = "mpv"
@@ -65,7 +67,13 @@ object KernelPlugins {
         DECLARATIONS.firstOrNull { it.kernelId == normalize(kernelId) }
             ?: DECLARATIONS.first()
 
-    /** 未知/空 id 一律归 Exo（与 KernelRegistry.normalize 同口径）。 */
+    /** 选择档归一：自动/Media3/MPV/IJK 四档，未知回自动。 */
+    fun normalizeSelection(id: String?): String =
+        dev.yingzhou.app.player.kernel.KernelSelectionRules.normalizeSelection(id)
+
+    fun isAuto(id: String?): Boolean = normalizeSelection(id) == AUTO
+
+    /** 内核 id 归一：未知/空一律归 Exo（与 KernelRegistry.normalize 同口径）。 */
     fun normalize(id: String?): String = when (id?.trim()?.lowercase()) {
         IJK -> IJK
         MPV -> MPV
@@ -77,7 +85,8 @@ object KernelPlugins {
         disabled.map { normalize(it) }.filter { it != EXO }.toSet()
 
     fun isEnabled(kernelId: String, disabled: Set<String>): Boolean =
-        normalize(kernelId) == EXO || normalize(kernelId) !in normalizeDisabled(disabled)
+        isAuto(kernelId) || normalize(kernelId) == EXO ||
+            normalize(kernelId) !in normalizeDisabled(disabled)
 
     /** 启停切换：Exo 停用请求被拒（原集不变）；其余增删停用集。 */
     fun toggle(disabled: Set<String>, kernelId: String, enabled: Boolean): Set<String> {
@@ -97,8 +106,14 @@ object KernelPlugins {
         disabled: Set<String>,
         available: Set<String>,
     ): String {
-        val pref = normalize(preferred)
-        if (isEnabled(pref, disabled) && pref in available) return pref
+        // 自动档：起播先 Media3，具体片源由播放服务按特征选核，
+        // 失败走既有回退链；Media3 不可用时落基准序下一个。
+        if (isAuto(preferred)) {
+            if (EXO in available) return EXO
+        } else {
+            val pref = normalize(preferred)
+            if (isEnabled(pref, disabled) && pref in available) return pref
+        }
         return DECLARATIONS.sortedBy { it.order }
             .firstOrNull { isEnabled(it.kernelId, disabled) && it.kernelId in available }
             ?.kernelId ?: EXO
@@ -133,6 +148,7 @@ object KernelPlugins {
         disabled: Set<String>,
         available: Set<String>,
     ): String? {
+        if (isAuto(kernelId)) return null
         val id = normalize(kernelId)
         if (!isEnabled(id, disabled))
             return "${decl(id).title} 内核插件已停用，先在插件中心启用再选"

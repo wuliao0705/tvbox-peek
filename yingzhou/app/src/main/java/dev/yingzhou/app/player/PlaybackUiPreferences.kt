@@ -1,6 +1,7 @@
 package dev.yingzhou.app.player
 
 import android.content.Context
+import dev.yingzhou.app.data.getFloatSafe
 
 object PlaybackSpeedRules {
     const val MIN = .25f
@@ -17,9 +18,9 @@ object PlaybackSpeedRules {
 class PlaybackUiPreferences(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("playback_ui_v1", Context.MODE_PRIVATE)
     var normalSpeed: Float
-        get() = PlaybackSpeedRules.normalize(prefs.getFloat("normal_speed", 1f))
+        get() = PlaybackSpeedRules.normalize(prefs.getFloatSafe("normal_speed", 1f))
         set(value) { require(value.isFinite() && value in .25f..8f); prefs.edit().putFloat("normal_speed", value).apply() }
     var holdSpeed: Float
-        get() = PlaybackSpeedRules.normalize(prefs.getFloat("hold_speed", 2f), 2f)
+        get() = PlaybackSpeedRules.normalize(prefs.getFloatSafe("hold_speed", 2f), 2f)
         set(value) { require(value.isFinite() && value in .25f..8f); prefs.edit().putFloat("hold_speed", value).apply() }
 }

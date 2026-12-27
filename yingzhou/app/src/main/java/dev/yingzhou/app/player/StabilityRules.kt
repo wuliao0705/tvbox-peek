@@ -496,3 +496,34 @@ object KernelWatchdogRules {
         return Verdict(if (soft) Action.SOFT_RETRY else Action.FAIL, reason)
     }
 }
+
+/**
+ * MPV end-file 错误码分映射（mpv_error，libmpv client.h 稳定值）：
+ * 旧版一律 DECODER_INIT_FAILED，格式/音频/视频输出失败与加载失败
+ * 不分，诊断日志看不出是哪一层、软解重试也不敢做。映射只决定
+ * 错误类与处置路线，原文码由调用方写 trace。
+ * -13 LOADING_FAILED 含义含糊（网络/容器/权限都可能），保留旧行为
+ * 进内核回退链（有界，链尽头播放页换线恢复照常接手）；
+ * -17 UNKNOWN_FORMAT / -18 UNSUPPORTED 是容器/编码面，换核可能解开；
+ * -14 AO_INIT / -15 VO_INIT 是输出层，硬解在用时先软解重试一档。
+ */
+object MpvErrorRules {
+    data class Mapped(
+        val errorCodeName: String,
+        /** 硬解在用时是否值得先关 hwdec 软解重试一档再上抛。 */
+        val softRetryEligible: Boolean,
+    )
+
+    fun map(error: Int): Mapped = when (error) {
+        -14 -> Mapped("ERROR_CODE_AUDIO_TRACK_INIT_FAILED", softRetryEligible = true)
+        -15 -> Mapped("ERROR_CODE_VIDEO_FRAME_PROCESSOR_INIT_FAILED", softRetryEligible = true)
+        -17, -18 -> Mapped(
+            "ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED", softRetryEligible = false)
+        -16 -> Mapped("ERROR_CODE_IO_FILE_NOT_FOUND", softRetryEligible = false)
+        else -> Mapped("ERROR_CODE_DECODER_INIT_FAILED", softRetryEligible = true)
+    }
+
+    /** 软解重试一档的闩锁：硬解在用、类别值得、且本集还没重试过。 */
+    fun shouldSoftRetry(mapped: Mapped, hardwareDecoding: Boolean, softRetried: Boolean): Boolean =
+        mapped.softRetryEligible && hardwareDecoding && !softRetried
+}

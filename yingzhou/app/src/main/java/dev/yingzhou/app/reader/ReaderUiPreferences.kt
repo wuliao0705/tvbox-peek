@@ -15,9 +15,13 @@ class ReaderUiPreferences internal constructor(
         context.applicationContext.getSharedPreferences("reader_ui_v2", Context.MODE_PRIVATE),
         context.applicationContext.getSharedPreferences("reader_progress_v1", Context.MODE_PRIVATE),
     )
+    // 阅读正文恒纯色纸面、不吃壁纸；壁纸只进阅读主页面（书架/发现/
+    // 书源）背景，见 ArchiveThemeProjection。此开关由壁纸页「阅读页
+    // 用壁纸」控制、投影消费，默认开（与开关上线前行为一致）。
     var useAppWallpaper: Boolean
         get() = prefs.getBooleanSafe("use_app_wallpaper", true)
         set(value) { prefs.edit().putBoolean("use_app_wallpaper", value).apply() }
+
     var textPaged: Boolean
         get() = prefs.getBooleanSafe("text_paged", true)
         set(value) { prefs.edit().putBoolean("text_paged", value).apply() }

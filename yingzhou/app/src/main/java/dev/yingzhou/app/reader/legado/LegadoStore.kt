@@ -67,7 +67,12 @@ object LegadoStore {
         for (row in selected) {
             val id = row.source.id
             val name = if (keepNames) all[id]?.source?.name else null
-            all[id] = row.modified(name, group.trim().ifEmpty { null })
+            // 导入时没指定分组（空）＝不改分组：已有源保留本地改过的分组，
+            // 不被导入 JSON 的原分组冲掉；新源用其自带分组。指定了才覆盖。
+            val effectiveGroup = group.trim().ifEmpty {
+                all[id]?.group?.takeIf { it.isNotBlank() }
+            }
+            all[id] = row.modified(name, effectiveGroup)
         }
     }
 

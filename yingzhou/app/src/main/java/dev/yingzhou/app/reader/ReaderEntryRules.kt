@@ -18,8 +18,17 @@ object ReaderEntryRules {
         if (vod.vodId.startsWith("comics_") || vod.vodId.startsWith("photo_")) return ContentKind.IMAGES
         if (vod.vodId.startsWith("novel_")) return ContentKind.TEXT
         val labels = groups.map { it.name }
-        val images = labels.any { it.contains("漫画") || it.contains("图集") || it.contains("图片") }
-        val text = labels.any { it.contains("小说") || it.contains("正文") }
+        val episodeNames = groups.flatMap { it.episodes }.map { it.name }
+        val hints = (labels + episodeNames + listOf(vod.typeName, vod.vodRemarks, vod.vodClass))
+            .joinToString(" ")
+        // py 漫画常只给不透明 token：线路名「A漫」、集名「开始阅读/第1话-…」
+        // 是明确书籍信号，不能因没 pics:// 就套影视详情（封面/选集/播放）。
+        val images = hints.contains("漫画") || hints.contains("图集") || hints.contains("图片") ||
+            labels.any { it.trim().endsWith("漫") } ||
+            Regex("第\\s*\\d+(?:\\.\\d+)?\\s*话").containsMatchIn(hints)
+        val text = hints.contains("小说") || hints.contains("正文") ||
+            (episodeNames.any { it.contains("开始阅读") } &&
+                Regex("第\\s*\\d+(?:\\.\\d+)?\\s*章").containsMatchIn(hints))
         if (images && text) return ContentKind.VIDEO
         return when {
             images -> ContentKind.IMAGES

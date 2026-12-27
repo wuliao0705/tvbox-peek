@@ -17,6 +17,9 @@ enum class AdapterKind(val supportNote: String) {
     JAVASCRIPT("drpy/JS 源：经典 drpy 规则可直接使用（async/drpyS 形态会明示不支持）"),
     LIVE_M3U("直播 M3U，可直接使用"),
     LIVE_TXT("直播 TXT，可直接使用"),
+    EMBY("Emby/Jellyfin 媒体库：填服务器地址与 API Key 后可浏览搜索播放"),
+    IDJ_PLUGIN("iDuanju 插件（.idjplugin）：已识别，QuickJS 插件运行时尚未启用，不会误当 drpy 运行"),
+    REX_WIDGET("Rex JS 模块（WidgetMetadata/.rex）：已识别，Rex 运行时尚未启用，不会误当 drpy 运行"),
     UNKNOWN("未能识别的站点类型，暂不支持，请确认接口为 TVBox/CMS/直播格式"),
 }
 
@@ -41,7 +44,7 @@ data class SubscriptionSite(
             SubscriptionParser.resolve(resourceBaseUrl, value) else value
     }
     val extend: String get() = when (val value = ext) { null -> ""; is String -> value; else -> value.toString() }
-    val runtimeSupported: Boolean get() = kind != AdapterKind.UNKNOWN
+    val runtimeSupported: Boolean get() = kind !in setOf(AdapterKind.UNKNOWN, AdapterKind.IDJ_PLUGIN, AdapterKind.REX_WIDGET)
     /** 配置/网盘 Guard 类站：没配网盘登录基本用不了，默认选站与排序靠后并标注。 */
     val needsPanConfig: Boolean get() = kind == AdapterKind.CATVOD &&
         Regex("Guard|Config|MyDrive|PanConfig|Market|Local$", RegexOption.IGNORE_CASE).containsMatchIn(api.removePrefix("csp_"))
@@ -59,6 +62,7 @@ data class SubscriptionSite(
         kind in setOf(AdapterKind.LIVE_M3U, AdapterKind.LIVE_TXT) -> 90
         missingSpider -> 85
         needsPanConfig -> 80
+        kind == AdapterKind.EMBY -> 5
         kind in setOf(AdapterKind.CMS_JSON, AdapterKind.CMS_XML, AdapterKind.T4) -> 0
         kind == AdapterKind.REMOTE_PYTHON -> 10
         isRuleSite -> 15
@@ -251,6 +255,9 @@ object SubscriptionParser {
         val path = api.substringBefore('?').substringBefore(';').substringBefore('#').lowercase()
         val http = path.startsWith("http://") || path.startsWith("https://") || path.startsWith("file:")
         return when {
+            path.endsWith(".idjplugin") || api.startsWith("idj://", true) -> AdapterKind.IDJ_PLUGIN
+            path.endsWith(".rex") || api.startsWith("rex://", true) -> AdapterKind.REX_WIDGET
+            api.startsWith("emby://", true) || "/emby/" in path || path.endsWith("/emby") -> AdapterKind.EMBY
             isCatSourceUrl(api) -> AdapterKind.CAT_NODE
             path.endsWith(".py") || api.startsWith("py_") -> AdapterKind.REMOTE_PYTHON
             // T4 是远程 HTTP 服务，端点可能带 .js/.php 后缀，type=4 优先于后缀猜测
@@ -314,7 +321,8 @@ object SubscriptionParser {
                 val uri = URI(api)
                 val protocol = uri.scheme?.lowercase()
                 require((protocol in setOf("http", "https") && !uri.host.isNullOrBlank()) || protocol == "file" ||
-                    isJarApi(api) || bareClass || api.startsWith("py_") || api.startsWith("js_")) { "站点地址协议无效" }
+                    isJarApi(api) || bareClass || api.startsWith("py_") || api.startsWith("js_") ||
+                    protocol in setOf("emby", "idj", "rex")) { "站点地址协议无效" }
                 var kind = recognize(site.optInt("type", -1), api)
                 if (site.optString("yzLiveFormat") == "m3u") kind = AdapterKind.LIVE_M3U
                 if (site.optString("yzLiveFormat") == "txt") kind = AdapterKind.LIVE_TXT
@@ -322,6 +330,13 @@ object SubscriptionParser {
                 // 否则无后缀 py 源会被 type=3+http 误判 JS。
                 if (site.optString("yzKind") == "python") kind = AdapterKind.REMOTE_PYTHON
                 if (site.optString("yzKind") == "js") kind = AdapterKind.JAVASCRIPT
+                when (site.optString("yzKind")) {
+                    "emby" -> kind = AdapterKind.EMBY
+                    "idj" -> kind = AdapterKind.IDJ_PLUGIN
+                    "rex" -> kind = AdapterKind.REX_WIDGET
+                }
+                if (site.optString("type").equals("emby", true) ||
+                    site.optString("kind").equals("emby", true)) kind = AdapterKind.EMBY
                 if (site.optString("yzCatBundle").isNotBlank()) kind = AdapterKind.CAT_NODE
                 val jar = site.optString("jar").ifBlank { site.optString("spider").ifBlank { spider } }
                 if (jar.isNotBlank()) ResourceSpec.parse(url, jar)

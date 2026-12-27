@@ -186,6 +186,8 @@ data class DanmakuPrefs(
     val offsetSec: Int = 0,
     /** 关键词/正则/模式过滤规则（DanmakuFilterRules）。 */
     val filter: DanmakuFilterRules.Rules = DanmakuFilterRules.Rules(),
+    /** 自定义 API 模板（含 {title}/{episode} 占位），空=用弹幕链接。 */
+    val customApiTemplate: String = "",
 ) {
     fun normalized(): DanmakuPrefs {
         fun finite(value: Float, fallback: Float) = if (value.isFinite()) value else fallback

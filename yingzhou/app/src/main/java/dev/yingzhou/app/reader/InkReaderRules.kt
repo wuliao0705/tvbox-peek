@@ -33,9 +33,19 @@ internal object InkReaderRules {
         else (index.coerceIn(0, count - 1) + safe) / count
     }
 
+    /** py 源章节名常带 %20 等百分号编码残留，显示前解码；字面量 + 不当空格。 */
+    fun cleanTitle(title: String): String {
+        val raw = title.trim().replace('\n', ' ')
+        if (!raw.contains('%')) return raw
+        val decoded = runCatching {
+            java.net.URLDecoder.decode(raw.replace("+", "%2B"), "UTF-8")
+        }.getOrDefault(raw)
+        return decoded.replace(Regex("""\s+"""), " ").trim()
+    }
+
     private val number = Regex("""^(第\s*[零〇一二两三四五六七八九十百千万廿0-9０-９]+\s*[章节回话卷篇集部])(?:[ \t　:：·-]*)(.*)$""")
     fun chapter(title: String): Pair<String, String> {
-        val name = title.trim().replace('\n', ' ')
+        val name = cleanTitle(title)
         val match = number.matchEntire(name)
         return if (match == null || match.groupValues[2].isBlank()) "" to name
             else match.groupValues[1] to match.groupValues[2]

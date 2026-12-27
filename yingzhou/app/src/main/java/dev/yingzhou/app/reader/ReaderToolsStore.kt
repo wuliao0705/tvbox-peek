@@ -36,6 +36,7 @@ class ReaderToolsStore(context: Context) {
             followSystemBrightness = prefs.getBooleanSafe("comfort_follow_brightness", true),
             brightness = prefs.getFloatSafe("comfort_brightness", 0.7f),
             autoFlipEnabled = prefs.getBooleanSafe("comfort_auto_flip", false),
+            volumeKeyPage = prefs.getBooleanSafe("comfort_volume_key_page", true),
             autoFlipSeconds = prefs.getIntSafe("comfort_auto_flip_seconds", 20),
             rulerEnabled = prefs.getBooleanSafe("comfort_ruler_enabled", false),
             rulerPosition = prefs.getFloatSafe(
@@ -49,6 +50,7 @@ class ReaderToolsStore(context: Context) {
                 .putBoolean("comfort_follow_brightness", clean.followSystemBrightness)
                 .putFloat("comfort_brightness", clean.brightness)
                 .putBoolean("comfort_auto_flip", clean.autoFlipEnabled)
+                .putBoolean("comfort_volume_key_page", clean.volumeKeyPage)
                 .putInt("comfort_auto_flip_seconds", clean.autoFlipSeconds)
                 .putBoolean("comfort_ruler_enabled", clean.rulerEnabled)
                 .putFloat("comfort_ruler_position", clean.rulerPosition)

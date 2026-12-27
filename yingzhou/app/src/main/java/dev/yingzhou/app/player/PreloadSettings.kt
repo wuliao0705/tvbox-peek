@@ -1,6 +1,8 @@
 package dev.yingzhou.app.player
 
 import android.content.Context
+import dev.yingzhou.app.data.getBooleanSafe
+import dev.yingzhou.app.data.getStringSafe
 
 /**
  * 预载三层开关与流量策略（独立 prefs，不碰全局 SettingsStore，
@@ -58,11 +60,11 @@ class PreloadSettingsStore(context: Context) {
         .getSharedPreferences("preload-options", Context.MODE_PRIVATE)
 
     fun read(): PreloadSettings = PreloadSettings.parse(
-        master = runCatching { prefs.getBoolean(KEY_MASTER, true) }.getOrNull(),
-        detail = runCatching { prefs.getBoolean(KEY_DETAIL, true) }.getOrNull(),
-        next = runCatching { prefs.getBoolean(KEY_NEXT, true) }.getOrNull(),
-        global = runCatching { prefs.getBoolean(KEY_GLOBAL, true) }.getOrNull(),
-        meteredPolicyName = runCatching { prefs.getString(KEY_METERED, null) }.getOrNull(),
+        master = runCatching { prefs.getBooleanSafe(KEY_MASTER, true) }.getOrNull(),
+        detail = runCatching { prefs.getBooleanSafe(KEY_DETAIL, true) }.getOrNull(),
+        next = runCatching { prefs.getBooleanSafe(KEY_NEXT, true) }.getOrNull(),
+        global = runCatching { prefs.getBooleanSafe(KEY_GLOBAL, true) }.getOrNull(),
+        meteredPolicyName = runCatching { prefs.getStringSafe(KEY_METERED, null) }.getOrNull(),
     )
 
     fun write(value: PreloadSettings) {

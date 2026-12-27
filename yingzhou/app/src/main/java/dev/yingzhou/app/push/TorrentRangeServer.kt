@@ -9,9 +9,12 @@ import java.util.UUID
 
 /** Loopback-only unguessable URL, bounded workers, single RFC7233 byte range. */
 internal class TorrentRangeServer(private val lease: TorrentLease, private val file: TorrentMedia, private val path: File) : AutoCloseable {
-    private val socket = ServerSocket(0, 8, InetAddress.getByName("127.0.0.1"))
-    private val workers = java.util.concurrent.ThreadPoolExecutor(2, 4, 30, java.util.concurrent.TimeUnit.SECONDS,
-        java.util.concurrent.ArrayBlockingQueue(8), java.util.concurrent.ThreadPoolExecutor.AbortPolicy())
+    private val socket = ServerSocket(0, 32, InetAddress.getByName("127.0.0.1"))
+    // ExoPlayer 探针/尾部 moov/正文会并发多路 Range，且每路等 piece
+    // 最多占线程 15 秒：旧 2-4 线程+队列 8 满了直接 Abort 断连接，
+    // 播放器看到的是网络错误而不是缓冲。放宽到 8 线程+队列 32。
+    private val workers = java.util.concurrent.ThreadPoolExecutor(4, 8, 30, java.util.concurrent.TimeUnit.SECONDS,
+        java.util.concurrent.ArrayBlockingQueue(32), java.util.concurrent.ThreadPoolExecutor.AbortPolicy())
     private val clients = java.util.concurrent.ConcurrentHashMap.newKeySet<Socket>()
     private val token = UUID.randomUUID().toString()
     // URL 带真实扩展名：ExoPlayer 靠它判定字幕/容器格式（.ass/.vtt/.mkv 等）。
@@ -81,7 +84,10 @@ internal class TorrentRangeServer(private val lease: TorrentLease, private val f
         internal fun byteRange(range: String?, size: Long): Pair<Long, Long>? {
             if (size <= 0) return null
             if (range == null) return 0L to size - 1
-            val match = Regex("bytes=(\\d*)-(\\d*)").matchEntire(range) ?: return null
+            // 容忍空格与多段 Range（取第一段）：部分内核/探针会发
+            // "bytes=0-99,200-299"，旧正则整串匹配不上直接 416。
+            val first = range.trim().substringBefore(',')
+            val match = Regex("bytes\\s*=\\s*(\\d*)\\s*-\\s*(\\d*)").matchEntire(first) ?: return null
             val a = match.groupValues[1]; val b = match.groupValues[2]
             if (a.isEmpty()) { val suffix = b.toLongOrNull()?.takeIf { it > 0 } ?: return null; return (size - suffix).coerceAtLeast(0) to size - 1 }
             val start = a.toLongOrNull() ?: return null; val end = if (b.isEmpty()) size - 1 else b.toLongOrNull() ?: return null

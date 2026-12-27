@@ -98,6 +98,12 @@ object MagnetLink {
         "udp://tracker.qu.ax:6969/announce",
         "https://tracker.gbitt.info/announce",
         "http://tracker.openbittorrent.com:80/announce",
+        "udp://tracker.moeking.me:6969/announce",
+        "udp://tracker1.bt.moack.co.kr:80/announce",
+        "udp://open.demonii.com:1337/announce",
+        "udp://tracker.cyberia.is:6969/announce",
+        "udp://tracker.srv00.com:6969/announce",
+        "http://tracker.bt4g.com:2095/announce",
     )
 
     /** 给磁力补齐公共 tracker（已有 tr 不重复添加），返回可直接喂 libtorrent 的 URI。 */

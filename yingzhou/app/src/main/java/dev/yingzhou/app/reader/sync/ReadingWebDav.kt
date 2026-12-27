@@ -290,14 +290,16 @@ object ReadingBackupCodec {
         if (POSITION.matches(key)) return if (store == "reader_progress_v1") key.startsWith("p_") && value is String && value.matches(Regex("[0-9]{1,10},[0-9]{1,10}")) && value.split(',').all { it.toIntOrNull() != null }
             else !key.startsWith("p_") && intIn(0, Int.MAX_VALUE)
         return if (store == "reader_progress_v1") when (key) {
-            "font" -> value is Number && value.toDouble().isFinite() && value.toDouble() in 14.0..34.0
-            "line" -> value is Number && value.toDouble().isFinite() && value.toDouble() in 1.2..2.5
-            "theme" -> intIn(0, 7)
+            // 与现行排版口径对齐：字号 14~40、行距 1.0~2.8、纸面 0~11
+            // （含竹影/柿染），旧白名单会把这些设定静默丢出备份。
+            "font" -> value is Number && value.toDouble().isFinite() && value.toDouble() in 14.0..40.0
+            "line" -> value is Number && value.toDouble().isFinite() && value.toDouble() in 1.0..2.8
+            "theme" -> intIn(0, 11)
             "serif", "horizontal" -> value is Boolean
             else -> false
         } else when (key) {
             "use_app_wallpaper", "text_paged" -> value is Boolean
-            "daylight" -> intIn(0, 7)
+            "daylight" -> intIn(0, 11)
             "scroll_dp" -> intIn(12, 72)
             "zones" -> value is String && value.split(',').let { z -> z.size == 9 && "MENU" in z && z.all { it in setOf("PREV", "MENU", "NEXT", "DIRECTORY", "PREV_CHAPTER", "NEXT_CHAPTER", "NIGHT", "TYPE") } }
             else -> false

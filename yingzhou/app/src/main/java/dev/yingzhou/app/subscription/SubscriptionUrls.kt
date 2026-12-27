@@ -1,7 +1,6 @@
 package dev.yingzhou.app.subscription
 
 import java.net.IDN
-import java.net.URI
 
 /**
  * URL 规范化：中文域名转 punycode，路径/查询中的非 ASCII 与空格做百分号编码。
@@ -13,7 +12,12 @@ object SubscriptionUrls {
     // 非 ASCII 路径（哈基米.png）必须保留：旧版 ASCII 白名单会在中文文件名处
     // 截断地址（真机 404 实证）。只排除空白与中英文包裹/句读符号。
     private val embeddedUrl = Regex("(?i)https?://[^\\s<>\"'“”‘’【】《》〈〉「」『』（），。；、]+")
-    private val hostLike = Regex("(?i)^[\\p{L}0-9-]+(\\.[\\p{L}0-9-]+)+(:[0-9]{1,5})?([/?#].*)?$")
+    // 裸域名可带 user:pass@ 前缀（唐门猫源常整段复制时丢 scheme），一并认。
+    // 主机标签允许下划线（NAS/机场域名），单标签只认 localhost
+    // （192.168.x.x/localhost:8080 的局域网接口丢 scheme 也要能导入，
+    // 普通单词不误认成地址）。
+    private val hostLike = Regex(
+        "(?i)^([^@\\s/]+@)?([\\p{L}0-9_-]+(\\.[\\p{L}0-9_-]+)+|localhost)(:[0-9]{1,5})?([/?#].*)?$")
     private val knownExtension = Regex(
         "(?i)\\.(json|png|jpe?g|gif|webp|txt|m3u8?|xml|py|js|jar)(?![A-Za-z0-9])")
 
@@ -96,8 +100,11 @@ object SubscriptionUrls {
             } else { host = hostPort; port = "" }
         }
         if (scheme in setOf("http", "https") && host.isBlank()) return null
-        if (port.isNotEmpty()) {
-            val portNumber = port.removePrefix(":").toIntOrNull()
+        // https://host:/path 的空端口（部分配置生成器产物）按无端口
+        // 处理，旧版 toIntOrNull 为 null 直接判无效地址。
+        val effectivePort = if (port == ":") "" else port
+        if (effectivePort.isNotEmpty()) {
+            val portNumber = effectivePort.removePrefix(":").toIntOrNull()
             if (portNumber == null || portNumber !in 1..65535) return null
         }
         val asciiHost = when {
@@ -107,8 +114,9 @@ object SubscriptionUrls {
         }
         return buildString {
             append(scheme).append("://")
-            if (userInfo.isNotEmpty()) append(encodeLoose(userInfo)).append('@')
-            append(asciiHost).append(port)
+            // userinfo 里的 @ 必须编码，否则拆凭据时 host 边界错位、密码被截断。
+            if (userInfo.isNotEmpty()) append(encodeLoose(userInfo).replace("@", "%40")).append('@')
+            append(asciiHost).append(effectivePort)
             append(encodeLoose(path))
             if (query.isNotEmpty()) append('?').append(encodeLoose(query))
             if (fragment.isNotEmpty()) append('#').append(encodeLoose(fragment))
@@ -117,8 +125,15 @@ object SubscriptionUrls {
 
     fun isHttp(raw: String): Boolean {
         val normalized = normalize(raw) ?: return false
-        val uri = runCatching { URI(normalized) }.getOrNull() ?: return false
-        return uri.scheme in setOf("http", "https") && !uri.host.isNullOrBlank()
+        if (!normalized.startsWith("http://") && !normalized.startsWith("https://")) return false
+        // 不用 URI.host 判定：下划线主机名（my_host.local、部分 NAS/机场域名）
+        // URI 返回 null，但 OkHttp/浏览器都能连，旧判定把这类接口直接拒了。
+        val authority = normalized.substringAfter("://")
+            .substringBefore('/').substringBefore('?').substringBefore('#')
+        val hostPort = authority.substringAfterLast('@')
+        val host = if (hostPort.startsWith("[")) hostPort.substringBefore(']')
+            else hostPort.substringBeforeLast(':')
+        return host.isNotBlank()
     }
 
     private fun asciiHost(host: String): String? {
@@ -146,7 +161,9 @@ object SubscriptionUrls {
                 c == '%' && i + 2 < value.length && value[i + 1].isHex() && value[i + 2].isHex() -> {
                     out.append(value, i, i + 3); i += 3
                 }
-                c.code in 33..126 && c !in "<>\"^`{|}\\" -> { out.append(c); i++ }
+                // [ ] 在路径/查询里 URI 非法（?a[]=1 的接口此前 normalize 后
+                // URI() 直接抛错被判无效地址），编码后服务端解码等价。
+                c.code in 33..126 && c !in "<>\"^`{|}\\[]" -> { out.append(c); i++ }
                 else -> {
                     // 按码点编码，避免代理对被拆开
                     val codePoint = Character.codePointAt(value, i)

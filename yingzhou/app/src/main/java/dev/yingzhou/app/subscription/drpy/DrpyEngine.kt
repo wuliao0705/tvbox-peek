@@ -164,7 +164,9 @@ class DrpyEngine(
         val listsRaw = propString(obj, "lists")
         val tabNames: List<String> = if (tabsRaw.isBlank()) listOf("播放") else {
             val spec = DrpyRules.parseField(tabsRaw)
-            selectAll(doc, spec.selector).map { extract(it, spec, pageUrl) }
+            // 已选中的就是线路节点本身，取其文本/属性；再拿全选择器去
+            // 节点子孙里找（如 .tabs a 找 a 的子孙）必然为空、只剩一条线。
+            selectAll(doc, spec.selector).map { extractSelected(it, spec) }
                 .filter { it.isNotBlank() }.ifEmpty { listOf("播放") }
         }
         val groups = tabNames.mapIndexed { index, name ->
@@ -172,8 +174,13 @@ class DrpyEngine(
             val spec = DrpyRules.parseField(selector)
             val episodes = if (listsRaw.isBlank()) emptyList() else
                 selectAll(doc, spec.selector).mapNotNull { el ->
+                    // 剧集节点同理：href 缺省时取节点自身属性（如 &&data-href），
+                    // 文本型规格不拿集名冒充链接。
                     val link = DrpyRules.resolve(pageUrl,
-                        el.attr("href").ifBlank { extract(el, spec, pageUrl) })
+                        el.attr("href").ifBlank {
+                            if (spec.attr.equals("Text", true)) ""
+                            else extractSelected(el, spec)
+                        })
                     val epName = el.text().trim().ifBlank { "第${index + 1}集" }
                     if (link.isBlank()) null else "$epName$${'$'}$link"
                 }
@@ -297,6 +304,13 @@ class DrpyEngine(
         if (selector.isBlank()) return listOf(root)
         // drpy 选择器偶带 :eq(n) 后缀段（jsoup 原生支持），直接交给 jsoup。
         return runCatching { root.select(selector).toList() }.getOrDefault(emptyList())
+    }
+
+    /** 已被选择器选中的节点本身取值（线路名/剧集属性），不再向下找子孙。 */
+    private fun extractSelected(el: Element, spec: DrpyRules.FieldSpec): String = when {
+        spec.attr.equals("Text", true) -> el.text().trim()
+        spec.attr.equals("Html", true) -> el.html()
+        else -> el.attr(spec.attr).trim()
     }
 
     private fun extract(root: Element, spec: DrpyRules.FieldSpec, pageUrl: String): String {

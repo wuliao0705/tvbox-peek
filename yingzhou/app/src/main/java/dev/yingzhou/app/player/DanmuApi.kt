@@ -19,7 +19,7 @@ import java.net.URLEncoder
 object DanmuApi {
 
     /** 本机 danmu-api-android 默认地址：未配置时播放页以此兜底尝试，
-     *  设置页一键连接也填它。不推荐/不预置任何公共实例。 */
+     *  不推荐/不预置任何公共实例。 */
     const val LOCAL_BASE = "http://127.0.0.1:9321"
 
     data class Candidate(val name: String, val url: String, val score: Int = 0)

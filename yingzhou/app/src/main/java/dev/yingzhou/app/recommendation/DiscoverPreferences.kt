@@ -51,6 +51,15 @@ class DiscoverPreferences(context: Context) {
             proxy2ImageBase = prefs.getStringSafe("proxy2ImageBase", "").orEmpty(),
             customApiBase = prefs.getStringSafe("customApiBase", "").orEmpty()
                 .ifBlank { if (proxy == TmdbProxy.CUSTOM) storedApi else "" },
+            ratingSource = RatingSource.of(prefs.getStringSafe("ratingSource", null)),
+            language = TmdbLanguage.of(prefs.getStringSafe("language", null)),
+            enhance = TmdbEnhanceToggles(
+                poster = prefs.getBooleanSafe("enhPoster", true),
+                backdrop = prefs.getBooleanSafe("enhBackdrop", true),
+                stills = prefs.getBooleanSafe("enhStills", true),
+                trailer = prefs.getBooleanSafe("enhTrailer", true),
+                cast = prefs.getBooleanSafe("enhCast", true),
+            ),
             customImageBase = prefs.getStringSafe("customImageBase", "").orEmpty()
                 .ifBlank {
                     if (proxy == TmdbProxy.CUSTOM &&
@@ -99,6 +108,13 @@ class DiscoverPreferences(context: Context) {
             .putString("proxy2ImageBase", synced.proxy2ImageBase)
             .putString("customApiBase", synced.customApiBase)
             .putString("customImageBase", synced.customImageBase)
+            .putString("ratingSource", synced.ratingSource.name)
+            .putString("language", synced.language.name)
+            .putBoolean("enhPoster", synced.enhance.poster)
+            .putBoolean("enhBackdrop", synced.enhance.backdrop)
+            .putBoolean("enhStills", synced.enhance.stills)
+            .putBoolean("enhTrailer", synced.enhance.trailer)
+            .putBoolean("enhCast", synced.enhance.cast)
             .apply()
         cachedConfig = synced.copy(token = config.token.trim())
     }
@@ -140,6 +156,27 @@ class DiscoverPreferences(context: Context) {
     fun writeStyle(style: TmdbStyle) {
         prefs.edit().putString("style", style.name).apply()
         cachedConfig = cachedConfig?.copy(style = style)
+    }
+
+    /** 评分来源/资料语言/增强开关即时落盘（同 writeStyle 口径）。 */
+    fun writeRatingSource(value: RatingSource) {
+        prefs.edit().putString("ratingSource", value.name).apply()
+        cachedConfig = cachedConfig?.copy(ratingSource = value)
+    }
+
+    fun writeLanguage(value: TmdbLanguage) {
+        prefs.edit().putString("language", value.name).apply()
+        cachedConfig = cachedConfig?.copy(language = value)
+    }
+
+    fun writeEnhance(value: TmdbEnhanceToggles) {
+        prefs.edit()
+            .putBoolean("enhPoster", value.poster)
+            .putBoolean("enhBackdrop", value.backdrop)
+            .putBoolean("enhStills", value.stills)
+            .putBoolean("enhTrailer", value.trailer)
+            .putBoolean("enhCast", value.cast).apply()
+        cachedConfig = cachedConfig?.copy(enhance = value)
     }
 
     /** 是否已保存 Token（只报有无，永不回显内容）。 */

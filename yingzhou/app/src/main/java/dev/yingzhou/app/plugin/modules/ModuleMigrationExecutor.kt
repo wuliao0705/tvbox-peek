@@ -35,25 +35,6 @@ enum class ModuleMigrationStatus {
     /** 切指针后出问题且备份校验不过：未覆盖任何数据，需人工处理。 */
     RESTORE_FAILED,
 
-    /**
-     * 观察期口径：期望迁入的每条记录都还在（完整身份按去重键、
-     * 不完整身份按 recordId），且有进度的进度不丢；观察期用户新增
-     * 记录不算核对失败（与切指针前的严格等量核对区分）。
-     */
-    private fun containsAllMigrated(
-        expected: List<UserAssetRecord>,
-        active: List<UserAssetRecord>,
-    ): Boolean {
-        fun keyOf(r: UserAssetRecord): String =
-            if (r.identity.isComplete) r.identity.dedupeKey(r.collection)
-            else "record|${r.recordId}"
-        val activeByKey = active.associateBy { keyOf(it) }
-        return expected.all { want ->
-            val got = activeByKey[keyOf(want)] ?: return@all false
-            want.progressRef.isBlank() || got.progressRef.isNotBlank()
-        }
-    }
-
     /** 盘点校验不过（模块/集合对不上等）：备份与暂存都没写，数据未触碰。 */
     ABORTED_BEFORE_TOUCH,
 

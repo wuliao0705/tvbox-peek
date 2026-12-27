@@ -49,6 +49,8 @@ object AppGraph {
                 dev.yingzhou.app.player.advanced.PlaybackUpgradeFlags.sync(
                     dev.yingzhou.app.player.advanced.PlaybackAdvancedPreferences(app).read())
             }
+            // 徽章设置同步进程内状态，冷启动徽章渲染即按用户设置。
+            runCatching { dev.yingzhou.app.data.BadgeSettingsStore(app).read() }
             sourcesDir = File(app.filesDir, "sources")
             cacheDir = File(app.filesDir, "spider_cache")
             // 优化56 路C：mkdirs 是主线程磁盘 IO，冷启动首帧用不到
@@ -70,19 +72,6 @@ object AppGraph {
                 python = pythonRepo,
                 bridge = pythonBridge,
             )
-            // 接口/站点插件：内置种子（当前为空表）+ 启用集同步进订阅仓，
-            // 停用/卸载残留摘除。后台执行，失败不阻断启动，进插件中心可重试。
-            kotlin.concurrent.thread(name = "yz-interface-plugin-sync", isDaemon = true) {
-                runCatching {
-                    val store = dev.yingzhou.app.plugin.PluginStore(app)
-                    dev.yingzhou.app.plugin.BuiltinInterfacePlugins.seed(
-                        store, BuildConfig.VERSION_NAME)
-                    kotlinx.coroutines.runBlocking {
-                        dev.yingzhou.app.plugin.InterfacePluginBridge.sync(
-                            store, content.subscriptions)
-                    }
-                }
-            }
             initialized = true
         }
     }

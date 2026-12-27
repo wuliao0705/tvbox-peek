@@ -20,7 +20,8 @@ fun KernelVideoSurface(kernel: VideoKernel, modifier: Modifier = Modifier,
     transparentShutter: Boolean = false) {
     key(kernel) {
         AndroidView(modifier = modifier, factory = { context ->
-            (android.view.LayoutInflater.from(context).inflate(dev.yingzhou.app.R.layout.yingzhou_video_surface, null, false) as PlayerView).apply {
+            (android.view.LayoutInflater.from(context).inflate(dev.yingzhou.app.R.layout.yingzhou_video_surface, null, false) as? PlayerView
+                ?: PlayerView(context)).apply {
                 useController = false
                 player = kernel.exoPlayer()
                 this.resizeMode = resizeMode

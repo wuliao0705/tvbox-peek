@@ -51,10 +51,24 @@ fun <T> mergeSearchHits(hits: List<SearchHit<T>>): List<MergedSearchHit<T>> {
         if (old == null || hit.richness > old.richness) byId[key] = hit
     }
     val deduped = byId.values.toList()
+    // 无作者命中（不少源搜索结果不带作者）：同名下只有一个明确作者时并入该组，
+    // 否则同书会因一条缺作者重复出现；同名多作者并存时无作者条单独成组，
+    // 不猜归属、避免同名不同书误并。
+    val authorsByTitle = deduped.groupBy({ normIdentity(it.name) },
+        { normIdentity(it.author) })
+        .mapValues { (_, authors) -> authors.filter { it.isNotEmpty() }.distinct() }
     val groups = linkedMapOf<String, MutableList<SearchHit<T>>>()
     var anonymous = 0
     for (hit in deduped) {
-        val key = mergedBookKey(hit.name, hit.author) ?: "anon:${anonymous++}"
+        val title = normIdentity(hit.name)
+        val key = when {
+            title.isEmpty() -> "anon:${anonymous++}"
+            normIdentity(hit.author).isNotEmpty() -> mergedBookKey(hit.name, hit.author)!!
+            // 全无作者信息时按书名合并（旧口径）；恰一个明确作者时并入该组。
+            (authorsByTitle[title]?.size ?: 0) <= 1 ->
+                "$title|${authorsByTitle[title]?.singleOrNull().orEmpty()}"
+            else -> "anon:${anonymous++}"
+        }
         groups.getOrPut(key) { mutableListOf() } += hit
     }
     return groups.values.map { group ->

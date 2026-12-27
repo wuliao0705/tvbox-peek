@@ -7,7 +7,7 @@ package dev.yingzhou.app.music
  * - MusicFree 插件（CommonJS，module.exports {platform,search,getMediaSource,getLyric...}）
  * - 洛雪 LX 音源脚本（注释头 @name/@author/@version，lx.on('request') 协议）
  * 及洛雪 musicSdk 平台模块（kw/kg/tx/wy/mg/bd/xm）。
- * 只导入用户自备脚本、只播公开免费内容，不内置侵权音源、不绕付费。
+ * 内置只接公开免费实时源（Audius/Openverse），不内置侵权音源、不绕付费。
  */
 data class MusicSong(
     val id: String,
@@ -348,12 +348,12 @@ object MusicErrorHumanizer {
             "直链已失效" in text ->
                 "播放地址已过期，正在换源重试；仍失败请换音源"
             "加载失败" in text ->
-                "音源脚本加载失败，去底栏「我的」页音源管理检查这条音源或重新导入"
+                "音源脚本加载失败，去「我的 → 音源专区」检查这条音源或重新导入"
             "未注册" in text || "handler" in low || "not registered" in low ->
                 "音源还没准备好（远程配置未就绪），等几秒重试或换一条音源"
             "不支持" in text && "平台" in text -> text
             "没有可用的取链音源" in text || "请在音源管理导入" in text ->
-                "还没有可用的取链音源，去底栏「我的」页音源管理导入洛雪 / MusicFree 音源"
+                "还没有可用的取链音源，去「我的 → 音源专区」导入洛雪 / MusicFree 音源"
             "error_" in low || "playback" in low ->
                 "播放器没能播出这条地址（格式或网络问题），换一首或换音源试试"
             "unknownhost" in low || "unable to resolve" in low ||

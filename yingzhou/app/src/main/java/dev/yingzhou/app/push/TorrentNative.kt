@@ -20,6 +20,7 @@ class TorrentLease private constructor(
 ) : AutoCloseable {
     @Volatile var closed = false; private set
     private val servers = mutableListOf<TorrentRangeServer>()
+    private val serverByFile = mutableMapOf<Int, TorrentRangeServer>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var statusJob: Job? = null
     private var deadlineWindow: IntRange = IntRange.EMPTY
@@ -65,13 +66,14 @@ class TorrentLease private constructor(
         TorrentNative.call(handle, "setFlags", TorrentNative.constant("TorrentFlags", "SEQUENTIAL_DOWNLOAD"))
         TorrentNative.call(handle, "unsetFlags", TorrentNative.constant("TorrentFlags", "UPLOAD_MODE"))
         TorrentNative.call(handle, "resume")
+        // 头部窗口立即 time-critical：首片不等 rarest-first 排队。
+        prioritizeWindow((file.offset / pieceLength).toInt())
         // 预取尾部 piece：mp4 的 moov 常在文件尾，ExoPlayer 开播先读尾部索引。
         if (file.size > pieceLength) {
             val tailPiece = ((file.offset + file.size - 1) / pieceLength).toInt()
             runCatching { TorrentNative.call(handle, "setPieceDeadline", tailPiece, 0) }
         }
-        runCatching { TorrentNative.call(handle, "forceReannounce") }
-        runCatching { TorrentNative.call(handle, "forceDHTAnnounce") }
+        announceNow()
         val url = serve(file)
         startStatusPolling()
         return url
@@ -85,16 +87,28 @@ class TorrentLease private constructor(
     }
 
     private fun serve(file: TorrentMedia): String {
+        // 同文件重复 select（首片超时再点播放）复用同一 Range 服务与 URL，
+        // 不再每点一次多开一个端口泄漏旧服务。
+        serverByFile[file.index]?.let { return it.url }
         val path = File(directory, file.name).canonicalFile
         require(path.path.startsWith(directory.canonicalPath + File.separator)) { "种子文件路径无效" }
-        return TorrentRangeServer(this, file, path).also { servers += it }.url
+        return TorrentRangeServer(this, file, path)
+            .also { servers += it; serverByFile[file.index] = it }.url
+    }
+
+    /** tracker + DHT 立即重新宣告找 peer（0 连接时靠它破局）。 */
+    fun announceNow() {
+        runCatching { TorrentNative.call(handle, "forceReannounce") }
+        runCatching { TorrentNative.call(handle, "forceDHTAnnounce") }
     }
 
     /**
      * 优先下载请求位置的 piece 窗口（当前片立即、后续片递增期限），
      * seek 时清掉旧窗口 deadline，避免旧位置继续抢带宽。永不暴露未校验字节。
      */
-    fun awaitPiece(absoluteOffset: Long, timeoutMs: Long = 18_000) {
+        // 默认 15 秒 < ExoPlayer 20 秒读超时：等不到先回 503 让播放器
+    // 重试请求，而不是拖到读超时把连接打成网络错误。
+    fun awaitPiece(absoluteOffset: Long, timeoutMs: Long = 15_000) {
         val piece = (absoluteOffset / pieceLength).toInt()
         prioritizeWindow(piece)
         val end = System.nanoTime() + timeoutMs * 1_000_000
@@ -141,8 +155,17 @@ class TorrentLease private constructor(
     private fun startStatusPolling() {
         if (statusJob?.isActive == true) return
         statusJob = scope.launch {
+            var lastAnnounceMs = 0L
             while (!closed) {
-                TorrentStatusBus.publish(progressText())
+                val st = status()
+                TorrentStatusBus.publish(st.text())
+                // 播放中掉到 0 连接：每 15 秒 tracker+DHT 重新宣告，
+                // 不干等 libtorrent 自己的长周期 announce。
+                val now = System.currentTimeMillis()
+                if (st.peers == 0 && !st.finished && now - lastAnnounceMs >= 15_000) {
+                    lastAnnounceMs = now
+                    announceNow()
+                }
                 delay(1_000)
             }
         }
@@ -159,16 +182,35 @@ class TorrentLease private constructor(
         else runCatching { TorrentCacheManager.evict(directory.parentFile!!, activeDirs.toSet()) }
     }
 
-    suspend fun awaitReady(offset: Long, progress: (String) -> Unit) = withTimeout(18_000) {
+    /**
+     * 等首片：最多 60 秒（弱种首片常超 18 秒），期间每 15 秒重新宣告。
+     * 超时抛与 PushPlayViewModel 约定的 IllegalStateException，
+     * 上层保留会话再点继续等；旧版 withTimeout 抛
+     * TimeoutCancellationException 被当成请求超时把整个会话杀掉。
+     */
+    suspend fun awaitReady(offset: Long, progress: (String) -> Unit) {
         val piece = (offset / pieceLength).toInt()
         prioritizeWindow(piece)
+        announceNow()
+        val deadlineMs = System.currentTimeMillis() + FIRST_PIECE_TIMEOUT_MS
+        var lastAnnounceMs = System.currentTimeMillis()
         while (!closed && TorrentNative.call(handle, "havePiece", piece) != true) {
-            ensureActive(); progress(progressText()); delay(250)
+            ensureActive()
+            val now = System.currentTimeMillis()
+            if (now >= deadlineMs)
+                throw IllegalStateException("等待下载片段超时，当前资源可能没有可用做种者")
+            if (now - lastAnnounceMs >= 15_000) {
+                lastAnnounceMs = now
+                announceNow()
+            }
+            progress(progressText())
+            delay(250)
         }
         check(!closed) { "磁力会话已停止" }
     }
 
     companion object {
+        const val FIRST_PIECE_TIMEOUT_MS = 60_000L
         private val MEDIA_EXT = Regex("(?i)\\.(mp4|mkv|m4v|webm|mov|ts|m2ts|mp3|m4a|aac|flac|ogg|wav)$")
         private val SUBTITLE_EXT = Regex("(?i)\\.(srt|ass|ssa|vtt|sub|smi)$")
         private val activeDirs: MutableSet<String> = ConcurrentHashMap.newKeySet()
@@ -202,9 +244,12 @@ class TorrentLease private constructor(
                     hash = TorrentNative.call(TorrentNative.call(params, "getInfoHashes")!!, "getBest")!!
                     val claimed = claimDir(root, magnet.cacheKey)
                     dir = claimed.first; keep = claimed.second
-                    // 不再带 UPLOAD_MODE：它会让 torrent 不请求数据，元数据交换也受影响。
-                    val flags = TorrentNative.constant("TorrentFlags", "SEQUENTIAL_DOWNLOAD")
-                    TorrentNative.call(manager, "download", enriched, dir, flags)
+                    // libtorrent4j 2.1.0-39 的 SessionManager 只有
+                    // download(String, File) 两参重载，没有带 flags 的
+                    // 三参版：旧代码传三参反射必抛 NoSuchElementException，
+                    // 所有磁力在找 peer 前就死了。顺序下载改在拿到
+                    // handle 后 setFlags（select 里也会再设）。
+                    TorrentNative.call(manager, "download", enriched, dir)
                     progress("正在查找做种者与文件列表（tracker+DHT，最多 120 秒）…")
                     info = awaitMetadata(manager, hash, progress)
                 } else {
@@ -213,7 +258,15 @@ class TorrentLease private constructor(
                     info = try { TorrentNative.create("TorrentInfo", torrentFile) } catch (e: Throwable) {
                         throw IllegalArgumentException("种子文件损坏或不是有效的 .torrent", e)
                     }
-                    hash = TorrentNative.call(info, "infoHash")!!
+                    // infoHash()/infoHashes() 返回 InfoHash 容器，
+                    // SessionManager.find 只认 Sha1Hash：取 getBest()，
+                    // 直接传容器反射匹配不上、8 秒后假超时。
+                    hash = runCatching {
+                        TorrentNative.call(TorrentNative.call(info, "infoHashes")!!, "getBest")!!
+                    }.getOrElse {
+                        val ih = TorrentNative.call(info, "infoHash")!!
+                        runCatching { TorrentNative.call(ih, "getBest")!! }.getOrDefault(ih)
+                    }
                     val claimed = claimDir(root, sanitize(hash.toString()))
                     dir = claimed.first; keep = claimed.second
                     TorrentNative.call(manager, "download", info, dir)
@@ -223,10 +276,24 @@ class TorrentLease private constructor(
                     while (h == null) { ensureActive(); val candidate = TorrentNative.call(manager, "find", hash)
                         if (candidate != null && TorrentNative.call(candidate, "isValid") == true) h = candidate else delay(100) }; h
                 }
-                // .torrent 自带 tracker 可能已失效，补公共 tracker 提高找 peer 成功率。
-                if (magnet == null) MagnetLink.PUBLIC_TRACKERS.forEach {
-                    runCatching { TorrentNative.call(handle, "addTracker", it) }
+                // 顺序下载在 handle 上设（download 两参版带不了 flags）。
+                runCatching {
+                    TorrentNative.call(handle, "setFlags",
+                        TorrentNative.constant("TorrentFlags", "SEQUENTIAL_DOWNLOAD"))
                 }
+                // .torrent 自带 tracker 可能已失效，补公共 tracker 提高找 peer 成功率。
+                // TorrentHandle.addTracker 只认 AnnounceEntry，传 String
+                // 反射匹配不上被 runCatching 吞掉、tracker 从没加上过。
+                if (magnet == null) MagnetLink.PUBLIC_TRACKERS.forEach { tracker ->
+                    runCatching {
+                        val entry = TorrentNative.create("AnnounceEntry", tracker)
+                        TorrentNative.call(handle, "addTracker", entry)
+                    }.recoverCatching {
+                        TorrentNative.call(handle, "addTracker", tracker)
+                    }
+                }
+                runCatching { TorrentNative.call(handle, "forceReannounce") }
+                runCatching { TorrentNative.call(handle, "forceDHTAnnounce") }
                 TorrentLease(manager, info, handle, dir!!, keep).also { lease ->
                     require(lease.files.isNotEmpty()) { "种子中没有可播放的视频或音频文件" }
                     // 选文件前全 IGNORE：否则用户还在挑文件时整个种子所有文件
@@ -258,37 +325,40 @@ class TorrentLease private constructor(
          * 任一失败回退默认 start()，绝不因设置失败挡住磁力。
          */
         private fun startSession(manager: Any) {
-            val started = runCatching {
-                val pack = TorrentNative.create("SettingsPack")
-                listOf("setEnableDht", "enableDht").forEach {
-                    runCatching { TorrentNative.call(pack, it, true) }
+            // 2.1.0-39：SessionManager.start 只认 SessionParams，
+            // 没有 start(SettingsPack)；旧代码传 pack 反射失败后回退
+            // 默认 start()，DHT/连接数/引导节点设置从没生效过。
+            // SettingsPack 真实方法：setEnableDht/setEnableLsd/
+            // connectionsLimit/activeDownloads/activeLimit/
+            // setDhtBootstrapNodes（无 setEnableUpnp/NatPmp，
+            // UPnP/NAT-PMP 默认即开，不用设）。
+            val pack = runCatching {
+                TorrentNative.create("SettingsPack").also { p ->
+                    runCatching { TorrentNative.call(p, "setEnableDht", true) }
+                    runCatching { TorrentNative.call(p, "setEnableLsd", true) }
+                    runCatching { TorrentNative.call(p, "connectionsLimit", 300) }
+                    runCatching { TorrentNative.call(p, "activeDownloads", 8) }
+                    runCatching { TorrentNative.call(p, "activeLimit", 16) }
+                    runCatching {
+                        TorrentNative.call(p, "setDhtBootstrapNodes",
+                            "router.bittorrent.com:6881,router.utorrent.com:6881," +
+                                "dht.transmissionbt.com:6881,dht.aelitis.com:6881," +
+                                "router.bitcomet.com:6881")
+                    }
                 }
-                listOf("setEnableLsd", "enableLsd", "setEnableUpnp", "enableUpnp",
-                    "setEnableNatPmp", "enableNatPmp").forEach {
-                    runCatching { TorrentNative.call(pack, it, true) }
-                }
-                // 多 peer 提速：连接数与活跃下载放宽（best-effort，版本不支持即跳过）。
-                listOf("setConnectionsLimit" to 300, "connectionsLimit" to 300,
-                    "setActiveDownloads" to 8, "activeDownloads" to 8,
-                    "setActiveLimit" to 16, "activeLimit" to 16).forEach { (name, value) ->
-                    runCatching { TorrentNative.call(pack, name, value) }
-                }
-                val bootstrap = "router.bittorrent.com:6881,router.utorrent.com:6881," +
-                    "dht.transmissionbt.com:6881,dht.aelitis.com:6881,router.bitcomet.com:6881"
-                listOf("setDhtBootstrapNodes", "dhtBootstrapNodes").forEach {
-                    runCatching { TorrentNative.call(pack, it, bootstrap) }
-                }
-                TorrentNative.call(manager, "start", pack)
+            }.getOrNull()
+            val started = pack != null && runCatching {
+                val params = TorrentNative.create("SessionParams", pack)
+                TorrentNative.call(manager, "start", params)
             }.isSuccess
-            if (!started) TorrentNative.call(manager, "start")
-            // DHT 引导节点再补一遍（部分版本只有 SessionManager 入口）。
-            listOf("router.bittorrent.com" to 6881, "router.utorrent.com" to 6881,
-                "dht.transmissionbt.com" to 6881).forEach { (host, port) ->
-                runCatching {
-                    val pair = TorrentNative.create("Pair", host, port)
-                    TorrentNative.call(manager, "addDhtNode", pair)
+            if (!started) {
+                TorrentNative.call(manager, "start")
+                if (pack != null) runCatching {
+                    TorrentNative.call(manager, "applySettings", pack)
                 }
             }
+            runCatching { TorrentNative.call(manager, "startDht") }
+            runCatching { TorrentNative.call(manager, "maxConnections", 300) }
         }
 
         /**

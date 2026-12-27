@@ -117,6 +117,9 @@ class HaikuoSandboxGate(
          */
         fun scanRuleText(ruleText: String): List<String> {
             val hits = mutableListOf<String>()
+            // java: 只认桥调用形态 java:com.xxx.，标题/链接里的 java: 字样不误杀
+            if (Regex("java:[A-Za-z_][\\w.]*\\.").containsMatchIn(ruleText))
+                hits += "Java 桥调用（java:）"
             for ((needle, label) in FORBIDDEN_PATTERNS) {
                 if (needle in ruleText) hits += label
             }
@@ -124,13 +127,12 @@ class HaikuoSandboxGate(
         }
 
         private val FORBIDDEN_PATTERNS = listOf(
-            "java:" to "Java 桥调用（java:）",
             "Packages." to "Java 桥调用（Packages）",
             "Class.forName" to "反射加载类（Class.forName）",
             "getClassLoader" to "类加载器访问（getClassLoader）",
             "DexClassLoader" to "动态加载 dex（DexClassLoader）",
-            "getVar(" to "海阔全局变量（getVar）",
-            "putVar(" to "海阔全局变量（putVar）",
+            // getVar/putVar 不在此列：引擎已实现为每小程序独立变量存储，
+            // 导入层再拦会把大量正常规则误杀（2026-12-26 审查修复）。
         )
     }
 }

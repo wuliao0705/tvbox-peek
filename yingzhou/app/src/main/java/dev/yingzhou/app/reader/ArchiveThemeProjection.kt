@@ -19,8 +19,9 @@ import java.util.Locale
 // 白字、空书架黑字深底）。进阅读前把映舟当前活动主题的日/夜两套
 // ColorScheme（与 Theme.kt 根主题同一口径：yingzhouThemeColorScheme
 // + applyAccentColorScheme，customLight/customDark 同样解码）整套
-// 写入 Archive 键，旧背景图残留一并清掉（壁纸 App 内已禁用，阅读
-// 不带旧图）。键名/类型按 archive PreferKey 与 ThemeConfig.applyConfig
+// 写入 Archive 键。映舟当前壁纸同步到阅读书架/发现/书源等主页面
+// 背景（Archive backgroundImage 通道）；正文 Activity 本身 imageBg=false，
+// 恒纯色纸面，不吃这张图。书籍详情/面板旧图残留仍清掉。键名/类型按 archive PreferKey 与 ThemeConfig.applyConfig
 // 核实：colorPrimary 系（含 Night）是 Int，其余颜色是 #AARRGGBB
 // 字符串（toThemeColorIntOrNull 接受），themeMode 是字符串。
 
@@ -43,7 +44,20 @@ object ArchiveThemeProjection {
         }
         val entries = prefsEntries(
             themeMode = appearance.themeMode,
+            bottomBarStyle = if (appearance.glassEnabled) appearance.bottomBarStyle else "minimal",
+            bottomBarLabelMode = appearance.bottomBarLabelMode,
+            bottomBarIconSize = appearance.bottomBarIconSize,
+            bottomBarSelectedTile = appearance.bottomBarSelectedTile,
             hourOfDay = Calendar.getInstance().get(Calendar.HOUR_OF_DAY),
+            // 阅读壁纸开关（壁纸页「阅读页用壁纸」）：关时不带图进阅读，
+            // 书架/发现/书源回纯色；正文恒纯色不受此开关影响。
+            wallpaperPath = appearance.activeWallpaperPath
+                ?.takeIf { java.io.File(it).isFile }
+                ?.takeIf { ReaderUiPreferences(context).useAppWallpaper },
+            wallpaperOpacity = appearance.wallpaperOpacity,
+            wallpaperBlur = appearance.wallpaperBlur,
+            wallpaperScrim = appearance.wallpaperScrim,
+            blockOpacity = appearance.blockOpacity,
             light = scheme(dark = false),
             dark = scheme(dark = true)
         )
@@ -70,6 +84,17 @@ object ArchiveThemeProjection {
     internal fun prefsEntries(
         themeMode: String,
         hourOfDay: Int,
+        bottomBarStyle: String = "liquid",
+        bottomBarLabelMode: String = "icon-text",
+        bottomBarIconSize: String = "normal",
+        bottomBarSelectedTile: Boolean = true,
+        wallpaperPath: String? = null,
+        wallpaperOpacity: Float = 1f,
+        wallpaperBlur: Float = 0f,
+        wallpaperScrim: Float = 0f,
+        // 区块清晰度：有壁纸时烘进阅读卡/静默面颜色的 alpha（保底 .35
+        // 与主 App 密集面同口径），阅读区块随滑杆透出壁纸；无壁纸恒实色。
+        blockOpacity: Float = 1f,
         light: ColorScheme,
         dark: ColorScheme
     ): Map<String, Any> {
@@ -80,16 +105,34 @@ object ArchiveThemeProjection {
             "schedule" -> if (hourOfDay >= 19 || hourOfDay < 7) "2" else "1"
             else -> "0"
         }
-        // 30 底栏夜航口径：悬浮玻璃胶囊、无额外搜索钮，覆盖旧偏好残留。
+        // 阅读底栏与主界面同一逻辑：悬浮 dock、无额外搜索钮；样式/显示方式/
+        // 图标大小/选中彩色块全部跟随「底部导航栏」设计设置投影，不再恒液态。
         entries["bottomBarLayoutMode"] = "floating"
-        entries["bottomBarEffectMode"] = "glass"
+        entries["bottomBarEffectMode"] = when (bottomBarStyle) {
+            "frosted" -> "frosted"
+            "minimal" -> "solid"
+            else -> "glass"
+        }
+        entries["yzBottomBarStyle"] =
+            bottomBarStyle.takeIf { it in setOf("liquid", "frosted", "minimal") } ?: "liquid"
+        entries["yzBottomBarLabelMode"] =
+            bottomBarLabelMode.takeIf { it in setOf("icon-text", "icon", "text") } ?: "icon-text"
+        entries["yzBottomBarIconSize"] =
+            bottomBarIconSize.takeIf { it in setOf("small", "normal", "large") } ?: "normal"
+        entries["yzBottomBarSelectedTile"] = bottomBarSelectedTile
         entries["floatingBottomBarHideSearch"] = true
-        putScheme(entries, light, night = false)
-        putScheme(entries, dark, night = true)
+        putScheme(entries, light, night = false, wallpaperPath,
+            wallpaperOpacity, wallpaperBlur, wallpaperScrim, blockOpacity)
+        putScheme(entries, dark, night = true, wallpaperPath,
+            wallpaperOpacity, wallpaperBlur, wallpaperScrim, blockOpacity)
         return entries
     }
 
-    private fun putScheme(entries: MutableMap<String, Any>, scheme: ColorScheme, night: Boolean) {
+    private fun putScheme(
+        entries: MutableMap<String, Any>, scheme: ColorScheme, night: Boolean,
+        wallpaperPath: String?, wallpaperOpacity: Float,
+        wallpaperBlur: Float, wallpaperScrim: Float, blockOpacity: Float
+    ) {
         // 日间键无后缀，夜间键后缀 Night；字体色后缀 _night（PreferKey 原样）。
         val suffix = if (night) "Night" else ""
         val fontSuffix = if (night) "_night" else ""
@@ -100,14 +143,35 @@ object ArchiveThemeProjection {
         entries["colorBottomBackground$suffix"] = scheme.surface.toArgb()
         entries["ui_font_color$fontSuffix"] = scheme.onSurface.hex()
         entries["title_font_color$fontSuffix"] = scheme.onSurface.hex()
-        entries["themeCardColor$suffix"] = scheme.surface.hex()
-        entries["themeMutedColor$suffix"] = scheme.surfaceVariant.hex()
-        entries["themeSearchFieldBackgroundColor$suffix"] = scheme.surfaceVariant.hex()
-        entries["themeTabBackgroundColor$suffix"] = scheme.surfaceVariant.hex()
+        // 区块清晰度烘进卡/静默/搜索/页签面 alpha：阅读区块与主 App
+        // 同滑杆透出壁纸；无壁纸（或阅读壁纸关）恒实色不改变旧观感。
+        val blockAlpha = if (wallpaperPath == null) 1f
+            else blockOpacity.coerceIn(.35f, 1f)
+        entries["yzBlockAlpha$suffix"] = (blockAlpha * 100).toInt().coerceIn(0, 100)
+        entries["themeCardColor$suffix"] = scheme.surface.copy(alpha = blockAlpha).hex()
+        entries["themeMutedColor$suffix"] =
+            scheme.surfaceVariant.copy(alpha = blockAlpha).hex()
+        entries["themeSearchFieldBackgroundColor$suffix"] =
+            scheme.surfaceVariant.copy(alpha = blockAlpha).hex()
+        entries["themeTabBackgroundColor$suffix"] =
+            scheme.surfaceVariant.copy(alpha = blockAlpha).hex()
         entries["themeShelfColor$suffix"] = scheme.background.hex()
-        // 背景图残留清掉：键名按 PreferKey（bookInfoBackgroundImage，
-        // 不是 bookInfoBgImage），置空串与 ThemeConfig 无图时一致。
-        entries["backgroundImage$suffix"] = ""
+        // 壁纸只进阅读主页面背景：书架/发现走 MainActivity 背景层，
+        // 书源等子页走 BaseActivity decor 背景；正文 imageBg=false 纯色。
+        // 日夜处理与映舟其它页同一口径（夜间压暗+黑遮罩+至少 6 模糊，
+        // 日间白遮罩提亮），alpha/遮罩以 Int 百分比/ARGB 投影给 Archive。
+        val treatment = dev.yingzhou.app.ui.appearance.wallpaperTreatment(
+            night, wallpaperOpacity, wallpaperScrim, wallpaperBlur)
+        entries["backgroundImage$suffix"] = wallpaperPath.orEmpty()
+        entries["backgroundImage${suffix}Blurring"] =
+            if (wallpaperPath == null) 0 else treatment.blur.toInt().coerceIn(0, 25)
+        entries["backgroundImage${suffix}Crop"] = ""
+        entries["yzWallpaperAlpha$suffix"] =
+            if (wallpaperPath == null) 100 else (treatment.opacity * 100).toInt().coerceIn(0, 100)
+        entries["yzWallpaperScrim$suffix"] = if (wallpaperPath == null) 0 else
+            ((treatment.scrim * 255).toInt().coerceIn(0, 255) shl 24) or
+                if (night) 0x000000 else 0xFFFFFF
+        // 书籍详情/面板不带图，旧残留清掉。
         entries["bookInfoBackgroundImage$suffix"] = ""
         entries["panelBackgroundImage$suffix"] = ""
         entries["panelBorderColor$suffix"] = ""

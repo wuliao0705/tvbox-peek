@@ -21,10 +21,13 @@ internal class DanmakuInk {
         strokeJoin = Paint.Join.ROUND
     }
 
-    fun size(px: Float) {
+    fun size(px: Float, strokeFactor: Float = 1f) {
         fill.textSize = px
         edge.textSize = px
-        edge.strokeWidth = (px * .075f).coerceAtLeast(1f)
+        // 描边倍率 0=无描边（draw 跳过 edge），1=默认粗细，2=加倍。
+        val factor = if (strokeFactor.isFinite()) strokeFactor.coerceIn(0f, 2f) else 1f
+        edge.strokeWidth = if (factor <= 0f) 0f
+            else (px * .075f * factor).coerceAtLeast(1f)
     }
 
     fun measure(text: String) = fill.measureText(text)
@@ -45,7 +48,7 @@ internal class DanmakuInk {
         fill.alpha = alpha
         val save = canvas.save()
         canvas.translate(x, y)
-        canvas.drawText(text, 0f, 0f, edge)
+        if (edge.strokeWidth > 0f) canvas.drawText(text, 0f, 0f, edge)
         canvas.drawText(text, 0f, 0f, fill)
         canvas.restoreToCount(save)
         if (shader != null) fill.shader = null
@@ -72,10 +75,11 @@ class DanmakuView(context: Context) : View(context) {
     private var index = 0
     private var lastTime = -1L
     private var options = PlaybackDisplayOptions()
-    private var controlsVisible = false
     private var visible = false
+    // 操作控件显隐不影响弹幕：控件盖在弹幕上方，弹幕照常滚动，
+    // 不因调控件隐藏/重建（DanmakuControlRules）。
     private val enabledHere: Boolean get() = visible && player != null && comments.isNotEmpty() &&
-        options.showDanmaku && (!controlsVisible || options.danmakuBehindControls) &&
+        options.showDanmaku &&
         (options.showScrolling || options.showTop || options.showBottom)
 
     private var scheduled = false
@@ -91,10 +95,11 @@ class DanmakuView(context: Context) : View(context) {
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) {
             if (player !== this@DanmakuView.player || !enabledHere) return
+            // 拖进度/切倍速/暂停播放都不重建弹幕：只重绘一帧，
+            // 大幅跳变由 onDraw 按新位置内存重定位索引（不重拉数据）；
+            // 换集由 submit(新弹幕) 重排，不靠媒体切换事件清屏。
             if (events.contains(Player.EVENT_POSITION_DISCONTINUITY) ||
-                events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) {
-                restart()
-            } else if (events.contains(Player.EVENT_IS_PLAYING_CHANGED) ||
+                events.contains(Player.EVENT_IS_PLAYING_CHANGED) ||
                 events.contains(Player.EVENT_PLAYBACK_PARAMETERS_CHANGED)) {
                 cancelTick()
                 invalidate()
@@ -131,29 +136,35 @@ class DanmakuView(context: Context) : View(context) {
         restart()
     }
 
+    /**
+     * [controls] 为旧调用兼容参数：控件显隐不影响弹幕，直接忽略，
+     * 调控件不隐藏、不重建、不重拉弹幕。
+     */
     fun configure(value: PlaybackDisplayOptions, controls: Boolean = false) {
         val prev = options
-        if (prev == value && controls == controlsVisible) return
-        val wasEnabled = enabledHere
-        controlsVisible = controls
-        options = value
-        if (wasEnabled != enabledHere) return restart()
-        if (!enabledHere) return
-        if (prev.danmakuTextSp != value.danmakuTextSp || prev.danmakuArea != value.danmakuArea ||
-            prev.danmakuSpeed != value.danmakuSpeed || prev.danmakuDensity != value.danmakuDensity ||
-            prev.showScrolling != value.showScrolling || prev.showTop != value.showTop ||
-            prev.showBottom != value.showBottom || prev.filterDuplicates != value.filterDuplicates) {
-            return restart()
+        when (DanmakuControlRules.configureAction(prev, value)) {
+            DanmakuControlRules.ConfigureAction.IGNORE -> return
+            DanmakuControlRules.ConfigureAction.RESTART -> {
+                options = value
+                restart()
+            }
+            DanmakuControlRules.ConfigureAction.APPLY_IN_PLACE -> {
+                options = value
+                if (!enabledHere) return
+                // 类型开关关掉的在飞弹幕立即撤下，其余原地保留；
+                // 速度/透明度/区域/密度在 onDraw 实时读取，不重排。
+                active.removeAll { !DanmakuControlRules.flightVisible(it.comment.mode, value) }
+                if (prev.danmakuColorMode != value.danmakuColorMode ||
+                    prev.danmakuGradientStart != value.danmakuGradientStart ||
+                    prev.danmakuGradientEnd != value.danmakuGradientEnd) {
+                    active.forEach { it.shader = ink.gradient(it.width, value) }
+                }
+                invalidate()
+            }
         }
-        // Recolor in flight without replaying the timeline or remeasuring text.
-        if (prev.danmakuColorMode != value.danmakuColorMode || prev.danmakuGradientStart != value.danmakuGradientStart ||
-            prev.danmakuGradientEnd != value.danmakuGradientEnd) {
-            active.forEach { it.shader = ink.gradient(it.width, value) }
-        } else if (prev.danmakuColor == value.danmakuColor && prev.danmakuOpacity == value.danmakuOpacity) return
-        if (active.isNotEmpty()) invalidate()
     }
 
-    fun showComments(value: Boolean) { configure(options.copy(showDanmaku = value), controlsVisible) }
+    fun showComments(value: Boolean) { configure(options.copy(showDanmaku = value)) }
 
     private fun restart() {
         cancelTick()
@@ -181,11 +192,11 @@ class DanmakuView(context: Context) : View(context) {
         if (!enabledHere || width <= 0 || height <= 0) return
         val playback = player ?: return
         val now = playback.currentPosition
-        if (lastTime < 0 || now < lastTime - 250 || now - lastTime > 2000) reset(now)
+        if (DanmakuControlRules.shouldRelocate(lastTime, now)) reset(now)
         lastTime = now
         val lifespan = (8000 / options.danmakuSpeed).toLong().coerceAtLeast(1L)
         val px = options.danmakuTextSp * resources.displayMetrics.scaledDensity
-        ink.size(px)
+        ink.size(px, options.danmakuStroke)
         val lineHeight = px * 1.4f
         val areaHeight = height * options.danmakuArea
         val lanes = (areaHeight / lineHeight).toInt().coerceIn(1, laneFlights.size)

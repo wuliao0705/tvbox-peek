@@ -30,11 +30,27 @@ object DataBackup {
         val glassEnabled: Boolean = true,
         val blindRatingEnabled: Boolean = false,
         val hiddenNav: List<String> = emptyList(),
+        val navOrder: List<String> = emptyList(),
         val autoSwitchSource: Boolean = true,
         val adFilter: Boolean = true,
         val backgroundPlay: Boolean = false,
         val subtitleSizeSp: Float = 18f,
         val searchHistory: List<String> = emptyList(),
+        // 外观补全（2026-12-26）：壁纸参数/主界面背景/区块清晰度/底栏
+        // 设计/自定义配色/阅读壁纸。此前备份恢复后这些全回默认。
+        // 可空 = 旧备份无此字段，恢复时不覆盖当前值。壁纸文件本身
+        // 与历史路径是本机文件，不进备份（见文件头敏感口径）。
+        val bottomBarLabelMode: String? = null,
+        val bottomBarIconSize: String? = null,
+        val bottomBarSelectedTile: Boolean? = null,
+        val customLight: String? = null,
+        val customDark: String? = null,
+        val homeBackgroundMode: String? = null,
+        val wallpaperOpacity: Float? = null,
+        val wallpaperBlur: Float? = null,
+        val wallpaperScrim: Float? = null,
+        val blockOpacity: Float? = null,
+        val readingWallpaper: Boolean? = null,
     ) {
         fun normalized(): SettingsSnapshot = copy(
             themeMode = themeMode.takeIf { it in setOf("system", "dark", "light", "schedule") } ?: "system",
@@ -44,13 +60,28 @@ object DataBackup {
             accent = accent.takeIf {
                 it in setOf("", "rose", "violet", "amber", "emerald", "ocean", "teal", "slate")
             } ?: "",
-            hiddenNav = hiddenNav.filter {
-                it in setOf("drama", "live", "reading", "music", "settings")
-            }.distinct().take(5),
+            hiddenNav = dev.yingzhou.app.ui.NavTabs.normalizeHidden(hiddenNav).toList(),
+            navOrder = if (navOrder.isEmpty()) emptyList() else dev.yingzhou.app.ui.NavTabs.normalizeOrder(navOrder),
             subtitleSizeSp = if (subtitleSizeSp.isFinite())
                 subtitleSizeSp.coerceIn(10f, 48f) else 18f,
             searchHistory = searchHistory.map { it.trim().take(80) }
                 .filter { it.isNotBlank() }.distinctBy { it.lowercase() }.take(30),
+            bottomBarLabelMode = bottomBarLabelMode
+                ?.takeIf { it in setOf("icon-text", "icon", "text") },
+            bottomBarIconSize = bottomBarIconSize
+                ?.takeIf { it in setOf("small", "normal", "large") },
+            customLight = customLight?.takeIf { it.length <= 8192 },
+            customDark = customDark?.takeIf { it.length <= 8192 },
+            homeBackgroundMode = homeBackgroundMode
+                ?.takeIf { it in setOf("carousel", "wallpaper") },
+            wallpaperOpacity = wallpaperOpacity?.takeIf { it.isFinite() }
+                ?.coerceIn(0f, 1f),
+            wallpaperBlur = wallpaperBlur?.takeIf { it.isFinite() }
+                ?.coerceIn(0f, 32f),
+            wallpaperScrim = wallpaperScrim?.takeIf { it.isFinite() }
+                ?.coerceIn(0f, .85f),
+            blockOpacity = blockOpacity?.takeIf { it.isFinite() }
+                ?.coerceIn(.05f, 1f),
         )
     }
 
@@ -129,11 +160,22 @@ object DataBackup {
                 put("bottomBarStyle", s.bottomBarStyle); put("accent", s.accent)
                 put("glassEnabled", s.glassEnabled)
                 put("blindRatingEnabled", s.blindRatingEnabled)
-                put("hiddenNav", JSONArray(s.hiddenNav))
+                put("hiddenNav", JSONArray(s.hiddenNav)); put("navOrder", JSONArray(s.navOrder))
                 put("autoSwitchSource", s.autoSwitchSource)
                 put("adFilter", s.adFilter); put("backgroundPlay", s.backgroundPlay)
                 put("subtitleSizeSp", s.subtitleSizeSp.toDouble())
                 put("searchHistory", JSONArray(s.searchHistory))
+                s.bottomBarLabelMode?.let { put("bottomBarLabelMode", it) }
+                s.bottomBarIconSize?.let { put("bottomBarIconSize", it) }
+                s.bottomBarSelectedTile?.let { put("bottomBarSelectedTile", it) }
+                s.customLight?.let { put("customLight", it) }
+                s.customDark?.let { put("customDark", it) }
+                s.homeBackgroundMode?.let { put("homeBackgroundMode", it) }
+                s.wallpaperOpacity?.let { put("wallpaperOpacity", it.toDouble()) }
+                s.wallpaperBlur?.let { put("wallpaperBlur", it.toDouble()) }
+                s.wallpaperScrim?.let { put("wallpaperScrim", it.toDouble()) }
+                s.blockOpacity?.let { put("blockOpacity", it.toDouble()) }
+                s.readingWallpaper?.let { put("readingWallpaper", it) }
             })
         }
         return root.toString(2)
@@ -260,12 +302,34 @@ object DataBackup {
                 accent = o.optString("accent"),
                 glassEnabled = o.optBoolean("glassEnabled", true),
                 blindRatingEnabled = o.optBoolean("blindRatingEnabled", false),
-                hiddenNav = strings("hiddenNav"),
+                hiddenNav = strings("hiddenNav"), navOrder = strings("navOrder"),
                 autoSwitchSource = o.optBoolean("autoSwitchSource", true),
                 adFilter = o.optBoolean("adFilter", true),
                 backgroundPlay = o.optBoolean("backgroundPlay", false),
                 subtitleSizeSp = o.optDouble("subtitleSizeSp", 18.0).toFloat(),
                 searchHistory = strings("searchHistory"),
+                bottomBarLabelMode = o.optString("bottomBarLabelMode")
+                    .takeIf { o.has("bottomBarLabelMode") },
+                bottomBarIconSize = o.optString("bottomBarIconSize")
+                    .takeIf { o.has("bottomBarIconSize") },
+                bottomBarSelectedTile = if (o.has("bottomBarSelectedTile"))
+                    o.optBoolean("bottomBarSelectedTile", true) else null,
+                customLight = o.optString("customLight")
+                    .takeIf { o.has("customLight") },
+                customDark = o.optString("customDark")
+                    .takeIf { o.has("customDark") },
+                homeBackgroundMode = o.optString("homeBackgroundMode")
+                    .takeIf { o.has("homeBackgroundMode") },
+                wallpaperOpacity = if (o.has("wallpaperOpacity"))
+                    o.optDouble("wallpaperOpacity").toFloat() else null,
+                wallpaperBlur = if (o.has("wallpaperBlur"))
+                    o.optDouble("wallpaperBlur").toFloat() else null,
+                wallpaperScrim = if (o.has("wallpaperScrim"))
+                    o.optDouble("wallpaperScrim").toFloat() else null,
+                blockOpacity = if (o.has("blockOpacity"))
+                    o.optDouble("blockOpacity").toFloat() else null,
+                readingWallpaper = if (o.has("readingWallpaper"))
+                    o.optBoolean("readingWallpaper", true) else null,
             )
             raw.normalized().also {
                 if (it != raw) warnings += "设置里有超出范围的值，已按安全范围修正"

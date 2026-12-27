@@ -4,6 +4,8 @@ package dev.yingzhou.app.plugin
 // 优化25 UI 插槽注册表：启用插件的插槽声明汇总成宿主可渲染的入口。
 // 停用即消失、卸载即消失；同插槽多插件按 order→名称稳定排序，
 // bottom_bar 限额防底栏挤爆（超额的进溢出，宿主只渲染前 N 个）。
+// 重置后底栏只主页+设置，五区块（阅读/音乐/直播/导入源/插件中心）
+// 全靠插件长出，故 bottom_bar 上限 5（主页+五区块+设置=7 键封顶）。
 
 data class PluginSlotEntry(
     val pluginId: String,
@@ -17,7 +19,7 @@ data class PluginSlotEntry(
 object PluginSlots {
     /** 各插槽宿主渲染上限；超出部分保留在注册表但不渲染（管理页可见计数）。 */
     val SLOT_LIMITS = mapOf(
-        "bottom_bar" to 2, "home_card" to 6, "home_shelf" to 4, "settings" to 8,
+        "bottom_bar" to 5, "home_card" to 6, "home_shelf" to 4, "settings" to 8,
         "detail_action" to 4, "player_action" to 4, "search_source" to 8,
     )
 

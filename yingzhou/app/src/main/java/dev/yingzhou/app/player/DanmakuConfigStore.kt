@@ -41,7 +41,7 @@ object DanmakuConfigs {
     fun validateInput(raw: String): InputCheck {
         val text = raw.trim()
         if (text.isBlank()) return InputCheck(false,
-            error = "地址为空：粘贴弹幕服务链接，或点「一键连接本机」")
+            error = "地址为空：粘贴弹幕服务链接")
         val scheme = Regex("""^([a-zA-Z][a-zA-Z0-9+.-]*)://""").find(text)?.groupValues?.get(1)?.lowercase()
         if (scheme != null && scheme != "http" && scheme != "https")
             return InputCheck(false, error = "只支持 http/https 链接，当前是 $scheme://")
@@ -51,7 +51,7 @@ object DanmakuConfigs {
         } else text
         val base = DanmuApi.normalizeServiceInput(candidate)
         if (base.isBlank()) return InputCheck(false,
-            error = "地址不合法：需要完整域名或本机地址，如 https://example.com/TOKEN 或 127.0.0.1:9321")
+            error = "地址不合法：需要完整域名或本机地址，如 https://example.com/TOKEN")
         return InputCheck(true, base = base, protocolLabel = protocolLabel(base))
     }
 

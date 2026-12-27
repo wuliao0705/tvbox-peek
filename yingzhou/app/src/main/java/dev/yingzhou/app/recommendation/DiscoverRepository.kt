@@ -416,7 +416,7 @@ class DiscoverRepository internal constructor(
         val base = config.effectiveApiBase.toHttpUrl()
         require(base.isHttps && base.username.isEmpty() && base.password.isEmpty() && base.query == null && base.fragment == null)
         val url = base.newBuilder().encodedPath(base.encodedPath.trimEnd('/') + path)
-            .addQueryParameter("language", "zh-CN")
+            .addQueryParameter("language", config.language.apiValue)
         if (path.endsWith("top_rated")) url.addQueryParameter("region", config.region)
         params.forEach { (key, value) -> url.addQueryParameter(key, value) }
         // No generic public request ever receives this credential. Redirects are rejected.

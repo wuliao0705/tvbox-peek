@@ -588,6 +588,12 @@ class MusicPlayer(
         _state.value = state.copy(queue = listOf(current), index = 0)
     }
 
+    /** 悬浮圆框随机开关：开=随机播放，关=顺序播放。 */
+    fun setShuffle(enabled: Boolean) {
+        _state.value = _state.value.copy(repeatMode =
+            if (enabled) MusicRepeatMode.SHUFFLE else MusicRepeatMode.SEQUENCE)
+    }
+
     fun cycleRepeatMode() {
         val next = when (_state.value.repeatMode) {
             MusicRepeatMode.SEQUENCE -> MusicRepeatMode.SHUFFLE

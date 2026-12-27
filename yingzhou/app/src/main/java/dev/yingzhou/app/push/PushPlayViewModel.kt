@@ -277,12 +277,12 @@ class PushPlayViewModel(application: Application) : AndroidViewModel(application
                     }
                     selected = chosen
                     val url = withContext(Dispatchers.IO) { lease.select(chosen) }
-                    _state.value = _state.value.copy(progress = "正在缓冲首个片段（最多 18 秒）…")
+                    _state.value = _state.value.copy(progress = "正在缓冲首个片段（最多 60 秒）…")
                     try {
                         withContext(Dispatchers.IO) { lease.awaitReady(chosen.offset) { text -> _state.value = _state.value.copy(progress = text) } }
                     } catch (e: IllegalStateException) {
                         // 首片超时不杀会话：保留 lease/文件列表/选中，再点播放继续等，
-                        // 否则弱种死循环（等 18 秒→重取元数据→重选→再等）。
+                        // 否则弱种死循环（等满超时→重取元数据→重选→再等）。
                         if (e.message?.contains("等待下载片段超时") == true) {
                             _state.value = _state.value.copy(busy = false, progress = "",
                                 error = "首片缓冲超时，做种者较慢。会话已保留，再点播放继续等待（不会重新取文件列表）")

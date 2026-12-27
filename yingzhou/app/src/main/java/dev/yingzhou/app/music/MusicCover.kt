@@ -5,8 +5,7 @@ import org.json.JSONObject
 // 作者：无聊
 // 封面 picUrl 兜底链（纯逻辑可单测）：
 // 歌曲自带封面（各插件字段名不一，picUrl/artwork/coverImg/...，还有
-// 嵌套 album/al 里的）-> 洛雪 pic 动作 -> 内置酷我（songinfo 图 /
-// 按歌名+歌手搜同名歌的专辑图）-> UI 占位图。
+// 嵌套 album/al 里的）-> 洛雪 pic 动作 -> UI 占位图，无内置封面源。
 // 以前只认 artwork/coverImg/pic/img，网易/QQ 系插件给的 picUrl 全被
 // 丢掉，封面一片空白；洛雪 pic 返回 {picUrl:...} 时也被当无封面。
 
@@ -102,21 +101,6 @@ object MusicCover {
     }
 
     /**
-     * 内置酷我 songinfoandlrc 响应里的封面：
-     * {data:{songinfo:{pic/albumpic/artistpic}, lrclist:[...]}}。
-     */
-    fun kuwoSongInfoPic(json: String): String {
-        val root = runCatching { JSONObject(json) }.getOrNull() ?: return ""
-        val data = root.optJSONObject("data") ?: root
-        val info = data.optJSONObject("songinfo") ?: data
-        for (key in listOf("pic", "albumpic", "albumPic", "picUrl", "artistpic")) {
-            val url = normalize(info.optString(key))
-            if (url.isNotBlank()) return url
-        }
-        return extract(info)
-    }
-
-    /**
      * 候选链组装：归一、去空、去重，保持优先级顺序。
      * http 图先试 https 同址（酷我/网易旧图床多已支持 https，http 在
      * 高版本 Android 上常被明文策略/重定向拦成空白），https 失败再
@@ -172,44 +156,6 @@ object MusicCover {
             (y.startsWith("http://", true) ||
                 y.startsWith("https://", true)) &&
             strip(x) == strip(y)
-    }
-
-    /**
-     * 酷我搜索结果里挑同名歌的封面：歌名须精确一致（去空格/标点后），
-     * 歌手能对上优先；对不上宁可占位也不贴错歌的封面。
-     */
-    fun matchKuwoCover(
-        songs: List<MusicSong>, title: String, artist: String,
-    ): String {
-        val wantTitle = squash(title)
-        if (wantTitle.isBlank()) return ""
-        val sameTitle = songs.filter { squash(it.title) == wantTitle }
-        if (sameTitle.isEmpty()) return ""
-        val wantArtist = squash(artist)
-        val hit = if (wantArtist.isBlank()) sameTitle.first()
-        else sameTitle.firstOrNull {
-            val singer = squash(it.artist)
-            singer.isNotBlank() &&
-                (singer.contains(wantArtist) || wantArtist.contains(singer))
-        } ?: return ""
-        return normalize(hit.cover)
-    }
-
-    /** 同名匹配到的酷我歌曲（封面为空时按其 rid 查 rid_pic）。 */
-    fun matchKuwoSong(
-        songs: List<MusicSong>, title: String, artist: String,
-    ): MusicSong? {
-        val wantTitle = squash(title)
-        if (wantTitle.isBlank()) return null
-        val sameTitle = songs.filter { squash(it.title) == wantTitle }
-        if (sameTitle.isEmpty()) return null
-        val wantArtist = squash(artist)
-        if (wantArtist.isBlank()) return sameTitle.first()
-        return sameTitle.firstOrNull {
-            val singer = squash(it.artist)
-            singer.isNotBlank() &&
-                (singer.contains(wantArtist) || wantArtist.contains(singer))
-        }
     }
 
     private fun squash(text: String): String =

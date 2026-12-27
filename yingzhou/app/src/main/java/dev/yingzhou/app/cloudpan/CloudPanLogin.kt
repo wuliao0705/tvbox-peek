@@ -6,6 +6,9 @@ import kotlinx.coroutines.withContext
 import okhttp3.Request
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
+import dev.yingzhou.app.data.getBooleanSafe
+import dev.yingzhou.app.data.getLongSafe
+import dev.yingzhou.app.data.getStringSafe
 
 /**
  * 网盘一键登录区核心逻辑。
@@ -120,9 +123,9 @@ class CloudPanLoginMetaStore(context: Context) {
     fun state(provider: CloudPanProvider, store: CloudPanStore): CloudPanLoginState {
         if (!store.isConfigured(provider))
             return CloudPanLoginState(provider, CloudPanLoginStatus.NOT_LOGGED_IN)
-        val at = prefs.getLong("${provider.name}.at", 0)
-        val ok = prefs.getBoolean("${provider.name}.ok", false)
-        val msg = prefs.getString("${provider.name}.msg", "").orEmpty()
+        val at = prefs.getLongSafe("${provider.name}.at", 0)
+        val ok = prefs.getBooleanSafe("${provider.name}.ok", false)
+        val msg = prefs.getStringSafe("${provider.name}.msg", "").orEmpty()
         val status = when {
             at <= 0 -> CloudPanLoginStatus.LOGGED_IN_UNVERIFIED
             ok -> CloudPanLoginStatus.LOGGED_IN

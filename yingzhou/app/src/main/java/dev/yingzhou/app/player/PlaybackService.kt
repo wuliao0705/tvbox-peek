@@ -13,7 +13,9 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import dev.yingzhou.app.player.kernel.KernelRegistry
+import dev.yingzhou.app.player.kernel.KernelOptions
 import dev.yingzhou.app.player.kernel.KernelOptionsStore
+import dev.yingzhou.app.player.kernel.KernelProfileRules
 import dev.yingzhou.app.player.advanced.*
 import android.os.SystemClock
 import androidx.media3.common.util.UnstableApi
@@ -48,7 +50,12 @@ class PlaybackService : MediaSessionService() {
 
     // For independent, non-suspending side effects only. Never log provider exception text.
     private inline fun guarded(stage: String, block: () -> Unit) {
-        try { block() } catch (_: Throwable) { warn(stage) }
+        try { block() } catch (e: Throwable) {
+            // 带异常类型与消息（ClassCast 的源/目标类型在消息里），
+            // 混淆栈下也能定位是哪处强转，不只剩一句阶段名。
+            runCatching { dev.yingzhou.app.diagnostics.AppLog.record(
+                "播放", stage, "WARN", detail = "${e.javaClass.name}: ${e.message.orEmpty()}") }
+        }
     }
     private val localBinder = LocalBinder()
     private var current: PlaybackItem? = null
@@ -98,6 +105,10 @@ class PlaybackService : MediaSessionService() {
     // END_OF_EPISODE 绑定设置时正在播的那一集身份，手动切到别的集在 accept 取消。
     var sleepMode: SleepTimerMode = SleepTimerMode.OFF
         private set
+    // 所选定时分钟（面板快捷档选中判定用）：倒计时文案反推不出档位，
+    // 服务保存原值；非分钟模式恒 0。
+    var sleepMinutes: Int = 0
+        private set
     private var sleepEpisodeIdentity: PlaybackIdentity? = null
     private var introApplied: PlaybackIdentity? = null
     private var outroApplied: PlaybackIdentity? = null
@@ -124,6 +135,7 @@ class PlaybackService : MediaSessionService() {
         sleepExpired = false
         sleepDeadline = PlaybackBehaviorRules.timerDeadlineMs(SystemClock.elapsedRealtime(), minutes) ?: 0L
         sleepMode = if (sleepDeadline > 0L) SleepTimerMode.MINUTES else SleepTimerMode.OFF
+        sleepMinutes = if (sleepDeadline > 0L) minutes else 0
         sleepEpisodeIdentity = null
         publish()
     }
@@ -138,6 +150,7 @@ class PlaybackService : MediaSessionService() {
         val item = current ?: return
         sleepExpired = false
         sleepDeadline = 0L
+        sleepMinutes = 0
         sleepMode = SleepTimerMode.END_OF_EPISODE
         sleepEpisodeIdentity = item.identity
         cancelNext()
@@ -146,6 +159,7 @@ class PlaybackService : MediaSessionService() {
 
     fun cancelSleepTimer() {
         sleepDeadline = 0L
+        sleepMinutes = 0
         sleepMode = SleepTimerMode.OFF
         sleepEpisodeIdentity = null
         sleepExpired = false
@@ -159,6 +173,7 @@ class PlaybackService : MediaSessionService() {
      */
     private fun triggerSleepPause() {
         sleepDeadline = 0L
+        sleepMinutes = 0
         sleepMode = SleepTimerMode.OFF
         sleepEpisodeIdentity = null
         sleepExpired = true
@@ -269,10 +284,14 @@ class PlaybackService : MediaSessionService() {
     private var switchTimeout: Job? = null
     private var switchError: String? = null
     // 15 播放打点/卡顿监测：accept→READY 记起播耗时；BUFFERING 超 8s
-    // 记性能日志并提示换线（不自动换线打断用户判断）；网络错误自动重试一次。
+    // 提示、超自愈门槛（点播 15s/直播 10s）自动换线或同线重备
+    // （StallHealRules，有界 2 次、保进度、尊重自动换线开关与手动选择）。
     private var bufferingSinceMs = 0L
     private var stallJob: Job? = null
     private var stallHint: String? = null
+    private var stallHealAttempts = 0
+    private val stallTriedGroups = mutableSetOf<Int>()
+    private var stallHealAccepting = false
     private var networkRetryJob: Job? = null
     private var networkRetriedIdentity: Any? = null
     private var playGeneration = 0L
@@ -289,9 +308,149 @@ class PlaybackService : MediaSessionService() {
         stallJob?.cancel(); stallJob = null
         if (stallHint != null) { stallHint = null; publish() }
     }
+    private fun stallStillActive(generation: Long, targetKernel: VideoKernel): Boolean =
+        !destroyed && generation == playGeneration && kernel === targetKernel &&
+            bufferingSinceMs > 0L &&
+            kernel.exoPlayer().playbackState == Player.STATE_BUFFERING
+
+    /**
+     * 中途卡自愈（真接线）：有备选线且用户开自动换线时，按线路健康
+     * 择优换到未试过的线路、保当前进度续播；无备选则同线重备一次
+     * 重建连接。阅读/PUSH/TG/HTML token 与线路绑定，不换线。
+     * 成败回写 LineHealthStore，与起播择优同一本账。
+     */
+    private suspend fun healStall(generation: Long) {
+        val item = current ?: return
+        val live = LiveDolbyRules.isLiveSourceKind(item.sourceKind)
+        val playable = item.groups.indices.filter {
+            it != item.groupIndex && it !in stallTriedGroups &&
+                item.groups[it].episodes.getOrNull(item.episodeIndex)?.url?.isNotBlank() == true
+        }
+        val nonPan = playable.filter {
+            PlaybackChainRules.lineRank(item.groups[it].name,
+                item.groups[it].episodes[item.episodeIndex].url) < 60
+        }
+        val pool = nonPan.ifEmpty { playable }
+        val boundKind = item.sourceKind in setOf("LEGADO", "LOCAL", "PUSH", "TG", "HTML")
+        val action = StallHealRules.decide(
+            stallMs = SystemClock.elapsedRealtime() - bufferingSinceMs,
+            live = live,
+            playWhenReady = kernel.exoPlayer().playWhenReady,
+            healAttempts = stallHealAttempts,
+            hasAlternate = pool.isNotEmpty() && !boundKind,
+            autoSwitch = dev.yingzhou.app.player.advanced.PlaybackUpgradeFlags.autoSwitchSource,
+            manualSelection = manualSelection,
+            transitioning = transitioning,
+        )
+        when (action) {
+            StallHealRules.Action.WAIT, StallHealRules.Action.HINT -> Unit
+            StallHealRules.Action.GIVE_UP -> {
+                stallHint = "缓冲较久，可尝试换线或降低清晰度"
+                publish()
+            }
+            StallHealRules.Action.REPREPARE_SAME -> {
+                stallHealAttempts++
+                stallTriedGroups += item.groupIndex
+                val position = kernel.positionMs.coerceAtLeast(0L)
+                stallHint = "缓冲较久，正在重新连接…"
+                publish()
+                trace("卡顿自愈同线重备", text = "第 ${item.episodeIndex + 1} 集")
+                guarded("卡顿自愈重备失败") {
+                    kernel.prepare(item.data, item.identity.toString(),
+                        item.title, item.episodeName, position)
+                    kernel.play()
+                }
+                // 重备后重新计时：还卡则下一轮看门狗再判（封顶在规则里）。
+                bufferingSinceMs = SystemClock.elapsedRealtime()
+                restartStallWatch(generation)
+            }
+            StallHealRules.Action.SWITCH_LINE -> {
+                stallHealAttempts++
+                stallTriedGroups += item.groupIndex
+                val health = runCatching {
+                    dev.yingzhou.app.data.LineHealthStore(this)
+                        .healthFor(item.sourceId, item.groups)
+                }.getOrDefault(emptyMap())
+                val target = dev.yingzhou.app.data.identity.IdentityWiring
+                    .rankedGroupOrder(item.groups, item.episodeIndex, health,
+                        System.currentTimeMillis())
+                    .firstOrNull { it in pool } ?: pool.first()
+                val group = item.groups[target]
+                val episode = group.episodes[item.episodeIndex]
+                val position = kernel.positionMs.coerceAtLeast(0L)
+                stallHint = "缓冲较久，正在自动换线…"
+                publish()
+                trace("卡顿自愈换线", text = group.name)
+                var key = ""
+                try {
+                    if (item.pythonPath.isNotBlank() || item.sourceKind == "JAR")
+                        key = PlaybackSource.newKey(item.sourceKind)
+                    val data = withTimeoutOrNull(30_000L) {
+                        PlaybackSource.resolve(item.sourceId, item.sourceExtend,
+                            group.name, episode.url, key, item.pythonPath,
+                            item.subscriptionSite, item.sourceKind, item.vodId)
+                    } ?: error("换线解析超时")
+                    if (destroyed || generation != playGeneration || current !== item ||
+                        manualSelection) {
+                        releaseSource(key)
+                        return
+                    }
+                    stallHealAccepting = true
+                    try {
+                        accept(item.copy(data = data, groupIndex = target,
+                            episodeName = episode.name, episodeToken = episode.url,
+                            resumeMs = position, sourceKey = key), force = true)
+                        key = "" // 服务接管新槽位，旧槽位由 accept 释放。
+                    } finally { stallHealAccepting = false }
+                    runCatching {
+                        dev.yingzhou.app.data.LineHealthStore(this)
+                            .recordSuccess(item.sourceId, group.name)
+                    }
+                    stallHint = "已自动换线继续播放"
+                    publish()
+                } catch (e: CancellationException) {
+                    releaseSource(key)
+                    throw e
+                } catch (_: Throwable) {
+                    releaseSource(key)
+                    runCatching {
+                        dev.yingzhou.app.data.LineHealthStore(this)
+                            .recordFailure(item.sourceId, group.name)
+                    }
+                    stallHint = "自动换线失败，可手动换线或降低清晰度"
+                    publish()
+                    // 换线失败仍卡：重新计时，下一轮可再试另一条（封顶 2 次）。
+                    if (!destroyed && generation == playGeneration && current === item &&
+                        kernel.exoPlayer().playbackState == Player.STATE_BUFFERING) {
+                        bufferingSinceMs = SystemClock.elapsedRealtime()
+                        restartStallWatch(generation)
+                    }
+                }
+            }
+        }
+    }
+
+    /** 自愈动作后仍在缓冲时重启分级看门狗（与 BUFFERING 分支同口径）。 */
+    private suspend fun restartStallWatch(generation: Long) {
+        // 从看门狗自身调用时不能 cancel 自己（下一轮 delay 会被取消）。
+        if (stallJob !== currentCoroutineContext()[Job]) stallJob?.cancel()
+        val targetKernel = kernel
+        stallJob = scope.launch {
+            delay(StallHealRules.HINT_MS)
+            if (!stallStillActive(generation, targetKernel)) return@launch
+            val live = LiveDolbyRules.isLiveSourceKind(current?.sourceKind.orEmpty())
+            delay((StallHealRules.healMs(live) - StallHealRules.HINT_MS).coerceAtLeast(0L))
+            if (!stallStillActive(generation, targetKernel)) return@launch
+            healStall(generation)
+        }
+    }
+
     private data class Rollback(val old: VideoKernel, val item: PlaybackItem, val position: Long,
-        val speed: Float, val playing: Boolean)
+        val speed: Float, val playing: Boolean, val appliedOptions: KernelOptions? = null)
     private var rollback: Rollback? = null
+    // 当前内核实例构造时用的参数快照：设置页改了首选/专属项后，
+    // accept 前与落盘值对齐（换核或同核重建），不让旧实例吞掉新设置。
+    private var appliedKernelOptions: KernelOptions? = null
     // 当前内核实例构造时的直播档（缓冲参数构造期定型）：条目直播性与之
     // 不一致时 accept 重建同 id 内核；创建失败记键防每集重试刷屏。
     private var kernelLiveProfile = false
@@ -328,6 +487,7 @@ class PlaybackService : MediaSessionService() {
             KernelRegistry.usableIds(this))
         kernel = runCatching { KernelRegistry.create(this, initialKernel, options) }
             .getOrElse { switchError = "默认内核不可用，已使用 Exo"; ExoKernel(this, options) }
+        appliedKernelOptions = options
         val activity = PendingIntent.getActivity(this, 0,
             Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
                 .setAction(ACTION_OPEN), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
@@ -416,6 +576,10 @@ class PlaybackService : MediaSessionService() {
         networkRetriedIdentity = null
         disarmNetworkRegain(); regainArmedIdentity = null
         endStallWatch(recordRecovery = false)
+        if (!stallHealAccepting) {
+            stallHealAttempts = 0
+            stallTriedGroups.clear()
+        }
         finishSwitch()
         if (nextJob != null) cancelNext()
         saveProgress()
@@ -445,6 +609,7 @@ class PlaybackService : MediaSessionService() {
         if (sleepMode == SleepTimerMode.END_OF_EPISODE &&
             sleepEpisodeIdentity != item.identity) {
             sleepMode = SleepTimerMode.OFF
+            sleepMinutes = 0
             sleepEpisodeIdentity = null
         }
         introApplied = null; outroApplied = null
@@ -580,15 +745,18 @@ class PlaybackService : MediaSessionService() {
                     val generation = playGeneration
                     val targetKernel = kernel
                     stallJob = scope.launch {
-                        delay(8_000)
-                        if (!destroyed && generation == playGeneration &&
-                            kernel === targetKernel && bufferingSinceMs > 0L &&
-                            kernel.exoPlayer().playbackState == Player.STATE_BUFFERING) {
-                            dev.yingzhou.app.diagnostics.PerfTrace.record(
-                                "播放卡顿超8秒", SystemClock.elapsedRealtime() - bufferingSinceMs)
-                            stallHint = "缓冲较久，可尝试换线或降低清晰度"
-                            publish()
-                        }
+                        // 分级：8s 先提示；到自愈门槛仍卡才真换线/重备。
+                        delay(StallHealRules.HINT_MS)
+                        if (!stallStillActive(generation, targetKernel)) return@launch
+                        dev.yingzhou.app.diagnostics.PerfTrace.record(
+                            "播放卡顿超8秒", SystemClock.elapsedRealtime() - bufferingSinceMs)
+                        stallHint = "缓冲较久，正在观察网络…"
+                        publish()
+                        val live = LiveDolbyRules.isLiveSourceKind(current?.sourceKind.orEmpty())
+                        delay((StallHealRules.healMs(live) - StallHealRules.HINT_MS)
+                            .coerceAtLeast(0L))
+                        if (!stallStillActive(generation, targetKernel)) return@launch
+                        healStall(generation)
                     }
                 }
                 if (state == Player.STATE_ENDED) guarded("处理播放结束失败") {
@@ -620,29 +788,44 @@ class PlaybackService : MediaSessionService() {
     private fun ensureKernelProfile(item: PlaybackItem) {
         if (rollback != null || destroyed) return
         val live = LiveDolbyRules.isLiveSourceKind(item.sourceKind)
+        val stored = KernelOptionsStore(this).read()
         // 回首选也过注册表解析：首选已被停用时回 Exo，不拉起停用核。
         val preferred = dev.yingzhou.app.plugin.KernelPlugins.resolvePreferred(
-            KernelOptionsStore(this).read().preferredKernel,
+            stored.preferredKernel,
             KernelOptionsStore(this).disabledKernels(),
             KernelRegistry.usableIds(this))
-        val restorePreferred = (dolbyAutoSwitched || fallbackAutoSwitched) &&
-            dolbySwitchedIdentity != item.identity && fallbackIdentity != item.identity &&
-            kernel.id != preferred
-        val targetId = if (restorePreferred) preferred else kernel.id
-        if (live == kernelLiveProfile && targetId == kernel.id) return
-        val key = "$targetId:$live"
+        // 自动档按片源选核（直播/老格式 IJK、MKV/ASS MPV、其余 Media3）；
+        // 本集已自动回退过则不抢回，尊重回退结果到换集为止。
+        val selection = stored.preferredKernel
+        val autoTarget = if (dev.yingzhou.app.player.kernel.KernelSelectionRules
+                .isAuto(selection) && fallbackIdentity != item.identity)
+            dev.yingzhou.app.player.kernel.KernelSelectionRules.autoPick(
+                item.data.url, item.data.format, item.data.subtitle,
+                live, KernelRegistry.usableIds(this))
+        else null
+        // 设置页改首选/专属项真生效：手动首选就是下次播放的目标核，
+        // 专属项变了同核也重建；仅本集杜比/回退自动切的核同集不抢回。
+        val autoSwitchedSameIdentity = (dolbyAutoSwitched &&
+            dolbySwitchedIdentity == item.identity) ||
+            (fallbackAutoSwitched && fallbackIdentity == item.identity)
+        val targetId = KernelProfileRules.targetId(selection, preferred,
+            kernel.id, autoTarget, autoSwitchedSameIdentity)
+        val option = stored.copy(live = live)
+        if (live == kernelLiveProfile && targetId == kernel.id &&
+            !KernelProfileRules.optionsChanged(appliedKernelOptions, option)) return
+        val key = "$targetId:$live:${option.hashCode()}"
         if (liveProfileFailedKey == key) return
         val old = kernel
         transitioning = true
         try {
-            val option = KernelOptionsStore(this).read().copy(live = live)
             val next = KernelRegistry.create(this, targetId, option)
             old.pause(); old.stop()
             rebind(next)
             old.release()
             kernelLiveProfile = live
+            appliedKernelOptions = option
             liveProfileFailedKey = null
-            if (restorePreferred) {
+            if (!autoSwitchedSameIdentity) {
                 dolbyAutoSwitched = false; fallbackAutoSwitched = false; viaFallback = false
             }
             trace(if (live) "直播缓冲档" else "点播缓冲档", text = targetId)
@@ -726,22 +909,26 @@ class PlaybackService : MediaSessionService() {
         val preferred = KernelOptionsStore(this).read().preferredKernel
         // 回退链候选=可用且启用（停用的内核插件不进链）。
         val available = KernelRegistry.usableIds(this)
-        val next = KernelFallbackRules.decide(error.errorCodeName, kernel.id,
-            preferred, viaFallback, fallbackTried, available) ?: return false
-        fallbackTried += kernel.id; fallbackTried += next
-        trace("内核自动回退", text = "${kernel.id}->$next ${error.errorCodeName}", level = "WARN")
-        return switchKernel(next, fromFallback = true).fold(
-            onSuccess = {
+        // 下一核创建/准备同步失败（如 native 库加载失败）不等于链
+        // 尽头：switchKernel 已恢复原核，这里把失败核记入 tried
+        // 继续试链上再下一核，不等原核重新报错绕一圈才轮到它。
+        while (true) {
+            val next = KernelFallbackRules.decide(error.errorCodeName, kernel.id,
+                preferred, viaFallback, fallbackTried, available) ?: return false
+            fallbackTried += kernel.id; fallbackTried += next
+            trace("内核自动回退", text = "${kernel.id}->$next ${error.errorCodeName}", level = "WARN")
+            val result = switchKernel(next, fromFallback = true)
+            if (result.isSuccess) {
                 viaFallback = true; fallbackAutoSwitched = true
                 toast("当前内核解不了这个编码，已自动切换 " +
                     "${KernelFallbackRules.displayName(next)} 内核")
-                true
-            },
-            onFailure = {
-                trace("内核自动回退失败", text = it.javaClass.simpleName, level = "WARN")
-                false
-            },
-        )
+                return true
+            }
+            trace("内核自动回退失败", text = result.exceptionOrNull()?.javaClass?.simpleName.orEmpty(),
+                level = "WARN")
+            // 原核恢复失败/服务状态已变时不再继续折腾，发布原错误。
+            if (destroyed || transitioning || current !== item) return false
+        }
     }
 
     /**
@@ -800,18 +987,53 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
-    /** Starts prepare synchronously. Async failure/timeout restores the exact original item. */
+    /**
+     * 解码/缓冲设置应用：按新选项重建**当前**内核（保留集/进度/速度），
+     * 不按首选拽核——手动切的 MPV/IJK 或自动选核结果不因调缓冲被
+     * 换回 Media3。当前核重建失败才回退 Exo，不改用户首选。
+     */
     fun applyPlaybackOptions(): Result<Unit> =
-        switchKernel(dev.yingzhou.app.plugin.KernelPlugins.resolvePreferred(
-            KernelOptionsStore(this).read().preferredKernel,
-            KernelOptionsStore(this).disabledKernels(),
-            KernelRegistry.usableIds(this)), true)
-            .recoverCatching {
-                // 所选内核不可用/创建失败：回退 Exo 并把偏好改回默认，不卡死播放。
-                KernelOptionsStore(this).write(
-                    KernelOptionsStore(this).read().copy(preferredKernel = "exo"))
+        switchKernel(kernel.id, true)
+            .recoverCatching { failure ->
+                if (kernel.id == "exo") throw failure
                 switchKernel("exo", true).getOrThrow()
             }
+
+    /**
+     * 面板选核（自动/Media3/MPV/IJK）：选择落盘为首选并当场切换
+     * （switchKernel 保留集/进度/速度/播放状态，失败自恢复原核）；
+     * 自动档按当前片源特征选核（无当前集先 Media3，下集再按特征选）。
+     * 切换失败回滚首选，不留悬空选择让下一集被拽到坏核。
+     */
+    fun selectKernelSelection(selection: String): Result<Unit> {
+        val normalized = dev.yingzhou.app.player.kernel.KernelSelectionRules
+            .normalizeSelection(selection)
+        val store = KernelOptionsStore(this)
+        val previous = store.read().preferredKernel
+        val target = if (dev.yingzhou.app.player.kernel.KernelSelectionRules
+                .isAuto(normalized)) {
+            val item = current
+            if (item == null) "exo" else dev.yingzhou.app.player.kernel
+                .KernelSelectionRules.autoPick(item.data.url, item.data.format,
+                    item.data.subtitle,
+                    LiveDolbyRules.isLiveSourceKind(item.sourceKind),
+                    KernelRegistry.usableIds(this))
+        } else normalized
+        store.write(store.read().copy(preferredKernel = normalized))
+        if (target == kernel.id) {
+            // 同核重选也要把设置页改过的专属项真应用，不只打勾。
+            val desired = store.read().copy(live = kernelLiveProfile)
+            if (!KernelProfileRules.optionsChanged(appliedKernelOptions, desired)) {
+                publish(); return Result.success(Unit)
+            }
+            return switchKernel(target, recreate = true).onFailure {
+                store.write(store.read().copy(preferredKernel = previous))
+            }
+        }
+        return switchKernel(target).onFailure {
+            store.write(store.read().copy(preferredKernel = previous))
+        }
+    }
 
     fun switchKernel(id: String, recreate: Boolean = false,
         fromDolbyAuto: Boolean = false, fromFallback: Boolean = false): Result<Unit> = runCatching {
@@ -842,13 +1064,16 @@ class PlaybackService : MediaSessionService() {
         // Stop the old decoder before creating the new one; retained object is idle rollback only.
         transitioning = true
         var next: VideoKernel? = null
+        val previousApplied = appliedKernelOptions
         try {
             // The old view keeps its Surface reference while idle. If creation
             // fails before rebind, preparing the same renderer restores its image.
             old.pause(); old.stop()
             next = KernelRegistry.create(this, targetId, option)
-            if (item != null) rollback = Rollback(old, item, position, speed, playing)
+            if (item != null) rollback = Rollback(old, item, position, speed, playing,
+                appliedKernelOptions)
             rebind(next)
+            appliedKernelOptions = option
             next.exoPlayer().setPlaybackSpeed(speed)
             if (item != null) {
                 next.prepare(item.data, item.identity.toString(), item.title, item.episodeName, position)
@@ -858,6 +1083,7 @@ class PlaybackService : MediaSessionService() {
             switchError = null
         } catch (e: Throwable) {
             if (kernel !== old) rebind(old)
+            appliedKernelOptions = previousApplied
             next?.let { runCatching { it.release() } }
             rollback = null
             if (item != null) {
@@ -885,6 +1111,7 @@ class PlaybackService : MediaSessionService() {
         try {
             failed.pause(); failed.stop(); failed.attachSurface(null)
             rebind(saved.old)
+            appliedKernelOptions = saved.appliedOptions
             failed.release()
             current = saved.item
             kernel.exoPlayer().setPlaybackSpeed(saved.speed)
@@ -1107,14 +1334,14 @@ class PlaybackService : MediaSessionService() {
             _state.value = PlaybackState(current, player.playWhenReady, kernel.positionMs, kernel.durationMs,
                 switchError ?: stallHint ?: player.playerError?.let(PlaybackErrorText::describe), kernel.id, rendererRevision, order,
                 sleepDeadline, if (failedNext != null && failedNext === current) "下一集解析失败，请重试或手动选集" else null,
-                nextJob != null, sleepMode)
+                nextJob != null, sleepMode, sleepMinutes)
         }
     }
 
     /** Explicit UI/notification STOP: save before clearing, then release player and source slots. */
     fun stopPlayback() {
         if (destroyed) return
-        sleepDeadline = 0L; sleepMode = SleepTimerMode.OFF
+        sleepDeadline = 0L; sleepMinutes = 0; sleepMode = SleepTimerMode.OFF
         sleepEpisodeIdentity = null
         playGeneration++
         networkRetryJob?.cancel(); networkRetryJob = null
@@ -1171,7 +1398,8 @@ class PlaybackService : MediaSessionService() {
         val positionMs: Long = 0, val durationMs: Long = 0, val error: String? = null, val kernelId: String = "exo",
         val rendererRevision: Long = 0, val order: PlaybackOrder = PlaybackOrder.SEQUENTIAL,
         val sleepDeadline: Long = 0L, val nextError: String? = null, val resolvingNext: Boolean = false,
-        val sleepMode: SleepTimerMode = SleepTimerMode.OFF)
+        val sleepMode: SleepTimerMode = SleepTimerMode.OFF,
+        val sleepMinutes: Int = 0)
 
     companion object {
         const val ACTION_BIND_LOCAL = "dev.yingzhou.app.player.BIND_LOCAL"

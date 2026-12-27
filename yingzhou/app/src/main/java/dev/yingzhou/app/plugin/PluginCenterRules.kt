@@ -1,24 +1,21 @@
 package dev.yingzhou.app.plugin
 
 // 作者：无聊
-// 优化38 插件中心特色区块：插件模式单独成一个区块，是映舟特色功能，
-// 不再只是设置里深藏的一页。中心自有页头 + 自有底栏页签（已装/导入/
-// 区块/更新 + 宿主统一「返回主页」末位，共 5 键，落优化36 的 4–5 键
-// 统一区间、与阅读/直播/音乐同规格 dock 渲染）；入口显眼不藏深：
-// 首页船舱菜单首位（特色入口）+ 设置目录保留同一落点。
+// 插件仓库页（重置路A）：设置「插件仓库」功能区的落点页，自有
+// 页头 + 自有底栏页签（已安装/可安装/导入/更新 + 宿主统一
+// 「返回主页」末位，共 5 键，落优化36 的 4–5 键统一区间）。
+// 插件中心区块本身装插件才进根底栏（yz-plugin-center），未装时
+// 首页/底栏无中心入口，只从设置插件仓库进本页装插件。
 //
 // 本文件只锁纯逻辑（页签定义/索引映射/总览计数/更新候选/权限摘要），
 // 渲染在 PluginManagerScreen，底栏唯一组件仍是 GlassBottomBar
 // （zoneTabs 通用模式，宿主补返回主页），不另画一套底栏。
-// 中心本身是宿主功能不进 ZoneModules 注册表：空宿主根底栏动态化后，
-// 中心以最低导航第二键常驻根底栏（RootBarDynamic，EmptyHost 同源），
-// 船舱菜单首位与设置目录入口保留同一落点。
 
 /** 插件中心底栏页签（不含末位「返回主页」，宿主统一补）。 */
 enum class PluginCenterTab(val title: String, val icon: String) {
-    INSTALLED("已装", "plug"),
+    INSTALLED("已安装", "plug"),
+    AVAILABLE("可安装", "layers"),
     IMPORT("导入", "download"),
-    ZONES("区块", "layers"),
     UPDATES("更新", "refresh"),
 }
 
@@ -26,8 +23,8 @@ object PluginCenterRules {
     /** 中心区块身份（页头/入口文案单源，防各入口写漂移）。 */
     const val ZONE_ID = "plugin-center"
     const val TITLE = "插件中心"
-    const val EYEBROW = "映舟特色区块"
-    const val ENTRY_LABEL = "插件中心 · 特色区块"
+    const val EYEBROW = "设置 · 插件仓库"
+    const val ENTRY_LABEL = "插件中心"
     const val ENTRY_ICON = "plug"
 
     /** 底栏页签（标题 to 图标），直接喂 GlassBottomBar.zoneTabs。 */

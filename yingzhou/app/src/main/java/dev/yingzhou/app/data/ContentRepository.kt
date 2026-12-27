@@ -42,10 +42,10 @@ class ContentRepository(private val settings: SettingsStore, val cms: CmsReposit
         AdapterKind.CATVOD -> SourceKind.JAR
         AdapterKind.REMOTE_PYTHON -> SourceKind.PYTHON
         AdapterKind.CMS_JSON, AdapterKind.CMS_XML -> SourceKind.CMS
-        AdapterKind.T4, AdapterKind.CAT_NODE -> SourceKind.T4
+        AdapterKind.T4, AdapterKind.CAT_NODE, AdapterKind.EMBY -> SourceKind.T4
         AdapterKind.LIVE_M3U, AdapterKind.LIVE_TXT -> SourceKind.LIVE
         AdapterKind.JAVASCRIPT -> SourceKind.JS
-        AdapterKind.UNKNOWN -> SourceKind.UNSUPPORTED
+        AdapterKind.UNKNOWN, AdapterKind.IDJ_PLUGIN, AdapterKind.REX_WIDGET -> SourceKind.UNSUPPORTED
         null -> null
     }
     val activeKind: SourceKind? get() = when {

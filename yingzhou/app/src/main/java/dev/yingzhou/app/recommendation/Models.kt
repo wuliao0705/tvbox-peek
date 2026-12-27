@@ -60,6 +60,12 @@ data class DiscoverConfig(
     val proxy: TmdbProxy = TmdbProxy.OFFICIAL,
     val proxy2ApiBase: String = "", val proxy2ImageBase: String = "",
     val customApiBase: String = "", val customImageBase: String = "",
+    /** 评分来源（豆瓣优先/TMDB优先/双评分/仅站点），默认双评分并列。 */
+    val ratingSource: RatingSource = RatingSource.BOTH,
+    /** 资料语言（标题/简介/演员名），TMDB 请求 language 参数。 */
+    val language: TmdbLanguage = TmdbLanguage.ZH_CN,
+    /** 详情页增强开关（海报/背景/剧照/预告/演员），关掉整段隐藏。 */
+    val enhance: TmdbEnhanceToggles = TmdbEnhanceToggles(),
 ) {
     /** 真正会发 TMDB 请求的条件：总开关 + 集成开关 + 已填 Token。 */
     val tmdbActive: Boolean get() = enabled && tmdbEnabled && token.isNotBlank()

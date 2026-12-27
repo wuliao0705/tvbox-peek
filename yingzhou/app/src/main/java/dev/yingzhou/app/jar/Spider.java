@@ -23,6 +23,10 @@ import com.google.gson.JsonArray;
  */
 public class Spider {
     public String siteKey = "";
+    /** FongMi host ABI: spiders read the application context from here. */
+    public static Context mContext;
+    /** FongMi host ABI: empty-result marker some spiders return/compare. */
+    public static String empty = "";
     protected SpiderApi spiderApi;
     public Spider() {}
     public void initApi(SpiderApi api) { this.spiderApi = api; }

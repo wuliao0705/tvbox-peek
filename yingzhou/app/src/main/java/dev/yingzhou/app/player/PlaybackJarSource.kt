@@ -15,7 +15,6 @@ import dev.yingzhou.app.subscription.SubscriptionSite
 import dev.yingzhou.app.subscription.TvBoxJson
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.io.File
 import java.lang.reflect.Modifier
 import java.util.concurrent.ConcurrentHashMap
 
@@ -51,20 +50,17 @@ internal object PlaybackJarSource {
         val subscriptions = AppGraph.content.subscriptions
         val context = dev.yingzhou.app.YingzhouApp.instance.applicationContext
         val file = subscriptions.jarFile(site)
-        val trusted = File(context.filesDir, "subscriptions/resources").canonicalFile
-        require(file.canonicalFile.parentFile == trusted) { "JAR不在可信私有目录" }
-        check(file.setReadOnly()) { "动态代码只读策略失败" }
-        val optimized = File(context.codeCacheDir, "catvod-playback").apply { mkdirs() }
-        val loader = DexClassLoader(file.absolutePath, optimized.absolutePath,
-            dev.yingzhou.app.jar.JarNativeAssets.extract(context, file), context.classLoader)
-        val init = try { loader.loadClass("com.github.catvod.spider.Init") } catch (_: ClassNotFoundException) { null }
-        init?.getMethod("init", Context::class.java)?.invoke(null, context)
+        // Shared process-wide loader: a second DexClassLoader for a Guard
+        // jar breaks its JNI natives (see JarLoaderRegistry).
+        val loader = dev.yingzhou.app.jar.JarLoaderRegistry.loader(context, file, context)
         val name = if (site.api.startsWith("csp_")) "com.github.catvod.spider.${site.api.removePrefix("csp_")}" else site.api
         val klass = loader.loadClass(name)
-        val spider = klass.getDeclaredConstructor().newInstance()
+        val spider = dev.yingzhou.app.jar.JarLoaderRegistry.withContextClassLoader(loader) {
+            klass.getDeclaredConstructor().newInstance()
+        }
         val lease = Lease(spider, loader)
         leases[key] = lease
-        synchronized(lease.lock) {
+        dev.yingzhou.app.jar.JarLoaderRegistry.withContextClassLoader(loader) { synchronized(lease.lock) {
             val api = object : SpiderApi() {
                 override fun getAddress(local: Boolean): String = base()
                 override fun getPort(): String = AppGraph.pythonBridge.gatewayPort.toString()
@@ -113,7 +109,7 @@ internal object PlaybackJarSource {
             // the caller reports the empty play URL instead of a bridge failure.
             val json = method?.invoke(spider, flag, token, flags)?.toString()
             TvBoxJson.player(SpiderBridge.parseResult(json), { JarProxyRegistry.normalize(it, key, base()) })
-        }
+        } }
     }
 
     fun release(key: String): Boolean {

@@ -1,26 +1,27 @@
 package dev.yingzhou.app.plugin
 
 // 作者：无聊
-// P0-1 空宿主验收纯规则（插件化大升级总案第 1、2、9、11 节）：
-// 没装业务插件时，宿主只剩最低导航——底栏主页/插件中心/设置，
-// 业务入口、插件搜索来源、插件设置入口全部消失；装上业务插件才
-// 多出对应区块。纯 Kotlin、无 Android 依赖、不接线：调用方喂已装
-// 插件表（与迁移期仍在宿主的内置业务区块），拿回可见面与验收结论。
+// P0-1 空宿主验收纯规则（插件化大升级总案第 1、2、9、11 节 +
+// 2026-12-24 重置路A）：没装业务插件时，宿主只剩最低导航——
+// 底栏只主页/设置（插件中心同为装插件才出现的区块，安装入口在
+// 设置「插件仓库」功能区），业务入口、插件搜索来源、插件设置
+// 入口全部消失；装上业务插件才多出对应区块。纯 Kotlin、无
+// Android 依赖：调用方喂已装插件表，拿回可见面与验收结论。
 //
 // 迁移期口径（如实不冒充）：阅读/直播/音乐/导入源当前仍是内置
 // 区块（ZoneModules BUILTIN），在它们拆成插件之前，空宿主验收的
 // builtinBusinessZones 入参会非空，结论恒为「未达空宿主」并逐项
 // 列出还留在宿主的业务——这正是 P0-5 拆分要清掉的清单。
 
-/** 空宿主最低导航一键（顺序固定：主页→插件中心→设置）。 */
+/** 空宿主最低导航一键（顺序固定：主页→设置）。 */
 data class HostNavKey(val id: String, val title: String, val icon: String)
 
 object EmptyHost {
 
-    /** 最低导航：任何状态下恒在，防把自己锁在外面（总案第 11 节）。 */
+    /** 最低导航：任何状态下恒在，防把自己锁在外面（总案第 11 节）。
+     *  重置后只有主页+设置两键；插件仓库入口在设置内恒可达。 */
     val MINIMUM_NAV: List<HostNavKey> = listOf(
         HostNavKey("home", "主页", "home"),
-        HostNavKey(PluginCenterRules.ZONE_ID, PluginCenterRules.TITLE, PluginCenterRules.ENTRY_ICON),
         HostNavKey("settings", "设置", "settings"),
     )
 
@@ -84,7 +85,7 @@ object EmptyHost {
                 title = entry.title, icon = entry.icon,
             )
         }
-        val bottomBar = listOf(MINIMUM_NAV[0], MINIMUM_NAV[1]) + pluginKeys + MINIMUM_NAV[2]
+        val bottomBar = listOf(MINIMUM_NAV[0]) + pluginKeys + MINIMUM_NAV[1]
         fun slotOwners(slot: String): List<String> =
             PluginSlots.resolve(plugins)[slot].orEmpty().map { it.pluginId }.distinct()
         return Surfaces(
@@ -126,7 +127,7 @@ object EmptyHost {
             .intersect(BUILTIN_BUSINESS_ZONE_IDS).sorted()
         val checks = mutableListOf<String>()
         checks += if (surfaces.bottomBar.map { it.id } == MINIMUM_NAV.map { it.id })
-            "底栏只剩主页/插件中心/设置"
+            "底栏只剩主页/设置"
         else "底栏仍有业务区块：" +
             surfaces.bottomBar.filter { key -> MINIMUM_NAV.none { it.id == key.id } }
                 .joinToString { it.title }

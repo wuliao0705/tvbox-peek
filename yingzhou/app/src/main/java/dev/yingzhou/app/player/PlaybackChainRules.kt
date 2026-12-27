@@ -37,6 +37,10 @@ object PlaybackChainRules {
         val positionMs: Long,
         val continuing: Boolean,
         val finishedAdvance: Boolean,
+        // 优化58 路3：历史总时长随决策带出，集卡续播进度条才有
+        // 真实分母（旧版决策只有 position，详情只能传 null 不画条）。
+        // 0=未知，UI 据此不画，不编造比例。
+        val durationMs: Long = 0L,
     )
 
     fun resumeDecision(
@@ -63,7 +67,8 @@ object PlaybackChainRules {
             }
             pos > resumeFloorMs -> ResumeDecision(
                 hist, if (durationMs > 0) pos.coerceAtMost(durationMs) else pos,
-                continuing = true, finishedAdvance = false)
+                continuing = true, finishedAdvance = false,
+                durationMs = durationMs.coerceAtLeast(0L))
             else -> ResumeDecision(hist, 0L, continuing = false, finishedAdvance = false)
         }
     }

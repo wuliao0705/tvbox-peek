@@ -20,6 +20,9 @@ interface VideoKernel {
     /** Returns false when no subtitle renderer is connected. */
     fun setSubtitlesEnabled(enabled: Boolean): Boolean = false
 
+    /** 内核带宽估计 bps；不提供估计的内核返回 null，UI 明说不编数字。 */
+    fun estimatedBandwidthBps(): Long? = null
+
     fun play()
     fun pause()
     fun seekTo(positionMs: Long)

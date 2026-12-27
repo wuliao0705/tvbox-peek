@@ -63,7 +63,7 @@ class TitleDetailRepository internal constructor(
         if (!forceTmdb && override == null) {
             cache[key]?.takeIf { System.currentTimeMillis() < it.expiresAtMs }?.let {
                 dev.yingzhou.app.diagnostics.PerfTrace.record("资料缓存命中", 0, "内存")
-                return TitleDetailRules.merge(vod, it.douban, it.tmdb)
+                return TitleDetailRules.merge(vod, it.douban, it.tmdb, config.ratingSource, config.enhance)
             }
             // 15：磁盘缓存——进程重启后重复进片不再重打豆瓣/TMDB。
             val diskStart = android.os.SystemClock.elapsedRealtime()
@@ -72,7 +72,7 @@ class TitleDetailRepository internal constructor(
                 cache[key] = disk
                 dev.yingzhou.app.diagnostics.PerfTrace.record("资料缓存命中",
                     android.os.SystemClock.elapsedRealtime() - diskStart, "磁盘")
-                return TitleDetailRules.merge(vod, disk.douban, disk.tmdb)
+                return TitleDetailRules.merge(vod, disk.douban, disk.tmdb, config.ratingSource, config.enhance)
             }
         }
         val (douban, tmdb) = coroutineScope {
@@ -105,7 +105,7 @@ class TitleDetailRepository internal constructor(
             cache[key] = entry
             writeDiskCache(key, entry)
         }
-        return TitleDetailRules.merge(vod, douban, tmdb)
+        return TitleDetailRules.merge(vod, douban, tmdb, config.ratingSource, config.enhance)
     }
 
     // ---------- 磁盘缓存（15） ----------
@@ -126,7 +126,8 @@ class TitleDetailRepository internal constructor(
         detail == null || (detail.source.isNotBlank() &&
             @Suppress("SENSELESS_COMPARISON") (detail.genres != null && detail.cast != null &&
             detail.stills != null && detail.comments != null && detail.reviews != null &&
-            detail.related != null && detail.seasons != null && detail.crew != null))
+            detail.related != null && detail.seasons != null && detail.crew != null &&
+            detail.keywords != null && detail.watchProviders != null))
 
     private suspend fun readDiskCache(key: String): CacheEntry? =
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -134,7 +135,7 @@ class TitleDetailRepository internal constructor(
             runCatching {
                 if (!file.isFile || file.length() > LIMIT) return@withContext null
                 val disk = gson.fromJsonSafe(file.readText(), DiskEntry::class.java)
-                val entry = disk?.takeIf { it.version == 1 }?.entry
+                val entry = disk?.takeIf { it.version == 2 }?.entry
                 val valid = entry != null &&
                     System.currentTimeMillis() < entry.expiresAtMs &&
                     validExternal(entry.douban) && validExternal(entry.tmdb)
@@ -157,7 +158,7 @@ class TitleDetailRepository internal constructor(
                     dir.mkdirs()
                     val capped = entry.copy(expiresAtMs = minOf(
                         entry.expiresAtMs, System.currentTimeMillis() + 7L * 24 * 3600 * 1000))
-                    val text = gson.toJson(DiskEntry(1, capped))
+                    val text = gson.toJson(DiskEntry(2, capped))
                     if (text.toByteArray().size > LIMIT) return@launch
                     val target = diskFile(key) ?: return@launch
                     val tmp = java.io.File(dir, target.name + ".tmp")
@@ -262,10 +263,11 @@ class TitleDetailRepository internal constructor(
             .distinctBy { it.first.text("media_type") + ":" + it.first.number("id") }
             .singleOrNull()?.first ?: return null
         val media = hit.text("media_type")
+        // 同一请求 append 新真功能：关键词/观看渠道/外部ID/分级，零额外请求。
         val append = if (media == "tv") {
-            "aggregate_credits,videos,images,recommendations"
+            "aggregate_credits,videos,images,recommendations,keywords,watch/providers,external_ids,content_ratings"
         } else {
-            "credits,videos,images,recommendations"
+            "credits,videos,images,recommendations,keywords,watch/providers,external_ids,release_dates"
         }
         val data = obj(tmdb("/3/$media/${hit.number("id")}", mapOf("append_to_response" to append)))
         return parseTmdbExternal(data, media)
@@ -322,10 +324,11 @@ class TitleDetailRepository internal constructor(
 
     private suspend fun fetchTmdbById(id: Int, mediaType: String): ExternalDetail? {
         val media = if (mediaType == "tv") "tv" else "movie"
+        // 同一请求 append 新真功能：关键词/观看渠道/外部ID/分级，零额外请求。
         val append = if (media == "tv") {
-            "aggregate_credits,videos,images,recommendations"
+            "aggregate_credits,videos,images,recommendations,keywords,watch/providers,external_ids,content_ratings"
         } else {
-            "credits,videos,images,recommendations"
+            "credits,videos,images,recommendations,keywords,watch/providers,external_ids,release_dates"
         }
         val data = obj(tmdb("/3/$media/$id", mapOf("append_to_response" to append)))
         return parseTmdbExternal(data, media)
@@ -336,7 +339,7 @@ class TitleDetailRepository internal constructor(
         require(base.isHttps && base.username.isEmpty() && base.password.isEmpty() &&
             base.query == null && base.fragment == null)
         val url = base.newBuilder().encodedPath(base.encodedPath.trimEnd('/') + path)
-            .addQueryParameter("language", "zh-CN")
+            .addQueryParameter("language", config.language.apiValue)
         params.forEach { (key, value) -> url.addQueryParameter(key, value) }
         return get(url.build().toString(), bearer = config.token.trim())
     }
@@ -353,14 +356,14 @@ class TitleDetailRepository internal constructor(
             .map { video ->
                 TrailerInfo(
                     title = video.text("name").ifBlank { "预告片" },
-                    cover = "https://i.ytimg.com/vi/${video.text("key")}/hqdefault.jpg",
+                    cover = "https://i.ytimg.com/vi/${video.text("key")}/maxresdefault.jpg",
                     url = "https://www.youtube.com/watch?v=${video.text("key")}",
                     source = "TMDB",
                 )
             }
         val stills = data.objectOrNull("images")?.rows("backdrops").orEmpty().take(12).mapNotNull { row ->
             val path = row.text("file_path")
-            if (path.isBlank()) null else StillImage(image(path, "w500"), image(path, "w1280"))
+            if (path.isBlank()) null else StillImage(image(path, "w780"), image(path, "w1280"))
         }
         val runtime = data.number("runtime").takeIf { it > 0 }?.let { "$it 分钟" }
             ?: (data.get("episode_run_time") as? JsonArray)?.firstOrNull()
@@ -417,8 +420,21 @@ class TitleDetailRepository internal constructor(
             }.filter { it.name.isNotBlank() } +
                 parseTmdbCrew(credits) { path, size -> image(path, size) })
                 .distinctBy { it.personId.takeIf { id -> id > 0 } ?: it.name.hashCode() },
+            keywords = parseTmdbKeywords(data, media),
+            watchProviders = parseTmdbWatchProviders(data, config.region),
+            watchRegion = config.region.uppercase(),
+            certification = parseTmdbCertification(data, media, config.region),
+            nextEpisodeAir = parseTmdbNextEpisode(data),
+            statusText = listOf(data.text("status"),
+                data.rows("networks").joinToString(" / ") { it.text("name") })
+                .filter { it.isNotBlank() }.joinToString(" · "),
+            imdbId = data.objectOrNull("external_ids")?.text("imdb_id").orEmpty()
+                .ifBlank { data.text("imdb_id") },
+            releaseDate = data.text("release_date")
+                .ifBlank { data.text("first_air_date") },
         )
     }
+
 
     /** TMDB 季集列表（详情子页点季时拉）；失败返回空，不抛给 UI。 */
     /**
@@ -634,7 +650,7 @@ class TitleDetailRepository internal constructor(
             val configFingerprint = listOf(
                 config.enabled, config.tmdbEnabled, config.proxy,
                 config.effectiveApiBase, config.effectiveImageBase,
-                config.token.hashCode(),
+                config.token.hashCode(), config.language, config.region,
             ).joinToString("|")
             return listOf(
                 TitleDetailRules.normalizeTitle(vod.vodName), vod.vodYear,
@@ -655,6 +671,68 @@ class TitleDetailRepository internal constructor(
             (get(key) as? JsonArray)?.mapNotNull {
                 if (it.isJsonPrimitive) it.asString else null
             }?.filter { it.isNotBlank() }.orEmpty()
+
+        /** 关键词：movie 在 keywords.keywords，tv 在 keywords.results。 */
+        internal fun parseTmdbKeywords(data: JsonObject, media: String): List<String> {
+            val box = data.objectOrNull("keywords") ?: return emptyList()
+            val rows = if (media == "tv") box.rows("results") else box.rows("keywords")
+            return rows.map { it.text("name") }.filter { it.isNotBlank() }.distinct().take(16)
+        }
+
+        /** 观看渠道：按设置地区取订阅/租赁/购买平台名，去重；无该地区数据返回空不编造。 */
+        internal fun parseTmdbWatchProviders(data: JsonObject, region: String): List<String> {
+            val results = data.objectOrNull("watch/providers")
+                ?.objectOrNull("results") ?: return emptyList()
+            val local = results.objectOrNull(region.uppercase()) ?: return emptyList()
+            return listOf("flatrate", "rent", "buy").flatMap { kind ->
+                local.rows(kind).map { it.text("provider_name") }
+            }.filter { it.isNotBlank() }.distinct().take(12)
+        }
+
+        /** 分级：优先设置地区，其次 US；movie release_dates / tv content_ratings。 */
+        internal fun parseTmdbCertification(data: JsonObject, media: String, region: String): String {
+            fun pick(rows: List<JsonObject>, key: String): String {
+                val order = listOf(region.uppercase(), "US", "TW", "HK")
+                for (code in order) {
+                    rows.firstOrNull { it.text("iso_3166_1") == code }?.let { row ->
+                        if (media == "tv") {
+                            row.text("rating").takeIf { it.isNotBlank() }?.let { return it }
+                        } else {
+                            row.rows("release_dates").firstOrNull {
+                                it.text("certification").isNotBlank()
+                            }?.text("certification")?.let { return it }
+                        }
+                    }
+                }
+                return ""
+            }
+            return if (media == "tv") {
+                pick(data.objectOrNull("content_ratings")?.rows("results").orEmpty(), "rating")
+            } else {
+                pick(data.objectOrNull("release_dates")?.rows("results").orEmpty(), "certification")
+            }
+        }
+
+        /** 下一集播出：next_episode_to_air 真字段，拼季集+日期+集名。 */
+        internal fun parseTmdbNextEpisode(data: JsonObject): String {
+            val next = data.objectOrNull("next_episode_to_air") ?: return ""
+            val season = next.number("season_number")
+            val episode = next.number("episode_number")
+            val date = next.text("air_date")
+            if (date.isBlank() && episode <= 0) return ""
+            return buildString {
+                if (season > 0 && episode > 0) append("第${season}季第${episode}集")
+                else if (episode > 0) append("第${episode}集")
+                if (date.isNotBlank()) {
+                    if (isNotEmpty()) append(" · ")
+                    append(date)
+                }
+                next.text("name").takeIf { it.isNotBlank() }?.let {
+                    if (isNotEmpty()) append(" · ")
+                    append(it)
+                }
+            }
+        }
 
         /** 季列表解析：跳过无集数的季（特别篇保留），按季号排序。 */
         internal fun parseTmdbSeasons(
@@ -699,7 +777,7 @@ class TitleDetailRepository internal constructor(
             TmdbEpisodeInfo(
                 episodeNumber = row.number("episode_number"),
                 name = row.text("name"),
-                still = image(row.text("still_path"), "w500"),
+                still = image(row.text("still_path"), "w780"),
                 overview = row.text("overview"),
                 airDate = row.text("air_date"),
                 runtime = row.number("runtime"),
@@ -847,7 +925,8 @@ class TitleDetailRepository internal constructor(
                 directors = directors,
                 cast = cast,
                 rating = ratingValue?.takeIf { it > 0 }?.let {
-                    RatingInfo("豆瓣", it, ratingObj?.number("count") ?: 0)
+                    RatingInfo("豆瓣", it, ratingObj?.number("count") ?: 0,
+                        parseStarDistribution(ratingObj))
                 },
                 stills = stills,
                 trailers = d.rows("trailers").mapNotNull { trailer ->
@@ -865,6 +944,36 @@ class TitleDetailRepository internal constructor(
             )
         }
 
+        /**
+         * 星级分布防御解析：接口若给 distribution/star_distribution
+         * （数组 5→1 或 1→5 无法分辨时只认带星级键的对象形态），
+         * 百分比或人数都归一成百分比；没给返回空，UI 退样本统计并标注。
+         */
+        internal fun parseStarDistribution(ratingObj: com.google.gson.JsonObject?): List<Double> {
+            if (ratingObj == null) return emptyList()
+            for (key in listOf("star_distribution", "distribution", "rating_distribution")) {
+                val node = ratingObj.get(key) ?: continue
+                val raw: List<Double> = when {
+                    node.isJsonObject -> {
+                        val o = node.asJsonObject
+                        (5 downTo 1).map { star ->
+                            listOf("$star", "${star}star", "star$star", "s$star")
+                                .firstNotNullOfOrNull { k ->
+                                    o.get(k)?.let { runCatching { it.asDouble }.getOrNull() }
+                                } ?: 0.0
+                        }
+                    }
+                    node.isJsonArray && node.asJsonArray.size() == 5 ->
+                        // 数组形态约定 5 星→1 星（豆瓣网页顺序）；值全零视为没给。
+                        node.asJsonArray.map { runCatching { it.asDouble }.getOrNull() ?: 0.0 }
+                    else -> emptyList()
+                }
+                val sum = raw.sum()
+                if (raw.size == 5 && sum > 0) return raw.map { it * 100.0 / sum }
+            }
+            return emptyList()
+        }
+
         internal fun parseDoubanComments(interestsText: String?): List<CommentInfo> =
             interestsText?.let { text ->
                 runCatching {
@@ -876,7 +985,7 @@ class TitleDetailRepository internal constructor(
                             avatar = interest.objectOrNull("user")?.text("avatar").orEmpty(),
                             stars = interest.objectOrNull("rating")?.number("value")?.coerceIn(0, 5) ?: 0,
                             text = comment,
-                            time = interest.text("create_time").take(10),
+                            time = interest.text("create_time").take(16),
                             votes = interest.number("vote_count"),
                         )
                     }
@@ -899,7 +1008,7 @@ class TitleDetailRepository internal constructor(
                             avatar = user?.text("avatar").orEmpty(),
                             stars = review.objectOrNull("rating")?.number("value")?.coerceIn(0, 5) ?: 0,
                             summary = summary,
-                            time = review.text("create_time").take(10),
+                            time = review.text("create_time").take(16),
                             votes = review.number("useful_count").takeIf { it > 0 }
                                 ?: review.number("vote_count"),
                             url = review.text("sharing_url").ifBlank { review.text("url") },

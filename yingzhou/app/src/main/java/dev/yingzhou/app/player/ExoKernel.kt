@@ -41,10 +41,25 @@ class ExoKernel(context: Context, private val options: dev.yingzhou.app.player.k
         .followRedirects(true)
         .build()
 
+    // 带宽估计器留引用：播放数据页读真实 bitrateEstimate 显网速，
+    // 与 ABR 用的是同一份估计，不另测一套假网速。
+    private val bandwidthMeter =
+        androidx.media3.exoplayer.upstream.DefaultBandwidthMeter.Builder(appContext).build()
+
     // Only PlaybackService constructs this kernel. UI views never own/release it.
+    // Media3 细化（androidx/media DefaultTrackSelector）：隧道播放
+    // setTunnelingEnabled（TV/盒子音视频隧道直通，手机默认关）、
+    // 自适应上限 setMaxVideoSize。构造期定型，下次播放生效。
+    private val trackSelector = androidx.media3.exoplayer.trackselection.DefaultTrackSelector(appContext).apply {
+        setParameters(buildUponParameters()
+            .setTunnelingEnabled(options.exoTunneling)
+            .setMaxVideoSize(options.exoMaxVideo.w, options.exoMaxVideo.h)
+            .build())
+    }
     private val player: ExoPlayer = ExoPlayer.Builder(appContext)
+        .setTrackSelector(trackSelector)
         .setRenderersFactory(androidx.media3.exoplayer.DefaultRenderersFactory(appContext)
-            .setEnableDecoderFallback(true).setMediaCodecSelector { mime, secure, tunneling ->
+            .setEnableDecoderFallback(options.exoDecoderFallback).setMediaCodecSelector { mime, secure, tunneling ->
                 val codecs = androidx.media3.exoplayer.mediacodec.MediaCodecSelector.DEFAULT
                     .getDecoderInfos(mime, secure, tunneling)
                 when (options.decoderMode) {
@@ -53,9 +68,9 @@ class ExoKernel(context: Context, private val options: dev.yingzhou.app.player.k
                     dev.yingzhou.app.player.kernel.DecoderMode.SOFTWARE -> codecs.sortedByDescending { it.softwareOnly }
                 }
             })
-        // 带宽估计持久化：上次测得的网速作本次 ABR 起点，
-        // 不再每集从保守低估重新爬码率（首帧慢、开头糊的来源之一）。
-        .setBandwidthMeter(androidx.media3.exoplayer.upstream.DefaultBandwidthMeter.Builder(appContext).build())
+        // 带宽估计：Builder(context) 按当前网络类型给初始估计，
+        // ABR 起点不从零爬；实测估计供播放数据页显真实网速。
+        .setBandwidthMeter(bandwidthMeter)
         // seek 增量与双击手势 10 秒对齐：媒体键/通知栏/耳机线控快进快退同口径。
         .setSeekBackIncrementMs(10_000)
         .setSeekForwardIncrementMs(10_000)
@@ -86,7 +101,7 @@ class ExoKernel(context: Context, private val options: dev.yingzhou.app.player.k
             // 快退一步就要重新取片等缓冲；保留已播 10 秒并从关键帧起留，
             // 快退落点直接命中内存缓冲（39 深研·播放器批，官方 setBackBuffer）。
             // 直播不留回退缓冲：已播分片对追边缘无用，只占内存。
-            .setBackBuffer(if (options.live) 0 else 10_000, !options.live)
+            .setBackBuffer(if (options.live) 0 else options.exoBackBufferSec*1000, !options.live && options.exoBackBufferSec>0)
             .build())
         .build().apply {
         setAudioAttributes(androidx.media3.common.AudioAttributes.Builder()
@@ -94,6 +109,24 @@ class ExoKernel(context: Context, private val options: dev.yingzhou.app.player.k
             .setContentType(androidx.media3.common.C.AUDIO_CONTENT_TYPE_MOVIE).build(), options.audioFocus)
         setHandleAudioBecomingNoisy(true)
         setWakeMode(androidx.media3.common.C.WAKE_MODE_NETWORK)
+        // 音频卸载（AudioOffloadPreferences）：支持的设备把音频解码
+        // 交 DSP 省电；不支持自动不卸载，不挡播放。默认关。
+        runCatching {
+            trackSelectionParameters = trackSelectionParameters.buildUpon()
+                // 首帧码率封顶：多码率 HLS/DASH 首个分片先取低码率
+                // 快速出画，ABR 随后按实测带宽爬升；不封顶时初始
+                // 估计偏高会先拉大分片，首帧被单个分片下载拖住。
+                // 单码率源不受影响（无更低档可选）。直播封得更低追边缘。
+                .setMaxInitialBitrate(if (options.live) 1_500_000 else 2_500_000)
+                .setAudioOffloadPreferences(
+                    androidx.media3.common.TrackSelectionParameters.AudioOffloadPreferences.DEFAULT
+                        .buildUpon()
+                        .setAudioOffloadMode(if (options.exoAudioOffload)
+                            androidx.media3.common.TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_ENABLED
+                        else androidx.media3.common.TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED)
+                        .build())
+                .build()
+        }
     }
     private var released = false
     // 响度均衡（学 MyDouyin）：系统 LoudnessEnhancer 挂本播放器音频会话，
@@ -186,7 +219,17 @@ class ExoKernel(context: Context, private val options: dev.yingzhou.app.player.k
                 .setSelectionFlags(androidx.media3.common.C.SELECTION_FLAG_DEFAULT).build()
             mediaItem.setSubtitleConfigurations(listOf(subtitle))
         }
-        val mediaSource = DefaultMediaSourceFactory(factory).createMediaSource(mediaItem.build())
+        val mediaSource = DefaultMediaSourceFactory(factory)
+            // 清单重试收紧：死 CDN 的 m3u8 默认重试 3 次带退避，
+            // 错误迟迟不上抛，换线/换核恢复被拖住；清单只重试 2 次
+            // 快速失败。媒体分片保持默认 3 次，弱网抖动不误杀。
+            .setLoadErrorHandlingPolicy(object :
+                androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy() {
+                override fun getMinimumLoadableRetryCount(dataType: Int): Int =
+                    if (dataType == androidx.media3.common.C.DATA_TYPE_MANIFEST) 2
+                    else super.getMinimumLoadableRetryCount(dataType)
+            })
+            .createMediaSource(mediaItem.build())
         // 首帧窗口让路：取消在飞的头部预载，带宽全给当前集。
         PlaybackDiskCache.cancelPreloads()
         // 直播不套历史续播位：TIME_UNSET = 默认位置（直播边缘附近起播）。
@@ -237,6 +280,9 @@ class ExoKernel(context: Context, private val options: dev.yingzhou.app.player.k
 
     /** 供 Compose 的 PlayerView 绑定。 */
     override fun exoPlayer(): Player = player
+    override fun estimatedBandwidthBps(): Long? =
+        runCatching { bandwidthMeter.bitrateEstimate }.getOrNull()
+
     override fun setSubtitlesEnabled(enabled: Boolean): Boolean {
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_TEXT, !enabled).build()

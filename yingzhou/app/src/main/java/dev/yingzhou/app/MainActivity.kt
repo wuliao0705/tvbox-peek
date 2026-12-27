@@ -23,12 +23,20 @@ import dev.yingzhou.app.ui.YingzhouTheme
  * 页面少，手写路由更少依赖、更容易验证返回栈与系统返回行为。
  */
 class MainActivity : ComponentActivity() {
+    private var volumeKeyConsumed = false
+    private var volumeKeyLastTurnMs = 0L
     private val importModel: PythonImportViewModel by viewModels()
     private val importSessionsKey = "python_import_sessions"
     private val importRoot: File get() = File(filesDir, "python_import_sessions")
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // 顶部黑带兜底（0.16.41 真机）：主题样式在当前系统配置下
+        // 解析不到时，窗口会回退系统默认主题并长出带标题的
+        // ActionBar，压住首页/播放页顶部。setContent 前显式要
+        // 无标题窗口并藏掉已生成的 ActionBar；主题正常时是空操作。
+        runCatching { window.requestFeature(android.view.Window.FEATURE_NO_TITLE) }
+        runCatching { actionBar?.hide() }
         // 17 评审 P1-1：进程级 inPip 状态流以真实模式校准，防关闭小窗后残留 true。
         dev.yingzhou.app.player.PictureInPictureSupport.onModeChanged(
             android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O &&
@@ -65,6 +73,32 @@ class MainActivity : ComponentActivity() {
 
     // 17 小窗修复：PiP 进出只通知状态流，不重建、不清导航；
     // 播放页（内联/独立）据此切换小窗布局，回前台恢复原页。
+    // 音量键翻页（py 阅读）：阅读页注册处理器才拦截，其余页面照常调音量。
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        val direction = when (event.keyCode) {
+            android.view.KeyEvent.KEYCODE_VOLUME_DOWN -> 1
+            android.view.KeyEvent.KEYCODE_VOLUME_UP -> -1
+            else -> 0
+        }
+        if (direction != 0) {
+            if (event.action == android.view.KeyEvent.ACTION_DOWN) {
+                // 长按连续翻页（节流 220ms），不再只翻一页就吞掉重复事件。
+                if (dev.yingzhou.app.reader.VolumeKeyRepeatRules.shouldTurn(
+                        event.repeatCount, event.eventTime, volumeKeyLastTurnMs)) {
+                    volumeKeyConsumed =
+                        dev.yingzhou.app.reader.VolumeKeyPageBus.dispatch(direction)
+                    if (volumeKeyConsumed) volumeKeyLastTurnMs = event.eventTime
+                }
+                if (volumeKeyConsumed) return true
+            } else if (volumeKeyConsumed) {
+                // 已消费按下的长按重复/抬起一并吞掉，不让系统音量条闪现。
+                if (event.action == android.view.KeyEvent.ACTION_UP) volumeKeyConsumed = false
+                return true
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
     override fun onPictureInPictureModeChanged(
         isInPictureInPictureMode: Boolean, newConfig: Configuration,
     ) {

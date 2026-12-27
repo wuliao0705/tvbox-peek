@@ -4,7 +4,7 @@ import java.security.MessageDigest
 
 // 作者：无聊
 // 路5 主题生态补齐：导入前预检报告（错误/警告/校验和）、导出文件名、
-// 示例主题。导入导出本体已有（ThemeLibrary/ThemeArchive/制作器/内置 9 套），
+// 示例主题。导入导出本体已有（ThemeLibrary/ThemeArchive/制作器；内置主题已全部删除），
 // 本文件只补「装之前看清、分享时对得上、没主题时有示例可试」三件事。
 
 object ThemeEcosystem {

@@ -10,7 +10,8 @@ import java.util.concurrent.atomic.AtomicReference
 /** The facade has no Android types in its signatures: plain JVM and API 24-33 stay usable. */
 object PlatformHttpTransport {
     data class Response(val status: Int, val location: String?, val bytes: ByteArray,
-                        val charset: String?, val protocol: String = "")
+                        val charset: String?, val protocol: String = "",
+                        val retryAfter: String? = null)
     fun interface Downloader {
         /** null means the platform is unavailable; the caller retains the original TLS failure. */
         fun download(url: String, headers: Map<String, String>, limit: Int, deadlineNanos: Long): Response?
@@ -77,6 +78,16 @@ object PlatformHttpTransport {
                     }
                     override fun onResponseStarted(r: android.net.http.UrlRequest, info: android.net.http.UrlResponseInfo) {
                         if (remaining() <= 0) { fail(r, timeout()); return }
+                        // 错误状态不读正文（与 OkHttp 路径同口径）：403 的
+                        // WAF 拦截页常 >limit，旧版读满后报 TOO_LARGE，
+                        // UA 梯队/Retry-After 全被挡掉，导入直接失败。
+                        if (info.httpStatusCode !in 200..299) {
+                            val retryAfter = info.headers.asList
+                                .firstOrNull { it.key.equals("Retry-After", true) }?.value
+                            result.set(Response(info.httpStatusCode, null, ByteArray(0),
+                                null, info.negotiatedProtocol, retryAfter))
+                            r.cancel(); done.countDown(); return
+                        }
                         val length = info.headers.asList.firstOrNull { it.key.equals("Content-Length", true) }?.value?.toLongOrNull()
                         if (length != null && length > limit) {
                             fail(r, SubscriptionFailure("读取", "TOO_LARGE", "配置超过大小限制")); return

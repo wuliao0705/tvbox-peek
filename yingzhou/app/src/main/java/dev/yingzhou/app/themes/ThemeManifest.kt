@@ -123,10 +123,21 @@ data class ThemeManifest(
             val w = obj(j, "wallpaper"); fields(w, setOf("asset", "opacity", "blurDp", "scrim"), "壁纸")
             val asset = if (w.has("asset")) assetPath(value(w, "asset", "", 120)) else null
             val h = obj(j, "home")
-            fields(h, setOf("schemaVersion", "id", "heroStyle", "heroHeightDp", "accentRole", "filterStyle", "cardStyle", "toolbarStyle", "gridColumns", "radiusDp", "tone", "fontScale", "borderWidthDp", "detail"), "首页布局")
+            fields(h, setOf("schemaVersion", "id", "heroStyle", "heroHeightDp", "accentRole", "filterStyle", "cardStyle", "toolbarStyle", "gridColumns", "radiusDp", "tone", "fontScale", "borderWidthDp", "detail",
+                "homeForm", "homeShowHistory", "homeShowCategories"), "首页布局")
             dev.yingzhou.app.ui.home.HomeDetail.parse(h)
             integer(h, "schemaVersion", 2, 2..2)
-            require(value(h, "id", "custom", 64) in setOf("custom", "layered-default", "cinema-banner", "clean-library")) { "首页 ID 无效" }
+            require(value(h, "id", "custom", 64) in setOf("custom", "layered-default", "cinema-banner", "clean-library", "immersive-home", "carousel-trio")) { "首页 ID 无效" }
+            // 首页形态白名单（路C）：缺字段=旧主题，兼容默认 classic；
+            // 写了就必须在白名单内，未知形态直接拒绝不静默降级，
+            // 免得主题作者以为生效、真机却是另一副骨架。
+            val homeForm = value(h, "homeForm", dev.yingzhou.app.ui.home.HomeFormRules.CLASSIC)
+            require(homeForm in dev.yingzhou.app.ui.home.HomeFormRules.FORMS) {
+                "首页形态「$homeForm」无效，可选 classic（经典货架）/immersive（沉浸大图）/carousel（轮播三列）"
+            }
+            for (key in listOf("homeShowHistory", "homeShowCategories")) {
+                if (h.has(key)) require(h.get(key) is Boolean) { "$key 需为 true 或 false（当前 ${h.get(key)}）" }
+            }
             integer(h, "heroHeightDp", 224, 140..460); integer(h, "gridColumns", 3, 2..4); integer(h, "radiusDp", 14, 8..20)
             number(h, "fontScale", 1.0, .9..1.1); number(h, "borderWidthDp", .5, 0.0..1.0)
             require(value(h, "accentRole", "primary") == "primary" && value(h, "toolbarStyle", "pill-scroll") == "pill-scroll") { "首页固定样式无效" }

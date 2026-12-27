@@ -43,8 +43,9 @@ object ReaderUpgradeRules {
         spacing = (if (s.spacing.isFinite()) s.spacing else 1.65f).coerceIn(1.0f, 2.8f),
         theme = s.theme.coerceIn(0, 11),
         paragraphSpacing = (if (s.paragraphSpacing.isFinite()) s.paragraphSpacing else 0.35f).coerceIn(0f, 2f),
-        letterSpacing = (if (s.letterSpacing.isFinite()) s.letterSpacing else 0.02f).coerceIn(-0.05f, 0.3f),
-        fontWeight = s.fontWeight.coerceIn(100, 900),
+        // 文字清晰下限：负字距挤字、100~200 细字重在纸面上发虚，旧存档读回即抬到可读档。
+        letterSpacing = (if (s.letterSpacing.isFinite()) s.letterSpacing else 0.02f).coerceIn(0f, 0.3f),
+        fontWeight = s.fontWeight.coerceIn(300, 900),
         indent = (if (s.indent.isFinite()) s.indent else 2f).coerceIn(0f, 4f),
         marginDp = (if (s.marginDp.isFinite()) s.marginDp else 0f).coerceIn(-12f, 48f),
     )

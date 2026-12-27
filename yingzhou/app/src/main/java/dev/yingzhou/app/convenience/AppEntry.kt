@@ -24,7 +24,9 @@ object AppEntry {
         /** 插件宿主 API：打开某条记录详情（resume=true 直达续播），
          *  导航根走 openRecorded 同一链路（恢复站源/文件夹判定）。 */
         data class Detail(val sourceId: String, val vodId: String,
-            val resume: Boolean = false) : Request
+            val resume: Boolean = false,
+            /** 书阁继续阅读的章节坐标（-1=未带，走默认续播/目录首位）。 */
+            val group: Int = -1, val episode: Int = -1) : Request
     }
 
     private val _pending = MutableStateFlow<Request?>(null)

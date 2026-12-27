@@ -63,6 +63,12 @@ object SubscriptionCodec {
     fun unwrap(text: String): String {
         val clean = text.removePrefix("\uFEFF")
         if (looksLikeConfig(clean)) return clean
+        // 双重编码：整份配置被 JSON 字符串包了一层（"{\"sites\":...}"），
+        // 部分中转/网盘直链返回这种形态，此前整份判未识别。
+        unquoteJsonString(clean)?.let { inner ->
+            if (looksLikeConfig(inner)) return inner
+            decodeText(inner)?.let { return it }
+        }
         decodeText(clean)?.let { return it }
         if (isEncodedBlob(clean)) throw SubscriptionFailure("格式", "ENCRYPTED_CONFIG",
             "正文疑似加密配置（base64/hex 封装但解码后不是可识别配置），请换用明文/安卓接口地址")
@@ -73,6 +79,7 @@ object SubscriptionCodec {
     fun decodeText(text: String, depth: Int = 0): String? {
         if (depth > MAX_DEPTH) return null
         val compact = text.filterNot { it.isWhitespace() }
+            .let { if (it.startsWith("0x", true)) it.substring(2) else it }
         if (compact.length < 16) return null
         if (compact.startsWith("2423") && isHex(compact)) {
             decode2423Cbc(compact)?.let { plain ->
@@ -209,7 +216,11 @@ object SubscriptionCodec {
         var entries = 0
         var sawDex = false
         try {
-            java.util.zip.ZipInputStream(bytes.inputStream()).use { zip ->
+            // 条目名编码：Windows 打包的中文文件名常是 GBK 无 EFS 标记，
+            // 按 UTF-8 解会乱名（扩展名仍在但 config 命名打分失效）；
+            // 带 EFS 标记的 UTF-8 条目 Java 仍按 UTF-8 解，不受影响。
+            java.util.zip.ZipInputStream(bytes.inputStream(),
+                Charset.forName("GB18030")).use { zip ->
                 while (true) {
                     val entry = zip.nextEntry ?: break
                     if (++entries > 512) throw SubscriptionFailure("格式", "ZIP_TOO_MANY",
@@ -219,7 +230,8 @@ object SubscriptionCodec {
                     if (base.matches(Regex("classes[0-9]*\\.dex"))) sawDex = true
                     val ext = base.substringAfterLast('.', "")
                     val wanted = !entry.isDirectory && !name.startsWith("__MACOSX/") &&
-                        !base.startsWith(".") && ext in setOf("json", "txt", "m3u", "py")
+                        !base.startsWith(".") && ext in setOf(
+                            "json", "txt", "m3u", "m3u8", "py", "js", "xml")
                     if (!wanted) { zip.closeEntry(); continue }
                     val out = java.io.ByteArrayOutputStream()
                     val buffer = ByteArray(16384)
@@ -236,8 +248,9 @@ object SubscriptionCodec {
                         base in setOf("config.json", "tvbox.json", "interface.json", "jk.json") -> 0
                         listOf("config", "tvbox", "interface").any { it in base } -> 1
                         ext == "json" -> 2
-                        ext == "txt" || ext == "m3u" -> 3
-                        else -> 4
+                        ext == "txt" || ext == "m3u" || ext == "m3u8" -> 3
+                        ext == "xml" -> 4
+                        else -> 5 // py/js 脚本源靠后：包内有主配置时不抢
                     } * 10 + depth
                     candidates += Candidate(name, score, out.toByteArray())
                     if (candidates.size > 64) candidates.removeAt(
@@ -255,7 +268,7 @@ object SubscriptionCodec {
         }
         throw SubscriptionFailure("格式", if (sawDex) "ZIP_IS_JAR" else "ZIP_NO_CONFIG",
             if (sawDex) "这是 spider JAR 包，不是接口配置；请导入引用它的接口地址"
-            else "ZIP 包内没有找到可识别的接口配置（.json/.txt/.m3u），请解压确认后导入配置文件")
+            else "ZIP 包内没有找到可识别的接口配置（.json/.txt/.m3u/.py/.js/.xml），请解压确认后导入配置文件")
     }
 
     private fun isImage(bytes: ByteArray): Boolean = when {
@@ -307,6 +320,34 @@ object SubscriptionCodec {
         val clean = text.trim()
         if (looksLikeConfig(clean)) return clean
         return decodeText(clean)
+    }
+
+    /** 整串是 JSON 字符串时解出内层文本（手动反转义，保持纯 JVM 可测）。 */
+    private fun unquoteJsonString(text: String): String? {
+        val t = text.trim()
+        if (t.length < 2 || t.first() != '"' || t.last() != '"') return null
+        val out = StringBuilder(t.length)
+        var i = 1
+        while (i < t.length - 1) {
+            val c = t[i]
+            if (c != '\\') { out.append(c); i++; continue }
+            if (i + 1 >= t.length - 1) return null
+            when (val e = t[i + 1]) {
+                '"', '\\', '/' -> { out.append(e); i += 2 }
+                'n' -> { out.append('\n'); i += 2 }
+                'r' -> { out.append('\r'); i += 2 }
+                't' -> { out.append('\t'); i += 2 }
+                'b' -> { out.append('\b'); i += 2 }
+                'f' -> { out.append('\u000C'); i += 2 }
+                'u' -> {
+                    if (i + 5 >= t.length) return null
+                    val code = t.substring(i + 2, i + 6).toIntOrNull(16) ?: return null
+                    out.append(code.toChar()); i += 6
+                }
+                else -> return null
+            }
+        }
+        return out.toString()
     }
 
     private fun strictText(bytes: ByteArray, charset: String): String? = try {

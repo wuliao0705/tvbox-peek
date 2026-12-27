@@ -7,7 +7,7 @@ package dev.yingzhou.app.music
 // 结构借鉴 LX Music 移动端（榜单/歌单为一级页）与 InnerTune
 // （发现/歌单/我的底栏常驻），独立重写、不抄代码：
 // 发现（推荐/快捷入口）/ 榜单（各音源榜单全表）/ 歌单（收藏+自建）/
-// 我的（收藏/最近计数 + 音源管理 + 优先音质）。搜索是发现页的下级页，
+// 我的（历史收听/收藏入口 + 音源专区 + 优先音质）。搜索是发现页的下级页，
 // 从顶栏/搜索胶囊进，返回键先退回发现页。
 
 enum class MusicZoneTab(val label: String, val icon: String) {
