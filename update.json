@@ -1,8 +1,8 @@
 {
   "schema": 1,
-  "configVersion": 57,
-  "issuedAt": 1798298031,
-  "expiresAt": 1806074031,
+  "configVersion": 58,
+  "issuedAt": 1798331352,
+  "expiresAt": 1806107352,
   "enabled": true,
   "killMessage": "",
   "minVersionCode": 68,
@@ -12,12 +12,12 @@
   "forceMessage": "",
   "downloadUrl": "",
   "latest": {
-    "versionCode": 78,
-    "versionName": "0.16.44",
-    "apkUrl": "https://github.com/wuliao0705/wuliao/releases/download/yingzhou-0.16.44/yingzhou.apk",
+    "versionCode": 79,
+    "versionName": "0.16.45",
+    "apkUrl": "https://github.com/wuliao0705/wuliao/releases/download/yingzhou-0.16.45/yingzhou.apk",
     "sha256": "",
-    "notes": "0.16.44：海阔区块口令分类播放、接口TLS导入取消、IJK/MPV崩溃隔离、搜索详情播放、阅读壁纸、直播音乐徽章、底栏启用排序、更新权限续装",
+    "notes": "0.16.45：修复0.16.44回退旧版问题，根目录与嵌套树同步定版，恢复海阔区块与定版底栏，删除插件中心残留",
     "force": false
   },
-  "checksum": "5e3aec47771435ecb2a3729f9e987f27515c64a648bd27d6dbd03d81d0a32507"
+  "checksum": "fe6a346e560874444149718ac7089dc3ae495670a4dbfd5418f20fa66f28b677"
 }
