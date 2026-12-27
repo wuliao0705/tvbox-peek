@@ -561,7 +561,7 @@ fun DetailScreen(
                                                     .clickable(
                                                         role = Role.Button,
                                                         onClickLabel =
-                                                            "切换到$label形态",
+                                                            "切换到${label}形态",
                                                     ) {
                                                         if (videoForm) {
                                                             if (inlinePlay == null)
@@ -1554,7 +1554,8 @@ private fun DetailSourceSheet(
                 }
             } else LazyColumn(Modifier.fillMaxWidth().weight(1f),
                 contentPadding = PaddingValues(
-                    horizontal = dev.yingzhou.app.ui.YzSpace.page, bottom = 8.dp),
+                    start = dev.yingzhou.app.ui.YzSpace.page,
+                    end = dev.yingzhou.app.ui.YzSpace.page, bottom = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(groups.size, key = { i -> i.toString() + "|" + groups[i].name }) { index ->
                     val group = groups[index]

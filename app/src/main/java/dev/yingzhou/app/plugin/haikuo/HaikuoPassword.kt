@@ -82,6 +82,7 @@ object HaikuoPassword {
                     decodeBase64Rule(blob)?.let { add(HaikuoPasswordCandidate.Inline(it, hint)) }
                         ?: if (blob.isNotBlank()) add(HaikuoPasswordCandidate.Unsupported(
                             "home_rule 口令载荷识别不了（不是 JSON/链接/base64）", hint))
+                        else Unit
                 }
             }
         }

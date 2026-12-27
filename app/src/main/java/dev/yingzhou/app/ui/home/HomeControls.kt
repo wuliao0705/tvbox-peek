@@ -319,6 +319,7 @@ fun HomeAllCategoriesButton(onClick: () -> Unit, enabled: Boolean = true) {
  * 不用左右一直滑动；不是分类显示设置。高度收紧、格子等高，
  * 当前选中金框带勾，点分类进对应分类并关闭。
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeAllCategoriesSheet(
     categories: List<VodClass>,

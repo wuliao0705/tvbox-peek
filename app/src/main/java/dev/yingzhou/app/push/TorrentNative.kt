@@ -195,7 +195,7 @@ class TorrentLease private constructor(
         val deadlineMs = System.currentTimeMillis() + FIRST_PIECE_TIMEOUT_MS
         var lastAnnounceMs = System.currentTimeMillis()
         while (!closed && TorrentNative.call(handle, "havePiece", piece) != true) {
-            ensureActive()
+            currentCoroutineContext().ensureActive()
             val now = System.currentTimeMillis()
             if (now >= deadlineMs)
                 throw IllegalStateException("等待下载片段超时，当前资源可能没有可用做种者")

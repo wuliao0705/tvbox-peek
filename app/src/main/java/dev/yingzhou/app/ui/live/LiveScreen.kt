@@ -2508,6 +2508,7 @@ private fun ChannelRowItem(
                 YzMarqueeText(vod.vodName,
                     style = TextStyle(fontSize = LIVE_CHANNEL_TITLE_SP.sp,
                         lineHeight = 19.sp),
+                    color = c.onSurface,
                     fontWeight = FontWeight.Bold)
                 Row(verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)) {

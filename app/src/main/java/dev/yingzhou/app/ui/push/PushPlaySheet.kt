@@ -206,9 +206,10 @@ fun PushPlayScreen(onDismiss: () -> Unit, onImportInterface: (String) -> Unit,
     // 可用高不足（横屏/键盘）时紧凑布局：模式说明移入滚动区，优先保输入与播放钮；
     // 紧凑与否只看可用高、五模式一致，不按模式变高。
     val compactHeight = maxHeight < 560.dp
+    val sheetMaxWidth = maxWidth
     // 内页重设53：横屏/宽屏内容居中限宽，不整宽拉伸；五模式一排。
     Column(Modifier.widthIn(max = pushContentMaxWidthDp(
-            maxWidth.value.toInt()).dp)
+            sheetMaxWidth.value.toInt()).dp)
         .fillMaxHeight().align(Alignment.TopCenter)) {
         // 吸顶：标题栏（与各选择弹层统一 20sp 标题 + 48dp 关闭键/20dp 图标）。
         Row(Modifier.fillMaxWidth().heightIn(min = 60.dp)
@@ -235,7 +236,7 @@ fun PushPlayScreen(onDismiss: () -> Unit, onImportInterface: (String) -> Unit,
             Column(Modifier.fillMaxWidth().selectableGroup(),
                 verticalArrangement = Arrangement.spacedBy(YzSpace.chipGap)) {
                 pushModeRowsForWidth(PushMode.entries,
-                    maxWidth.value.toInt()).forEach { rowModes ->
+                    sheetMaxWidth.value.toInt()).forEach { rowModes ->
                     Row(Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(YzSpace.chipGap)) {
                         rowModes.forEach { mode ->
@@ -252,7 +253,7 @@ fun PushPlayScreen(onDismiss: () -> Unit, onImportInterface: (String) -> Unit,
                                 onClick = { manualMode = true; vm.mode(mode)
                                     pasteError = ""; recognized = "" })
                         }
-                        repeat(pushModeRowSize(maxWidth.value.toInt())
+                        repeat(pushModeRowSize(sheetMaxWidth.value.toInt())
                             - rowModes.size) { Spacer(Modifier.weight(1f)) }
                     }
                 }

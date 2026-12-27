@@ -252,25 +252,29 @@ object HaikuoClickRules {
         val s = expr.replace("fypage", page.toString()).replace(" ", "")
         if (s.isBlank() || !s.all { it.isDigit() || it in "+-*/()" }) return null
         var pos = 0
-        fun parseExpr(): Int {
+        // 三层互递归：局部函数不能前向引用，先声明函数变量再赋值。
+        lateinit var parseExpr: () -> Int
+        lateinit var parseTerm: () -> Int
+        lateinit var parseFactor: () -> Int
+        parseExpr = {
             var v = parseTerm()
             while (pos < s.length && (s[pos] == '+' || s[pos] == '-')) {
                 val op = s[pos++]; val r = parseTerm()
                 v = if (op == '+') v + r else v - r
             }
-            return v
+            v
         }
-        fun parseTerm(): Int {
+        parseTerm = {
             var v = parseFactor()
             while (pos < s.length && (s[pos] == '*' || s[pos] == '/')) {
                 val op = s[pos++]; val r = parseFactor()
                 v = if (op == '*') v * r else if (r == 0) 0 else v / r
             }
-            return v
+            v
         }
-        fun parseFactor(): Int {
-            if (pos >= s.length) return 0
-            return when {
+        parseFactor = {
+            if (pos >= s.length) 0
+            else when {
                 s[pos] == '(' -> { pos++; val v = parseExpr()
                     if (pos < s.length && s[pos] == ')') pos++; v }
                 s[pos] == '-' -> { pos++; -parseFactor() }

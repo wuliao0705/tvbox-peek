@@ -243,7 +243,8 @@ fun SourceReaderScreen(rawItem: PlaybackItem, onSelect: (Int, Int) -> Unit, onBa
         item.sourceExtend.substringAfter('|', "").ifBlank {
             if (item.sourceKind == "LEGADO") "书源" else item.sourceId.removePrefix("py:").substringBefore(':')
         }
-    }.takeUnless { it.contains("/data/") || it.startsWith("/") || it.contains("://") } ?: 
+    }.takeUnless { it.contains("/data/") || it.startsWith("/") || it.contains("://") }
+        ?: "书源"
     fun chapterItem(index: Int): PlaybackItem? {
         val episode = item.groups.getOrNull(item.groupIndex)?.episodes?.getOrNull(index) ?: return null
         return item.copy(episodeIndex = index, episodeToken = episode.url, episodeName = episode.name)
@@ -325,8 +326,10 @@ fun SourceReaderScreen(rawItem: PlaybackItem, onSelect: (Int, Int) -> Unit, onBa
             seek = target
             pendingSeek = null
         } else if (target != null && document is ResolvedDocument.Images) {
-            // 漫画书签跨话落点：按比例换算页码。
-            imageJump = 1 + (target * (document.pages.size - 1).coerceAtLeast(0)).roundToInt()
+            // 漫画书签跨话落点：按比例换算页码。document 是委托属性
+            // 不能智能转换，先捕获本地值再读 pages。
+            val imageDocument = document as ResolvedDocument.Images
+            imageJump = 1 + (target * (imageDocument.pages.size - 1).coerceAtLeast(0)).roundToInt()
             pendingSeek = null
         }
     }

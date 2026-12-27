@@ -95,6 +95,14 @@ internal data class HeaderBadge(
 /** 沉浸头部纯逻辑（单测覆盖）：徽章组装、画质解析、取色钳制、哈希兜底。 */
 internal object ImmersiveHeaderRules {
 
+    // 规格 token 正则：只认明写规格；中文「高清/蓝光」不算规格不命中。
+    private val dolbyVision =
+        Regex("(?i)dolby\\s*vision|\\bdovi\\b|杜比视界")
+    private val hdr = Regex("(?i)\\bhdr(10\\+?|\\+)?\\b")
+    private val uhd = Regex("(?i)\\b(4k|2160p|uhd)\\b")
+    private val fhd = Regex("(?i)\\b(1080p|fhd)\\b")
+    private val hd = Regex("(?i)\\b(720p|576p|480p|hd)\\b")
+
     /**
      * 画质徽章只认来源文本里明写的规格 token（备注/类型/集名/线路名），
      * 没写就不猜、不摆；金只给确认的高规格（DV/HDR/4K），银给 1080P 以下。

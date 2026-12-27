@@ -1101,7 +1101,7 @@ internal fun DetailCommentsSection(
     // 详情主页传限宽边距与演职/剧照同宽，弹层/播放页不传保持页边距。
     sidePadding: Dp? = null,
 ) {
-    val pagePadding = sidePadding ?: pagePadding
+    val pagePadding = sidePadding ?: dev.yingzhou.app.ui.YzSpace.page
     val comments = detail.comments
     if (comments.isEmpty() && detail.reviews.isEmpty()) {
         // 评论空态：点开不能白屏，说明来源与下一步（调用方可按四态给文案）。
@@ -1223,7 +1223,7 @@ internal fun DetailCommentsSection(
                         .yzLiquidGlass(MaterialTheme.colorScheme,
                             RoundedCornerShape(999.dp), selected = sortMode == i)
                         .clickable(role = Role.Button,
-                            onClickLabel = "按$label排序短评") { sortMode = i }
+                            onClickLabel = "按${label}排序短评") { sortMode = i }
                         .padding(horizontal = 16.dp),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -1288,7 +1288,7 @@ internal fun DetailCommentsSection(
                         .yzLiquidGlass(MaterialTheme.colorScheme,
                             RoundedCornerShape(999.dp), selected = reviewSort == i)
                         .clickable(role = Role.Button,
-                            onClickLabel = "按$label排序长评") { reviewSort = i }
+                            onClickLabel = "按${label}排序长评") { reviewSort = i }
                         .padding(horizontal = 16.dp),
                     contentAlignment = Alignment.Center,
                 ) {

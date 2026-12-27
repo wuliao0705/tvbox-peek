@@ -200,7 +200,7 @@ internal fun EpisodeStillCard(
                 role = Role.Button,
                 onClickLabel = if (enabled) "播放$displayName"
                     else "$displayName 不可播",
-                onLongClickLabel = if (onLongClick != null) "查看$displayName简介" else null,
+                onLongClickLabel = if (onLongClick != null) "查看${displayName}简介" else null,
                 onLongClick = onLongClick?.let { { tapHaptic(); it() } },
             ) { if (enabled) { tapHaptic(); onClick() } }
             .padding(8.dp),

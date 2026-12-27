@@ -73,7 +73,7 @@ fun PyBookDetailPane(
     var introExpanded by remember(vod.vodId) { mutableStateOf(false) }
     var reversed by remember(vod.vodId) { mutableStateOf(false) }
     val ordered = remember(episodes, reversed) {
-        episodes.withIndex().let { if (reversed) it.reversed() else it }
+        episodes.withIndex().toList().let { if (reversed) it.reversed() else it }
     }
     val facts = listOf(
         vod.author.takeIf { it.isNotBlank() }?.let { "作者 · $it" },
