@@ -5,13 +5,20 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -21,7 +28,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.yingzhou.app.data.VodClass
 import dev.yingzhou.app.ui.SvgIcon
+import dev.yingzhou.app.ui.YzBottomSheet
+import dev.yingzhou.app.ui.yzEnterStagger
+import dev.yingzhou.app.ui.yzLiquidGlass
 
 /** Compact category pill with a quiet selected fill; visual size stays independent of M3 defaults. */
 @Composable
@@ -47,9 +58,18 @@ fun HomeCategoryPill(label: String, selected: Boolean, onClick: () -> Unit) {
         d.tint("tagInk", c.onSurfaceVariant)
     }
     val background = fill.compositeOver(c.surface)
-    val ink = remember(configuredInk, background) {
+    val legibleInk = remember(configuredInk, background) {
         configuredInk.legibleOn(background)
     }
+    // 点分类动态进入：选中底色/字色平滑过渡（系统减少动画直接落位），
+    // 与下方卡片错峰入场同节奏，不再瞬变跳色。
+    val reducedMotion = dev.yingzhou.app.ui.rememberYzReducedMotion()
+    val animatedFill by androidx.compose.animation.animateColorAsState(
+        fill, dev.yingzhou.app.ui.YzMotion.selection(reducedMotion),
+        label = "categoryPillFill")
+    val ink by androidx.compose.animation.animateColorAsState(
+        legibleInk, dev.yingzhou.app.ui.YzMotion.selection(reducedMotion),
+        label = "categoryPillInk")
     // 夜航：分类胶囊船头形（主题半径派生对角一大一小）。
     val shape = remember(d) { nightSailShape(d.n("tagRadiusDp").dp) }
     Surface(onClick=onClick, modifier=Modifier.widthIn(min=48.dp,max=240.dp)
@@ -57,12 +77,12 @@ fun HomeCategoryPill(label: String, selected: Boolean, onClick: () -> Unit) {
             this.selected = selected
             contentDescription = displayLabel
         }, shape=shape,
-        color=fill,contentColor=ink,shadowElevation=d.n("tagShadowDp").dp,
+        color=animatedFill,contentColor=ink,shadowElevation=d.n("tagShadowDp").dp,
         border=if(width>0.dp && style!="underline") androidx.compose.foundation.BorderStroke(width,edge) else null) {
-        Box(Modifier.heightIn(min=maxOf(48f,d.n("tagHeightDp")).dp).padding(horizontal=d.n("tagPaddingDp").dp),contentAlignment=Alignment.Center) {
+        Box(Modifier.heightIn(min=38.dp).padding(horizontal=d.n("tagPaddingDp").coerceIn(8f,16f).dp),contentAlignment=Alignment.Center) {
             // 选中实心/描边之外带 ✓（主题 underline 档也一眼可辨）。
             Text(dev.yingzhou.app.ui.medialist.InnerPageRules.selectedLabel(displayLabel, selected),
-                Modifier.padding(vertical=5.dp),fontSize=d.n("tagSp").sp,lineHeight=(d.n("tagSp")*1.35f).sp,
+                Modifier.padding(vertical=5.dp),fontSize=d.n("tagSp").coerceIn(12f,14f).sp,lineHeight=(d.n("tagSp").coerceIn(12f,14f)*1.3f).sp,
                 fontWeight=if(selected) FontWeight.SemiBold else FontWeight.Medium,maxLines=1,overflow=TextOverflow.Ellipsis)
             if (style=="underline" && selected) {
                 Spacer(
@@ -77,108 +97,312 @@ fun HomeCategoryPill(label: String, selected: Boolean, onClick: () -> Unit) {
 }
 
 /**
- * 首页船舱菜单（大升级 32）：旧七键快捷行（筛选/搜索/推送/接口/刷新/
- * 收藏/历史）整行占首屏，是「工具占首屏、片目被推后」的元凶之一。
- * 新骨架里搜索恒在分类轨右端、站源压大图下沿，其余低频动作收进
- * 分类轨右端的船舱菜单一处，深滑后仍可达（分类轨吸顶）。
- * 菜单项与旧快捷行一一对应，功能一个不丢；筛选只在分类模式有
- * 筛选维度时出现，文案随展开状态切换。预览模式按钮可见但禁用，
- * 保证布局预览与真首页同构。
+ * 首页功能区右靠横滑条（2026-12-25 哥哥定：大部分往右边
+ * 靠，左右滑动后使用更里面的功能，按使用频率排）：条子贴右
+ * 占宽八成，2026-12-26 哥哥重排——筛选（有二级分类才
+ * 显示）/搜索/接口/书阁先露，左滑露出历史/收藏/刷新/
+ * 推送，边缘渐隐提示还能滑、滑到头消失，吸附惯性自然。
+ * 点哪个进哪个功能页面；筛选展开/收起下方二级分类，展开
+ * 时选中态（主题 primary 填充）。书阁独立键，不放历史里。
+ * 图标适配（2026-12-25 哥哥定）：每键彩色渐变圆角图标块+白色
+ * 图形（YzFunctionKey/YzIconKind 固定配色），全行同一键框
+ * （[HomeFunctionSheetRules.KEY_TILE_DP]），图形等比不拉伸；
+ * 选中态图标块光晕+标签主色加粗，禁用降饱和，不与文字挤压。
  */
 @Composable
-fun HomeCabinButton(
-    source: String,
-    group: String,
+fun HomeFunctionRow(
     filterVisible: Boolean,
     hasFilters: Boolean,
     onToggleFilter: () -> Unit,
-    onSite: () -> Unit,
-    onInterface: () -> Unit,
+    onSearch: () -> Unit,
     onPush: () -> Unit,
-    onHistory: () -> Unit,
-    onFavorites: () -> Unit,
+    onInterface: () -> Unit,
     onRefresh: () -> Unit,
-    // 优化38 插件中心特色区块显眼入口：船舱菜单首位，不藏设置深处。
-    onPluginCenter: () -> Unit = {},
+    onFavorites: () -> Unit,
+    onHistory: () -> Unit,
+    onPyShelf: () -> Unit = {},
+    // 左侧当前源显示（哥哥定）：当前站源名/接口名 + 下拉箭头，
+    // 点击进站源选择可选不同站源；长名省略，不挤功能键。
+    sourceName: String = "",
+    sourceGroup: String = "",
+    onOpenSource: () -> Unit = {},
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
     val c = MaterialTheme.colorScheme
-    var expanded by remember { mutableStateOf(false) }
-    val sourceName = dev.yingzhou.app.data.FriendlySourceName.label(source, "未命名站源")
-    val groupName = dev.yingzhou.app.data.FriendlySourceName.label(group, "当前接口")
-    Box(modifier) {
+    val actionOf: (HomeFunctionSheetRules.Action) -> () -> Unit = { action ->
+        when (action) {
+            HomeFunctionSheetRules.Action.FILTER -> onToggleFilter
+            HomeFunctionSheetRules.Action.SEARCH -> onSearch
+            HomeFunctionSheetRules.Action.PUSH -> onPush
+            HomeFunctionSheetRules.Action.INTERFACE -> onInterface
+            HomeFunctionSheetRules.Action.REFRESH -> onRefresh
+            HomeFunctionSheetRules.Action.FAVORITES -> onFavorites
+            HomeFunctionSheetRules.Action.HISTORY -> onHistory
+            HomeFunctionSheetRules.Action.PY_SHELF -> onPyShelf
+        }
+    }
+    val listState = rememberLazyListState()
+    val canScrollBackward by remember {
+        derivedStateOf { listState.canScrollBackward }
+    }
+    val canScrollForward by remember {
+        derivedStateOf { listState.canScrollForward }
+    }
+    // 左侧当前源胶囊 + 右靠横滑条：源槽固定 88dp，功能条占余宽
+    // （上限八成），键槽恒 48 不被源名挤小，高频键仍先露。
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val stripWidth = HomeFunctionSheetRules
+            .stripWidthDp(maxWidth.value.toInt()).dp
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(
+                HomeFunctionSheetRules.SOURCE_GAP_DP.dp),
+        ) {
+            FunctionRowSourceCapsule(
+                sourceName = sourceName,
+                sourceGroup = sourceGroup,
+                enabled = enabled,
+                onClick = onOpenSource,
+                modifier = Modifier.width(
+                    HomeFunctionSheetRules.SOURCE_SLOT_DP.dp),
+            )
         Box(
-            Modifier.size(48.dp).clip(CircleShape)
-                .background(c.surfaceContainerHigh.copy(alpha = .92f))
-                .border(1.dp, c.outlineVariant.copy(alpha = .45f), CircleShape)
-                .clickable(role = Role.Button, enabled = enabled) { expanded = true }
-                .semantics { contentDescription = "船舱菜单：插件中心、站源、接口、推送、刷新、收藏、历史" },
-            contentAlignment = Alignment.Center,
+            // 功能条走液态玻璃面（随主题/壁纸区块清晰度），不再 .72
+            // 半透实色——浅色主题下图标标签压轮播底发灰看不清。
+            Modifier.width(stripWidth)
+                .yzLiquidGlass(c, RoundedCornerShape(16.dp), elevation = 2.dp),
         ) {
-            SvgIcon("more", null, tint = c.onSurface, size = 20.dp)
-        }
-        DropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false },
-            containerColor = c.surfaceContainerHigh,
-        ) {
-            // 优化38 特色区块恒居菜单首位（筛选展开态也不后移）。
-            DropdownMenuItem(
-                text = { Text(dev.yingzhou.app.plugin.PluginCenterRules.ENTRY_LABEL) },
-                leadingIcon = { SvgIcon(
-                    dev.yingzhou.app.plugin.PluginCenterRules.ENTRY_ICON, null, size = 20.dp) },
-                modifier = Modifier.heightIn(min = 48.dp),
-                onClick = { expanded = false; onPluginCenter() },
-            )
-            if (hasFilters) {
-                DropdownMenuItem(
-                    text = { Text(if (filterVisible) "收起筛选" else "展开筛选") },
-                    leadingIcon = { SvgIcon("filter", null, size = 20.dp) },
-                    modifier = Modifier.heightIn(min = 48.dp),
-                onClick = { expanded = false; onToggleFilter() },
-                )
+            LazyRow(
+                state = listState,
+                flingBehavior = dev.yingzhou.app.ui.rememberYzSnapFling(listState),
+                // 纵内边 6：键高 58+12=70，与左侧源胶囊/边缘渐隐同高齐平。
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.Top,
+            ) {
+                itemsIndexed(HomeFunctionSheetRules.rowActions(hasFilters),
+                    key = { _, action -> action.name }) { index, action ->
+                    val selected = action == HomeFunctionSheetRules.Action.FILTER &&
+                        HomeFunctionSheetRules.filterSelected(hasFilters, filterVisible)
+                    val keyEnabled = enabled &&
+                        (action != HomeFunctionSheetRules.Action.FILTER ||
+                            HomeFunctionSheetRules.filterEnabled(hasFilters))
+                    // 八键彩色渐变图标块（每键固定配色）+ 入场错峰；
+                    // 筛选展开=选中态（图标块光晕+标签主色加粗）。
+                    dev.yingzhou.app.ui.YzFunctionKey(
+                        kind = action.kind, glyph = action.icon,
+                        label = action.label, a11y = action.a11y,
+                        selected = selected, enabled = keyEnabled,
+                        tileSize = HomeFunctionSheetRules.KEY_TILE_DP.dp,
+                        modifier = Modifier.width(
+                            HomeFunctionSheetRules.KEY_SLOT_DP.dp)
+                            .yzEnterStagger(index),
+                    ) { actionOf(action)() }
+                }
             }
-            DropdownMenuItem(
-                text = {
-                    Text("切换站源 · $sourceName", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                },
-                leadingIcon = { SvgIcon("source", null, size = 20.dp) },
-                modifier = Modifier.heightIn(min = 48.dp),
-                onClick = { expanded = false; onSite() },
-            )
-            DropdownMenuItem(
-                text = {
-                    Text("切换接口 · $groupName", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                },
-                leadingIcon = { SvgIcon("interfaces", null, size = 20.dp) },
-                modifier = Modifier.heightIn(min = 48.dp),
-                onClick = { expanded = false; onInterface() },
-            )
-            DropdownMenuItem(
-                text = { Text("推送播放") },
-                leadingIcon = { SvgIcon("push", null, size = 20.dp) },
-                modifier = Modifier.heightIn(min = 48.dp),
-                onClick = { expanded = false; onPush() },
-            )
-            DropdownMenuItem(
-                text = { Text("刷新当前站源") },
-                leadingIcon = { SvgIcon("refresh", null, size = 20.dp) },
-                modifier = Modifier.heightIn(min = 48.dp),
-                onClick = { expanded = false; onRefresh() },
-            )
-            DropdownMenuItem(
-                text = { Text("收藏") },
-                leadingIcon = { SvgIcon("heart", null, size = 20.dp) },
-                modifier = Modifier.heightIn(min = 48.dp),
-                onClick = { expanded = false; onFavorites() },
-            )
-            DropdownMenuItem(
-                text = { Text("历史") },
-                leadingIcon = { SvgIcon("history", null, size = 20.dp) },
-                modifier = Modifier.heightIn(min = 48.dp),
-                onClick = { expanded = false; onHistory() },
-            )
+            // 边缘渐隐提示还能滑：右渐隐=里面还有低频键，
+            // 左渐隐=已滑过高频区能往回滑；滑到头对应侧消失。
+            val fadeColor = c.surfaceContainerHigh.copy(alpha = .96f)
+            if (HomeFunctionSheetRules.showStartFade(canScrollBackward)) {
+                Box(Modifier.align(Alignment.CenterStart)
+                    .width(HomeFunctionSheetRules.EDGE_FADE_DP.dp)
+                    .height(70.dp)
+                    .background(Brush.horizontalGradient(
+                        listOf(fadeColor, Color.Transparent))))
+            }
+            if (HomeFunctionSheetRules.showEndFade(canScrollForward)) {
+                Box(Modifier.align(Alignment.CenterEnd)
+                    .width(HomeFunctionSheetRules.EDGE_FADE_DP.dp)
+                    .height(70.dp)
+                    .background(Brush.horizontalGradient(
+                        listOf(Color.Transparent, fadeColor))))
+            }
         }
+        }
+    }
+}
+
+/**
+ * 功能行左侧当前源胶囊（紧凑版站源胶囊）：首字座 + 当前站源名/
+ * 接口名两行省略 + 下拉箭头，高与功能条齐平（62dp），
+ * 点击进站源选择页可选不同站源。样式与顶部站源胶囊同语言、
+ * 与功能条同面同圆角，真机与预览一致。
+ */
+@Composable
+private fun FunctionRowSourceCapsule(
+    sourceName: String,
+    sourceGroup: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val c = MaterialTheme.colorScheme
+    val displaySite = sourceName.trim().ifBlank { "选择站源" }
+    val meta = HomeRules.siteCapsuleMeta(displaySite, sourceGroup)
+        .ifBlank { "当前源" }
+    val shape = RoundedCornerShape(16.dp)
+    // 104dp 窄槽竖排：首字座+下拉箭头一行，源名/接口名两行省略，
+    // 横排会把源名挤到只剩两字。
+    Column(
+        modifier.height(70.dp)
+            .yzLiquidGlass(c, shape, elevation = 2.dp)
+            .clickable(role = Role.Button, enabled = enabled, onClick = onClick)
+            .semantics {
+                contentDescription =
+                    "当前站源：$displaySite，$meta，点击选择不同站源"
+            }
+            .padding(start = 10.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier.size(22.dp).clip(RoundedCornerShape(8.dp))
+                    .background(Brush.linearGradient(listOf(
+                        Color.hsl(dev.yingzhou.app.ui.YzIconKind.INTERFACE.startHue, .78f, .55f),
+                        Color.hsl(dev.yingzhou.app.ui.YzIconKind.INTERFACE.endHue, .78f, .46f)))),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(displaySite.take(1), color = Color.White,
+                    fontWeight = FontWeight.SemiBold, fontSize = 12.sp,
+                    maxLines = 1)
+            }
+            Spacer(Modifier.weight(1f))
+            SvgIcon("down", null, Modifier.size(16.dp),
+                tint = c.onSurfaceVariant)
+        }
+        Text(displaySite, fontSize = 13.sp, lineHeight = 14.sp,
+            fontWeight = FontWeight.SemiBold, color = c.onSurface,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(meta, fontSize = 11.sp, lineHeight = 12.sp,
+            color = c.onSurfaceVariant,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+
+/** 全部大分类网格规格：紧凑不高，格子等高。 */
+object HomeAllCategoriesRules {
+    const val CELL_HEIGHT_DP = 48
+    const val GRID_MAX_HEIGHT_DP = 336
+    fun columns(widthDp: Int): Int = if (widthDp >= 560) 6 else 4
+}
+
+/** 分类轨右端三点键：点开全部大分类，不用左右一直滑动。 */
+@Composable
+fun HomeAllCategoriesButton(onClick: () -> Unit, enabled: Boolean = true) {
+    val shape = RoundedCornerShape(12.dp)
+    // 彩色块（与功能行八键同语言）：分类青绿渐变+白色图形，
+    // 不再灰底灰图标压在分类轨/轮播图上发淡；禁用降饱和。
+    val kind = dev.yingzhou.app.ui.YzIconKind.CATEGORY
+    val saturation = if (enabled) .78f else .30f
+    Box(
+        Modifier.size(48.dp).clip(shape)
+            .background(Brush.linearGradient(listOf(
+                Color.hsl(kind.startHue, saturation, .52f),
+                Color.hsl(kind.endHue, saturation, .43f))))
+            .border(1.dp, Color.White.copy(alpha = .35f), shape)
+            .clickable(role = Role.Button, enabled = enabled, onClick = onClick)
+            .semantics { contentDescription = "全部大分类" },
+        contentAlignment = Alignment.Center,
+    ) {
+        SvgIcon("more", null, Modifier.size(22.dp), tint = Color.White)
+    }
+}
+
+/**
+ * 全部大分类界面（2026-12-26 哥哥纠正）：三点点开网格看全，
+ * 不用左右一直滑动；不是分类显示设置。高度收紧、格子等高，
+ * 当前选中金框带勾，点分类进对应分类并关闭。
+ */
+@Composable
+fun HomeAllCategoriesSheet(
+    categories: List<VodClass>,
+    homeSelected: Boolean,
+    activeTypeId: String,
+    onSelectHome: () -> Unit,
+    onSelect: (VodClass) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val c = MaterialTheme.colorScheme
+    YzBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            Modifier.fillMaxWidth()
+                .padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("全部大分类", fontSize = 16.sp, lineHeight = 20.sp,
+                        fontWeight = FontWeight.SemiBold, color = c.onSurface)
+                    Text("共 ${categories.size + 1} 个 · 点一个直接进入",
+                        fontSize = 11.5.sp, lineHeight = 14.sp,
+                        color = c.onSurfaceVariant)
+                }
+                TextButton(onClick = onDismiss) { Text("关闭") }
+            }
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(
+                        HomeAllCategoriesRules.columns(maxWidth.value.toInt())),
+                    modifier = Modifier.fillMaxWidth()
+                        .heightIn(max = HomeAllCategoriesRules.GRID_MAX_HEIGHT_DP.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    item(key = "all-category-home") {
+                        HomeAllCategoryCell("精选", homeSelected, onSelectHome)
+                    }
+                    items(categories, key = { it.typeId }) { category ->
+                        HomeAllCategoryCell(
+                            label = category.typeName.ifBlank { "未命名分类" },
+                            selected = !homeSelected && activeTypeId == category.typeId,
+                            onClick = { onSelect(category) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeAllCategoryCell(label: String, selected: Boolean, onClick: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(12.dp)
+    Box(
+        Modifier.fillMaxWidth()
+            .height(HomeAllCategoriesRules.CELL_HEIGHT_DP.dp)
+            .clip(shape)
+            .background(
+                if (selected) c.primary.copy(alpha = .18f)
+                else c.surfaceContainerHigh.copy(alpha = .72f))
+            .border(
+                if (selected) 1.5.dp else 1.dp,
+                if (selected) c.primary else c.outlineVariant.copy(alpha = .4f),
+                shape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics {
+                this.selected = selected
+                contentDescription = label
+            }
+            .padding(horizontal = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            if (selected) "✓ $label" else label,
+            fontSize = 13.sp, lineHeight = 16.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            color = if (selected) c.primary else c.onSurface,
+            maxLines = 2, overflow = TextOverflow.Ellipsis,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        )
     }
 }

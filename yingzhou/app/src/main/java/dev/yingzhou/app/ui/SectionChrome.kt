@@ -52,10 +52,11 @@ object YzHeaderSpec {
     /** 收缩态标题字号。 */
     val titleCollapsedSp = 18f
     val subtitleSp = 12f
-    /** 页头上下内边距：展开 / 收缩。 */
-    val padTop = 8.dp
-    val padBottom = 8.dp
-    val padCollapsed = 4.dp
+    /** 页头上下内边距：展开 / 收缩。安全区已垫状态栏，这里只留 2dp
+     *  呼吸距——旧 8dp 与内容区顶距叠加，顶部空隙过大（哥哥 2026-12-26）。 */
+    val padTop = 2.dp
+    val padBottom = 4.dp
+    val padCollapsed = 2.dp
 }
 
 /**
@@ -74,7 +75,7 @@ fun yzHeaderTitleSp(titleLength: Int, collapseFraction: Float): Float {
 fun yzHeaderSubtitleVisible(subtitle: String, collapseFraction: Float): Boolean =
     subtitle.isNotBlank() && collapseFraction.coerceIn(0f, 1f) < 0.98f
 
-/** 页头纵向内边距随收缩插值（展开 8 → 收缩 4），一级/内页同公式。 */
+/** 页头纵向内边距随收缩插值（展开/收缩恒 2，安全区外不叠空隙），一级/内页同公式。 */
 fun yzHeaderPadDp(collapseFraction: Float): Float {
     val collapse = collapseFraction.coerceIn(0f, 1f)
     return YzHeaderSpec.padTop.value +
@@ -136,8 +137,9 @@ fun YzPageHeader(
     val titleSp = yzHeaderTitleSp(title.length, collapse)
     val pad = yzHeaderPadDp(collapse).dp
     Column(
-        // 顶部安全区在页头内兜底：safeDrawing 含挖孔；调用方已加 statusBarsPadding 时
-        // inset 消费机制只补差额，不会重复垫高。漏加的调用方也不会被状态栏遮挡。
+        // 顶部安全区只在页头垫一次（safeDrawing 含挖孔）：各 Scaffold 已设
+        // contentWindowInsets 只留底部，调用方不要再叠 statusBarsPadding，
+        // 否则页头上方多一整段状态栏空区（哥哥 2026-12-26 各个界面顶部空区）。
         modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
             .fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,

@@ -29,7 +29,13 @@ internal fun appGlyph(name: String): ImageVector =
     YingzhouGlyphs.get(GLYPH_ALIASES[name] ?: name)
         ?: requireNotNull(YingzhouGlyphs.get("info"))
 
-/** 标准尺寸 22dp（YzIcon.standard）；行内小图标传 size=18.dp，不要靠 modifier 叠尺寸。 */
+/**
+ * 标准尺寸 22dp（YzIcon.standard）；行内小图标传 size=18.dp。
+ * 图标适配（2026-12-25 哥哥定）：等比方形尺寸不拉伸不变形；
+ * 调用方 modifier 里已写 size 时以其为准（size 先行、modifier
+ * 后叠覆盖），不再双重尺寸互相挤压。颜色由调用方 tint 随
+ * 主题/日夜传，选中态与文字同色由各按键统一口径。
+ */
 @Composable
 fun SvgIcon(
     name: String,
@@ -38,5 +44,6 @@ fun SvgIcon(
     tint: Color = LocalContentColor.current,
     size: Dp = 22.dp,
 ) {
-    Icon(appGlyph(name), contentDescription = description, modifier = modifier.size(size), tint = tint)
+    Icon(appGlyph(name), contentDescription = description,
+        modifier = Modifier.size(size).then(modifier), tint = tint)
 }

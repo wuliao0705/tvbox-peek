@@ -35,3 +35,31 @@ internal fun liveTabMotionDirection(fromOrdinal: Int, toOrdinal: Int): Int =
 
 /** 源管理卡片列数：竖屏单列、横屏/宽屏双列（与频道列表同断点）。 */
 internal fun liveSourceColumns(widthDp: Int): Int = liveListColumns(widthDp)
+
+/** 紧凑令牌（与宿主 YzSpace/YzRadius 同值）：页边距16/卡内距12/卡距8，
+ *  圆角阶梯 8/12/14/18，页题≤17、横幅台名≤18、频道名15、元信息12。 */
+internal const val LIVE_PAGE_MARGIN_DP = 16
+internal const val LIVE_CARD_PADDING_DP = 12
+internal const val LIVE_CARD_GAP_DP = 8
+internal const val LIVE_CARD_RADIUS_DP = 12
+internal const val LIVE_PAGE_TITLE_SP = 17f
+internal const val LIVE_BANNER_TITLE_SP = 18f
+internal const val LIVE_CHANNEL_TITLE_SP = 15f
+internal const val LIVE_META_SP = 12f
+internal fun liveRadiusDp(requestedDp: Int): Int =
+    listOf(8, 12, 14, 18).minByOrNull { kotlin.math.abs(it - requestedDp) } ?: 12
+internal fun liveTitleSp(requestedSp: Float, banner: Boolean = false): Float =
+    requestedSp.coerceAtMost(if (banner) LIVE_BANNER_TITLE_SP else LIVE_PAGE_TITLE_SP)
+
+/**
+ * 头部收起口径（哥哥 2026-12-26「有直播源显示不了各个频道」根因）：
+ * 可收起头部只包横幅/状态条/搜索/排序，收起细条与频道列表恒在
+ * 头部外——收起只裁头部本身，频道列表与展开入口永远看得见；
+ * 收起态不跨次保存，进专区恒展开。旧版整页内容都在裁剪容器里，
+ * 收起的 0 被保存后整页空白且无路展开。
+ */
+internal fun liveCollapsedStripVisible(headerFraction: Float): Boolean =
+    headerFraction < 0.02f
+
+/** 频道列表不随头部收起隐藏（列表在可收起头部之外）。 */
+internal fun liveChannelListVisible(headerFraction: Float): Boolean = true

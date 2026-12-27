@@ -121,7 +121,7 @@ fun SitePicker(onDismiss: () -> Unit, onSelected: () -> Unit, onManage: () -> Un
 @Composable
 private fun InterfaceRow(title: String, note: String, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Surface(Modifier.fillMaxWidth().heightIn(min = 72.dp)
+    Surface(Modifier.fillMaxWidth().heightIn(min = 64.dp)
         .alpha(if (enabled) 1f else .55f)
         .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick),
         shape = SiteCardShape,
@@ -130,7 +130,7 @@ private fun InterfaceRow(title: String, note: String, selected: Boolean, enabled
         Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(11.dp)) {
-            SiteAvatar(title, 44.dp)
+            SiteAvatar(title, 40.dp)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text(title, style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
@@ -169,7 +169,7 @@ internal fun PickerDialog(title: String, onDismiss: () -> Unit,
                 Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     dev.yingzhou.app.ui.YzWakeMark(height = 20.dp)
-                    Text(title, style = if (compact) MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp)
+                    Text(title, style = if (compact) MaterialTheme.typography.titleLarge
                         else MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.weight(1f)

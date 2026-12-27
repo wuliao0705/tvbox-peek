@@ -9,6 +9,7 @@ import dev.yingzhou.app.ui.player.RecommendationResolver
 import dev.yingzhou.app.ui.player.RecommendationSnapshot
 import java.io.File
 import kotlinx.coroutines.*
+import dev.yingzhou.app.data.getStringSafe
 
 internal data class DramaSite(val record: LocalSource, val adapter: String, val hash: String) {
     val key = "${record.id}:$hash:${record.updatedAt}"
@@ -57,7 +58,7 @@ internal class DramaCatalog(context: Context, private val scope: CoroutineScope)
         } }
         // 标记源优先排前；自动选择也先标记源、后通用源。
         sites = next.sortedBy { DramaRules.priority(it.adapter) }; scanning = false
-        val saved = prefs.getString("source", "")
+        val saved = prefs.getStringSafe("source", "")
         // 一键导入后即专区源：导入的源直接选中并落盘，覆盖升级不丢。
         val imported = sites.firstOrNull { it.record.id == importedId }
         val match = imported

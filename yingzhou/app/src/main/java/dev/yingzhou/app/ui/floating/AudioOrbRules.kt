@@ -19,6 +19,13 @@ enum class AudioOrbKind(val zoneLabel: String) {
  */
 object AudioOrbRules {
 
+    /** 紧凑规格（2026-12-25）：圆框 52（触控仍 >48）、面板 248 宽，
+     *  双框堆叠步距 = 圆框 + 8 间距，与卡片间距令牌同档。 */
+    const val ORB_DP = 52
+    const val PANEL_WIDTH_DP = 248
+    const val PANEL_EST_HEIGHT_DP = 216
+    const val STACK_GAP_DP = 8
+
     fun visible(hasContent: Boolean, inOwnZone: Boolean, onPlayerRoute: Boolean): Boolean =
         hasContent && !inOwnZone && !onPlayerRoute
 
@@ -54,7 +61,7 @@ object AudioOrbRules {
      * 双圆框同时存在（听歌+听书）时的纵向错位（dp）：第二个圆框在
      * 第一个上方错开一个圆框高+间距；贴顶时改向下错开，不出屏。
      */
-    fun stackOffsetDp(index: Int, fy: Float, orbDp: Int = 56, gapDp: Int = 10): Int {
+    fun stackOffsetDp(index: Int, fy: Float, orbDp: Int = ORB_DP, gapDp: Int = STACK_GAP_DP): Int {
         if (index <= 0) return 0
         val step = orbDp + gapDp
         return if (fy < 0.25f) index * step else -index * step
@@ -62,6 +69,9 @@ object AudioOrbRules {
 
     /** 展开面板主按钮文案：播放中给「暂停」，暂停/加载完给「继续播放」。 */
     fun toggleLabel(playing: Boolean): String = if (playing) "暂停" else "继续播放"
+
+    fun shuffleLabel(enabled: Boolean): String =
+        if (enabled) "随机播放已开" else "随机播放已关"
 
     /**
      * 小圆框该显示「播放中」还是「已暂停」：以用户意图 wantPlay 为准。

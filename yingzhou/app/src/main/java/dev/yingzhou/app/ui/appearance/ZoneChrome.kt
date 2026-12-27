@@ -1,5 +1,7 @@
 package dev.yingzhou.app.ui.appearance
 
+import dev.yingzhou.app.ui.yzLiquidGlassPanel
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -63,15 +65,10 @@ import dev.yingzhou.app.ui.YzSpace
 fun Modifier.yzGlassCard(radius: Dp = YzRadius.card): Modifier {
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(radius)
-    // 与 YzGlassCard 同一配方：yzCardBrush 卡面 + YzAlpha 描边 + 主色微阴影，
-    // 只是这里是 Modifier 形态（给已有 Row/Column 套面）且圆角可换 dock/chip。
-    return this.shadow(YzElevation.card, shape, clip = false,
-            ambientColor = colors.primary.copy(alpha = .18f),
-            spotColor = colors.primary.copy(alpha = .14f))
-        .clip(shape)
-        .background(dev.yingzhou.app.ui.yzCardBrush(
-            colors.surfaceContainerHigh, colors.surfaceContainer))
-        .border(1.dp, colors.outlineVariant.copy(alpha = YzAlpha.border), shape)
+    // 哥哥 2026-12-26 主题个性化液态玻璃升级：统一走液态玻璃面板
+    // （深蓝渐变+斜向受光+底缘暖金微光+渐变高光描边+色影），
+    // 外观子页与全设置同一高级感，不再旧平玻璃。
+    return this.yzLiquidGlassPanel(colors, shape)
 }
 
 /** 玻璃卡容器：可选整卡点击（48dp 以上触摸面由内容高度保证）。 */
@@ -141,20 +138,20 @@ fun ZoneEmptyState(
     val colors = MaterialTheme.colorScheme
     val accent = if (error) colors.error else colors.primary
     Box(
-        modifier.fillMaxWidth().padding(horizontal = YzSpace.page, vertical = 24.dp)
+        modifier.fillMaxWidth().padding(horizontal = YzSpace.page, vertical = 14.dp)
             .semantics { liveRegion = LiveRegionMode.Polite },
         contentAlignment = Alignment.Center,
     ) {
         dev.yingzhou.app.ui.YzGlassCard(
             Modifier.fillMaxWidth().widthIn(max = 420.dp),
-            contentPadding = YzSpace.statePadding, elevated = true,
+            contentPadding = 16.dp, elevated = true,
         ) {
             Column(
                 Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Box(
-                    Modifier.size(76.dp)
+                    Modifier.size(60.dp)
                         .shadow(YzElevation.raised, dev.yingzhou.app.ui.YzShape.prowSeat,
                             clip = false,
                             ambientColor = accent.copy(alpha = YzAlpha.glow),
@@ -169,7 +166,7 @@ fun ZoneEmptyState(
                     contentAlignment = Alignment.Center,
                 ) {
                     Box(
-                        Modifier.size(58.dp)
+                        Modifier.size(46.dp)
                             .clip(dev.yingzhou.app.ui.YzShape.prowSeat)
                             .border(1.dp, accent.copy(alpha = .28f),
                                 dev.yingzhou.app.ui.YzShape.prowSeat)
@@ -179,23 +176,23 @@ fun ZoneEmptyState(
                     if (busy) CircularProgressIndicator(
                         Modifier.size(28.dp), color = accent, strokeWidth = 2.5.dp,
                         trackColor = accent.copy(alpha = .16f))
-                    else Icon(icon, null, Modifier.size(30.dp), tint = accent)
+                    else Icon(icon, null, Modifier.size(26.dp), tint = accent)
                 }
                 Spacer(Modifier.height(YzSpace.cardGap))
                 Text(
-                    title, style = MaterialTheme.typography.titleMedium,
+                    title, style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
                     modifier = Modifier.semantics { heading() },
                 )
                 if (hint.isNotBlank()) {
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        hint, style = MaterialTheme.typography.bodyMedium,
+                        hint, style = MaterialTheme.typography.bodySmall,
                         color = colors.onSurfaceVariant, textAlign = TextAlign.Center,
                     )
                 }
                 if (!busy && actionLabel.isNotBlank() && onAction != null) {
-                    Spacer(Modifier.height(YzSpace.heroGap))
+                    Spacer(Modifier.height(12.dp))
                     dev.yingzhou.app.ui.YzPrimaryButton(
                         actionLabel, onAction, Modifier.fillMaxWidth())
                 }
@@ -212,14 +209,14 @@ fun ZoneEmptyState(
 @Composable
 fun ZoneLoadingRow(text: String, modifier: Modifier = Modifier) {
     Row(
-        modifier.fillMaxWidth().padding(horizontal = YzSpace.page, vertical = 16.dp)
+        modifier.fillMaxWidth().padding(horizontal = YzSpace.page, vertical = 10.dp)
             .semantics { liveRegion = LiveRegionMode.Polite },
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
         Spacer(Modifier.size(10.dp))
-        Text(text, style = MaterialTheme.typography.bodyMedium,
+        Text(text, style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
     }

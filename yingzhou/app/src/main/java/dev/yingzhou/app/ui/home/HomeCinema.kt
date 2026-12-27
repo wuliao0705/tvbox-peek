@@ -21,6 +21,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -37,6 +40,8 @@ import coil.compose.AsyncImage
 import dev.yingzhou.app.data.Vod
 import dev.yingzhou.app.ui.PosterPlaceholder
 import dev.yingzhou.app.ui.YzMotion
+import dev.yingzhou.app.ui.medialist.BadgeRow
+import dev.yingzhou.app.ui.medialist.CardArtworkImage
 import dev.yingzhou.app.ui.medialist.ShelfLayoutRules
 import dev.yingzhou.app.ui.rememberYzReducedMotion
 import dev.yingzhou.app.ui.yzPressScale
@@ -47,48 +52,10 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
- * 映舟首页新结构组件：站点胶囊 / 搜索圆钮 / Cinema Hero / 板块横滑。
+ * 映舟首页新结构组件：搜索圆钮 / Cinema Hero / 板块横滑。
  * 只借鉴参考图的优点（胶囊切换、大图渐变、板块横滑），布局按映舟自身结构重做：
  * 分类胶囊、筛选与工具条保留，主题规格（高度/圆角/字号/强调色）继续生效。
  */
-
-@Composable
-fun HomeSiteCapsule(site: String, group: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val c = MaterialTheme.colorScheme
-    val displaySite = site.trim().ifBlank { "选择站源" }
-    val meta = HomeRules.siteCapsuleMeta(displaySite, group)
-    // 夜航：站源胶囊船头形（左上大圆、左下收尖），与主视觉同形呼应。
-    val shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp, bottomEnd = 24.dp, bottomStart = 8.dp)
-    Row(
-        modifier.heightIn(min = 48.dp).clip(shape)
-            .background(pageAppearanceColor(true, c.surface).copy(alpha = .74f))
-            .border(1.dp, c.outlineVariant.copy(alpha = .55f), shape)
-            .clickable(onClick = onClick)
-            .semantics { contentDescription = "当前站源：$displaySite，点击切换站源" }
-            .padding(start = 6.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Box(
-            Modifier.size(28.dp).clip(RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp, bottomEnd = 14.dp, bottomStart = 5.dp)).background(c.primary.copy(alpha = .16f)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(displaySite.take(1), color = c.primary,
-                fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-        }
-        // 22轮14：站名弹性省略，分组/下拉箭头先占位恒可见（旧版
-        // 长站名+长分组把箭头挤没）。
-        Text(displaySite, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
-            color = c.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false))
-        if (meta.isNotBlank()) {
-            Box(Modifier.width(1.dp).height(18.dp).background(c.outlineVariant.copy(alpha = dev.yingzhou.app.ui.YzAlpha.hairline)))
-            Text(meta, style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant,
-                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 84.dp))
-        }
-        SvgIcon("down", null, Modifier.size(18.dp), tint = c.onSurfaceVariant)
-    }
-}
 
 /**
  * 搜索圆钮（大升级 32）：恒在吸顶分类轨右端，深滑后仍可达。
@@ -97,16 +64,17 @@ fun HomeSiteCapsule(site: String, group: String, onClick: () -> Unit, modifier: 
  * 无障碍标签仍为「搜索」。
  */
 @Composable
-fun HomeSearchCircle(onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun HomeSearchCircle(onClick: () -> Unit, modifier: Modifier = Modifier,
+    enabled: Boolean = true) {
     val c = MaterialTheme.colorScheme
     Box(
         modifier.size(48.dp).clip(CircleShape)
             .background(dev.yingzhou.app.ui.yzSelectedBrush(c.primary))
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(role = Role.Button, enabled = enabled, onClick = onClick)
             .semantics { contentDescription = "搜索" },
         contentAlignment = Alignment.Center,
     ) {
-        SvgIcon("search", null, Modifier.size(20.dp), tint = c.onPrimary)
+        SvgIcon("search", null, Modifier.size(22.dp), tint = c.onPrimary)
     }
 }
 
@@ -126,6 +94,7 @@ fun HomeCinemaHero(
     heightDp: Int = spec.heroHeightDp,
     interactive: Boolean = true,
     sourceId: String = "",
+    onCurrentArt: (String) -> Unit = {},
 ) {
     val posters = remember(items) { HomeRules.heroItems(items) }
     if (posters.isEmpty()) return
@@ -148,12 +117,18 @@ fun HomeCinemaHero(
         }
     }
     val active = CarouselWindow.index(pager.currentPage, count)
+    val activeArt = posters[active].let { it.vodBackdrop.ifBlank { it.vodPic } }
+    LaunchedEffect(activeArt) { onCurrentArt(activeArt) }
     val shape = NightSailHeroShape
     val scope = rememberCoroutineScope()
     Column {
+        Box(Modifier.fillMaxWidth().height(heightDp.dp)) {
+        // 背景氛围色随轮播页交叉过渡，圆角大图外圈先溶接换色。
+        CarouselBackdropCrossfade(
+            pager, posters.map { it.vodBackdrop.ifBlank { it.vodPic } })
         HorizontalPager(
             state = pager, beyondViewportPageCount = 1,
-            modifier = Modifier.fillMaxWidth().height(heightDp.dp).clip(shape)
+            modifier = Modifier.fillMaxSize().clip(shape)
                 .semantics { contentDescription = "首页推荐轮播，共${count}部影片" },
         ) { page ->
             val vod = posters[CarouselWindow.index(page, count)]
@@ -177,58 +152,74 @@ fun HomeCinemaHero(
                         ).newBuilder().size(1080, 810).build()
                     },
                     contentDescription = displayName,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxSize().graphicsLayer {
+                        // 视差：图比页慢半拍，滑动有纵深；只在图层读偏移。
+                        val o = (page - pager.currentPage - pager.currentPageOffsetFraction)
+                            .coerceIn(-1f, 1f)
+                        scaleX = 1.12f; scaleY = 1.12f
+                        translationX = o * size.width * .08f
+                    },
                     contentScale = ContentScale.Crop,
                 )
                 // 上部轻压暗保胶囊可读，下部渐变融入页面背景（浅/深色自适应）。
                 // 渐变后移：信息层只压底部约三分之一，上部封面保持干净。
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
-                    0f to Color.Black.copy(alpha = .10f),
+                    0f to c.background.copy(alpha = .22f),
                     .34f to Color.Transparent,
                     .68f to c.background.copy(alpha = .18f),
                     .88f to c.background.copy(alpha = .72f),
                     1f to c.background.copy(alpha = .92f),
                 )))
+                // 侧边暗角叠纵向溶底成多层渐变（电影氛围）：两侧压暗、
+                // 中央透亮，标题区视线收拢，不再单层渐变发飘。
+                Box(Modifier.fillMaxSize().background(
+                    dev.yingzhou.app.ui.cinemaVignetteBrush()))
                 // 矮轮播(主题可调至140dp)收信息层：<260dp 藏简介、<190dp 标题单行，
                 // 否则标题+简介+按钮约190dp 溢出裁切并盖满封面。
                 val heroH = heightDp
+                // 信息层文字影：溶底只在底部最浓，标题上半压在海报上；
+                // 影色取页面底色，浅色主题深字白影、深色主题白字黑影，
+                // 深浅海报上都托得住，不靠把渐变糊满整图。
+                val heroTextShadow = Shadow(c.background, Offset(0f, 1f), 6f)
                 // 编号索引：当前张次幽灵大字压右上，水痕斜线托底。
                 Column(Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 16.dp),
                     horizontalAlignment = Alignment.End) {
+                    // 编号色随主题：浅色主题下白字压浅海报+浅色溶底
+                    // 直接消失，深色主题 onBackground 近白与旧版一致。
                     Text(nightIndexText(CarouselWindow.index(page, count)),
-                        fontSize = 34.sp, lineHeight = 34.sp, fontWeight = FontWeight.ExtraBold,
-                        color = Color.White.copy(alpha = .55f), maxLines = 1)
-                    NightWake(Modifier.width(44.dp).height(9.dp), color = Color.White)
+                        fontSize = 20.sp, lineHeight = 22.sp, fontWeight = FontWeight.ExtraBold,
+                        color = c.onBackground.copy(alpha = .55f), maxLines = 1)
+                    NightWake(Modifier.width(36.dp).height(7.dp), color = c.onBackground)
                 }
                 Column(
                     Modifier.align(Alignment.BottomStart).fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = if (heroH < 190) 10.dp else 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                        .padding(start = 20.dp, end = 20.dp, bottom = if (heroH < 190) 12.dp else 22.dp),
+                    verticalArrangement = Arrangement.spacedBy(7.dp),
                 ) {
                     // 问候眉题（旧头卡问候并入此处）；矮轮播藏眉题保标题。
                     if (eyebrow.isNotBlank() && heroH >= 260)
                         Text(eyebrow, color = c.onSurfaceVariant, fontSize = 12.sp,
+                        style = MaterialTheme.typography.bodySmall.copy(shadow = heroTextShadow),
                         fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(displayName, fontSize = (27f * spec.fontScale).sp,
-                        lineHeight = (32f * spec.fontScale).sp, fontWeight = FontWeight.ExtraBold, letterSpacing = .4.sp,
-                        color = c.onBackground, maxLines = if (heroH < 190) 1 else 2, overflow = TextOverflow.Ellipsis)
-                    val meta = HomeRules.heroMeta(vod)
-                    val score = HomeRules.heroScore(vod)
-                    if (score != null || meta.isNotEmpty()) Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        if (score != null) dev.yingzhou.app.ui.YzRating(
-                            HomeRules.formatScore(score), tint = c.onBackground)
-                        if (meta.isNotEmpty()) Text(meta.joinToString("  /  "),
-                            color = c.onSurfaceVariant, fontSize = 12.sp,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false))
-                    }
-                    val overview = if (heroH >= 260) HomeRules.overview(vod) else ""
+                    Text(displayName, fontSize = HomeRules.heroTitleSp(displayName, spec.fontScale).sp,
+                        lineHeight = (HomeRules.heroTitleSp(displayName, spec.fontScale) * 1.18f).sp, fontWeight = FontWeight.ExtraBold, letterSpacing = .4.sp,
+                        color = c.onBackground, maxLines = if (heroH < 190) 1 else 2, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.titleLarge.copy(shadow = heroTextShadow))
+                    // 文字/徽章显示升级：状态集数行 → 徽章全显行 →
+                    // 简介两行，真实有才显，不再只摆一个评分+豆瓣小标。
+                    val status = HomeRules.heroStatusLine(vod)
+                    if (status.isNotBlank()) Text(status,
+                        color = c.onSurfaceVariant, fontSize = (HomeRules.HERO_STATUS_SP * spec.fontScale).sp,
+                        style = MaterialTheme.typography.bodySmall.copy(shadow = heroTextShadow),
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val badges = remember(vod) { HomeRules.heroBadges(vod) }
+                    if (badges.isNotEmpty()) BadgeRow(badges)
+                    val overview = if (heroH >= 230) HomeRules.heroSynopsis(vod) else ""
                     if (overview.isNotBlank()) Text(overview, color = c.onSurfaceVariant,
-                        fontSize = 13.sp, lineHeight = 19.sp, maxLines = 2,
+                        style = MaterialTheme.typography.bodySmall.copy(shadow = heroTextShadow),
+                        fontSize = (HomeRules.HERO_SYNOPSIS_SP * spec.fontScale).sp, lineHeight = (HomeRules.HERO_SYNOPSIS_LINE_SP * spec.fontScale).sp, maxLines = 2,
                         overflow = TextOverflow.Ellipsis)
                     // 按键重排：豆瓣/集数等信息靠左，「立即观看」主行动落右下拇指热区。
                     Row(
@@ -236,27 +227,13 @@ fun HomeCinemaHero(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        // 22轮15：豆瓣/集数信息弹性省略，不挤「立即观看」。
-                        HomeRules.doubanBadge(vod)?.let { badge ->
-                            Text(badge, color = c.onSurfaceVariant, fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium, maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.widthIn(max = 130.dp)
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .background(c.surfaceVariant.copy(alpha = .7f))
-                                    .padding(horizontal = 7.dp, vertical = 3.dp))
-                        }
-                        HomeRules.episodeLabel(vod).takeIf { it.isNotBlank() }?.let { label ->
-                            Text(label, color = c.onSurfaceVariant, fontSize = 12.sp,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false))
-                        }
+                        // 豆瓣/集数已并入上方徽章全显行与状态行，不重复摆。
                         Spacer(Modifier.weight(1f))
-                        if (interactive && vod.vodId.isNotBlank() && !vod.isFolder) {
+                        if (interactive && vod.vodId.isNotBlank() && !vod.isFolder && sourceId.isNotBlank()) {
                             HomeHeroFavoriteButton(vod, sourceId)
                         }
-                        Button(onClick = { onOpen(vod) }, shape = NightSailKeyShape, modifier = Modifier.heightIn(min = 52.dp),
-                            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp)) {
+                        Button(onClick = { onOpen(vod) }, shape = NightSailKeyShape, modifier = Modifier.heightIn(min = 48.dp),
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
                             SvgIcon("play", null, Modifier.size(18.dp), tint = c.onPrimary)
                             Spacer(Modifier.width(6.dp))
                             Text("立即观看", fontWeight = FontWeight.Bold)
@@ -264,6 +241,7 @@ fun HomeCinemaHero(
                     }
                 }
             }
+        }
         }
         if (count > 1) BoxWithConstraints(
             Modifier.fillMaxWidth().padding(top = 2.dp, end = 6.dp)) {
@@ -319,7 +297,7 @@ private fun HomeHeroFavoriteButton(vod: Vod, sourceId: String) {
         )
     }
     Box(
-        Modifier.size(52.dp).clip(CircleShape)
+        Modifier.size(48.dp).clip(CircleShape)
             .background(c.surfaceContainerHigh.copy(alpha = .82f))
             .border(1.dp, c.outlineVariant.copy(alpha = .45f), CircleShape)
             .clickable(role = Role.Button) {
@@ -379,31 +357,29 @@ fun HomeSectionRail(section: HomeSection, onOpen: (Vod) -> Unit, onOpenAll: (() 
         Modifier.padding(top = ShelfLayoutRules.SHELF_TOP_GAP_DP.dp),
         verticalArrangement = Arrangement.spacedBy(ShelfLayoutRules.SHELF_HEADER_GAP_DP.dp),
     ) {
-        // 夜航货架头：编号+大字标题，「全部」键右端拇指区。
+        // 分区节头：标题+右侧箭头（参考首页分区感，紧凑口径）。
         NightShelfHeader(
             index = index,
             title = section.title.ifBlank { "精选" },
             meta = "${section.items.size} 部",
             actionLabel = if (onOpenAll != null) "全部" else "",
             onAction = onOpenAll,
+            compact = true,
         )
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        val shelfState = androidx.compose.foundation.lazy.rememberLazyListState()
+        LazyRow(
+            state = shelfState,
+            flingBehavior = dev.yingzhou.app.ui.rememberYzSnapFling(shelfState),
+            horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             itemsIndexed(
                 section.items,
                 key = { i, _ -> keys[i] },
                 contentType = { _, _ -> "rail-" + variant.name },
             ) { i, vod ->
                 val onClick = remember(vod) { { onOpen(vod) } }
-                when (variant) {
-                    HomeRules.RailVariant.POSTER -> HomeRailCard(
-                        vod, index = i, lead = i == 0,
-                        // 海报大小错落：首张放大领航，其余奇偶高低错位。
-                        modifier = Modifier.padding(top = when { i == 0 -> 0.dp; i % 2 == 0 -> 14.dp; else -> 6.dp }),
-                        onClick = onClick,
-                    )
-                    HomeRules.RailVariant.LANDSCAPE -> HomeRailLandscapeCard(vod, onClick = onClick)
-                    HomeRules.RailVariant.RANK -> HomeRailRankCard(vod, rank = i, onClick = onClick)
-                }
+                // 分区横滑统一海报卡（参考首页：每区同形海报行，
+                // 标题在卡下、集数小字压海报底），不再轮换横卡/榜单形。
+                HomeRailCard(vod, index = -1, lead = false, onClick = onClick)
             }
         }
     }
@@ -420,7 +396,8 @@ private fun HomeRailImage(vod: Vod, art: String, widthPx: Int, heightPx: Int, mo
     }
     val context = androidx.compose.ui.platform.LocalContext.current
     var attempt by remember(art) { mutableIntStateOf(0) }
-    AsyncImage(
+    // 卡片图全图：前景 Fit 完整显示，空边同图模糊氛围底填满。
+    CardArtworkImage(
         model = remember(context, art, vod.vodPicHeaders, attempt, widthPx, heightPx) {
             dev.yingzhou.app.ui.imaging.CoverUrl.request(
                 context, art, vod.vodPicHeaders, attempt = attempt,
@@ -429,7 +406,6 @@ private fun HomeRailImage(vod: Vod, art: String, widthPx: Int, heightPx: Int, mo
         },
         contentDescription = displayName,
         modifier = modifier.background(c.surfaceVariant),
-        contentScale = ContentScale.Crop,
     )
 }
 
@@ -464,25 +440,21 @@ private fun HomeRailCard(vod: Vod, index: Int = -1, lead: Boolean = false, modif
             .semantics { contentDescription = "打开影片：$displayName" }
             .clickable(interactionSource = interaction, indication = null,
                 role = Role.Button, onClick = onClick),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).shadow(6.dp, shape).clip(shape)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(0.735f).shadow(3.dp, shape).clip(shape)) {
             HomeRailImage(vod, vod.vodPic, 270, 405, Modifier.fillMaxSize())
-            val badges = HomeRules.posterBadges(vod, limit = 2)
             if (index >= 0) NightIndexBadge(index, Modifier.align(Alignment.TopStart).padding(6.dp))
-            if (badges.isNotEmpty()) Text(badges.joinToString("  "), color = Color.White, fontSize = 11.sp,
-                fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.align(Alignment.BottomStart).padding(6.dp).fillMaxWidth(.82f)
-                    .clip(RoundedCornerShape(6.dp)).background(Color.Black.copy(alpha = .58f))
-                    .padding(horizontal = 6.dp, vertical = 2.dp))
         }
+        // 集数/正片/评分在图外下方一行，不压海报片名，不遮标题。
+        // 徽章全显：共享 BadgeRow，不再拼一行省略截断。
+        BadgeRow(HomeRules.posterBadges(vod), showEmptyPlaceholder = true)
         Text(displayName, style = MaterialTheme.typography.bodySmall,
             fontWeight = FontWeight.Medium, color = c.onSurface,
             minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
         val meta = listOf(vod.vodYear, vod.vodArea).filter { it.isNotBlank() }.joinToString(" · ")
         if (meta.isNotBlank()) Text(meta, style = MaterialTheme.typography.labelSmall,
             color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        HomeRailSynopsis(vod)
     }
 }
 
@@ -500,21 +472,17 @@ private fun HomeRailLandscapeCard(vod: Vod, modifier: Modifier = Modifier, onCli
             .semantics { contentDescription = "打开影片：$displayName" }
             .clickable(interactionSource = interaction, indication = null,
                 role = Role.Button, onClick = onClick),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).shadow(6.dp, shape).clip(shape)) {
             HomeRailImage(vod, vod.vodBackdrop.ifBlank { vod.vodPic }, 540, 304, Modifier.fillMaxSize())
-            val badges = HomeRules.posterBadges(vod, limit = 2)
-            if (badges.isNotEmpty()) Text(badges.joinToString("  "), color = Color.White, fontSize = 11.sp,
-                fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.align(Alignment.BottomStart).padding(6.dp).fillMaxWidth(.82f)
-                    .clip(RoundedCornerShape(6.dp)).background(Color.Black.copy(alpha = .58f))
-                    .padding(horizontal = 6.dp, vertical = 2.dp))
         }
+        // 徽章全显：共享 BadgeRow，不再拼一行省略截断。
+        BadgeRow(HomeRules.posterBadges(vod), showEmptyPlaceholder = true)
         Text(displayName, style = MaterialTheme.typography.bodySmall,
             fontWeight = FontWeight.Medium, color = c.onSurface,
-            maxLines = 1, overflow = TextOverflow.Ellipsis)
-        val meta = listOf(vod.vodYear, vod.vodArea, HomeRules.episodeLabel(vod))
+            minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        val meta = listOf(vod.vodYear, vod.vodArea)
             .filter { it.isNotBlank() }.distinct().joinToString(" · ")
         if (meta.isNotBlank()) Text(meta, style = MaterialTheme.typography.labelSmall,
             color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -541,14 +509,14 @@ private fun HomeRailRankCard(vod: Vod, rank: Int, modifier: Modifier = Modifier,
     ) {
         Text(
             (rank + 1).toString(),
-            fontSize = if (rank < 9) 44.sp else 32.sp,
-            lineHeight = if (rank < 9) 44.sp else 32.sp,
+            fontSize = if (rank < 9) 20.sp else 18.sp,
+            lineHeight = if (rank < 9) 22.sp else 20.sp,
             fontWeight = FontWeight.ExtraBold,
             color = if (rank < 3) c.primary else c.onSurfaceVariant.copy(alpha = .55f),
             maxLines = 1,
-            modifier = Modifier.widthIn(min = 30.dp),
+            modifier = Modifier.widthIn(min = 26.dp),
         )
-        Box(Modifier.width(76.dp).aspectRatio(2f / 3f).shadow(6.dp, shape).clip(shape)) {
+        Box(Modifier.width(68.dp).aspectRatio(2f / 3f).shadow(3.dp, shape).clip(shape)) {
             HomeRailImage(vod, vod.vodPic, 180, 270, Modifier.fillMaxSize())
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {

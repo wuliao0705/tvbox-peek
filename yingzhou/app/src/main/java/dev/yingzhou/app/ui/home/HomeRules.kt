@@ -45,20 +45,58 @@ object HomeRules {
         if (remark.isBlank()) return ""
         val patterns = listOf(
             Regex("更新至第?\\s*\\d+\\s*集"), Regex("全\\s*\\d+\\s*集"),
-            Regex("第\\s*\\d+\\s*集"), Regex("已完结|完结|全集"),
+            Regex("第\\s*\\d+\\s*集"), Regex("已完结|完结|全集"), Regex("正片"),
         )
         return patterns.firstNotNullOfOrNull { it.find(remark)?.value?.replace(" ", "") }.orEmpty()
     }
 
-    /** 海报徽章：评分（真实）+ 画质规格（文本明确）+ 集数，最多 3 个。 */
-    fun posterBadges(vod: Vod, limit: Int = 3): List<String> {
-        val badges = mutableListOf<String>()
-        heroScore(vod)?.let { badges += "${formatScore(it)}分" }
-        badges += MediaBadges.of(vod.vodName, vod.vodRemarks, vod.vodPlayFrom, limit = 2)
-            .filter { it !in setOf("完结", "更新中") }
-        episodeLabel(vod).takeIf { it.isNotBlank() }?.let { badges += it }
-        return badges.distinct().take(limit)
+    /**
+     * 海报徽章全显：豆瓣/站内评分+分辨率/HDR/编码/音频/字幕/产地/
+     * 评级/集数状态，真实识别到的全部返回，受徽章设置开关/置顶约束。
+     */
+    fun posterBadges(vod: Vod, limit: Int = Int.MAX_VALUE): List<String> {
+        if (limit <= 0) return emptyList()
+        return MediaBadges.forVod(vod).map { it.label }.take(limit)
     }
+
+    /**
+     * 主视觉徽章全显（哥哥 2026-12-26 参考图口径）：分级/豆瓣·站内
+     * 评分/画质/编码/音频/语言/产地/集数状态，真实识别到多少显多少，
+     * 不截断、不编造；TMDB 分不在 Vod 字段里，有真实来源才由调用方并入。
+     */
+    fun heroBadges(vod: Vod): List<String> = posterBadges(vod)
+
+    /** 主视觉状态行：集数状态 + 年份 + 类型，真实有才显，去重保序。 */
+    fun heroStatusLine(vod: Vod): String {
+        val genre = vod.vodClass.ifBlank { vod.typeName }
+        return listOf(episodeLabel(vod), vod.vodYear, genre)
+            .map { it.trim() }.filter { it.isNotBlank() }.distinct()
+            .joinToString("  ·  ")
+    }
+
+    /**
+     * 主视觉文字层级（对齐参考视频感觉，左下排布）：片名大字
+     * 38sp 起、长片名逐档收小防溢出，状态 13sp、简介 14sp/21sp。
+     * 三种主视觉共用，主题 fontScale 只做 ±10% 微调。
+     */
+    fun heroTitleSp(name: String, fontScale: Float = 1f, compact: Boolean = false): Float {
+        val len = name.trim().length
+        val base = when {
+            len <= 8 -> 38f
+            len <= 12 -> 30f
+            len <= 18 -> 26f
+            else -> 23f
+        } - if (compact) 6f else 0f
+        val scale = if (fontScale.isFinite()) fontScale.coerceIn(.9f, 1.1f) else 1f
+        return (base * scale).coerceIn(20f, 38f)
+    }
+    const val HERO_STATUS_SP = 13f
+    const val HERO_SYNOPSIS_SP = 14f
+    const val HERO_SYNOPSIS_LINE_SP = 21f
+
+    /** 主视觉简介：只用清洗后的真实 vod_content，占位词/灌水标题隐藏。 */
+    fun heroSynopsis(vod: Vod): String =
+        CardSynopsisRules.overviewSynopsis(vod.vodContent, vod.vodName)
 
     /** 站点胶囊副标：从站点名/分组文本识别明确画质（如 4K），没有则用分组名。 */
     fun siteCapsuleMeta(siteName: String, group: String): String {

@@ -29,6 +29,13 @@ internal object SearchHistoryRules {
         return (listOf(value) + entries.filterNot { it.equals(value, ignoreCase = true) })
             .take(MAX_ENTRIES)
     }
+
+    /**
+     * 撤销清空：快照并回当前列表之后，不整表替换——清空后到点撤销前
+     * 新搜的词更新、排在前面，不能被旧快照覆盖掉。
+     */
+    fun restoreMerge(current: List<String>, snapshot: List<String>): List<String> =
+        sanitize(current + snapshot)
 }
 
 /** A private ordered keyword history, independent of source settings and playback identities. */
@@ -41,10 +48,13 @@ class SearchHistoryStore(private val prefs: SharedPreferences = AppGraph.setting
         SearchHistoryRules.sanitize((0 until array.length()).map { array.optString(it) })
     }.getOrDefault(emptyList())
     @Synchronized fun add(word: String) = save(SearchHistoryRules.merge(_entries.value, word))
-    @Synchronized fun remove(word: String) = save(_entries.value.filterNot { it == word })
+    // 单删与去重同口径（大小写不敏感），删一条不留同词异写法的残条。
+    @Synchronized fun remove(word: String) =
+        save(_entries.value.filterNot { it.equals(word.trim(), ignoreCase = true) })
     @Synchronized fun clear() = save(emptyList())
-    /** ChiTV 经验：清空带撤销，恢复清空前快照（仍走清洗防脏数据）。 */
-    @Synchronized fun restore(snapshot: List<String>) = save(SearchHistoryRules.sanitize(snapshot))
+    /** ChiTV 经验：清空带撤销；快照与当前新词合并恢复，不覆盖新记录。 */
+    @Synchronized fun restore(snapshot: List<String>) =
+        save(SearchHistoryRules.restoreMerge(_entries.value, snapshot))
     private fun save(values: List<String>) {
         // 无变化不写盘、不发新列表，避免无谓重组（重复提交同词、删不存在的词）。
         if (values == _entries.value) return

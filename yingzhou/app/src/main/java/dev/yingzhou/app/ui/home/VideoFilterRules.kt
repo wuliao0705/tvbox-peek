@@ -1,8 +1,15 @@
 package dev.yingzhou.app.ui.home
 
-/** At most two complete rows; the caller supplies a font-aware single-row height. */
+/** 筛选展开区同时最多露三个二级分类维度行（2026-12-26 哥哥定）。 */
+internal const val FILTER_VISIBLE_ROWS = 3
+
+/**
+ * At most three complete dimension rows; more dimensions scroll inside the
+ * expanded area instead of pushing the page down. The caller supplies a
+ * font-aware single-row height.
+ */
 internal fun filterViewportHeight(rowCount: Int, rowHeight: Float): Float =
-    rowHeight.coerceAtLeast(48f) * rowCount.coerceIn(0, 2)
+    rowHeight.coerceAtLeast(48f) * rowCount.coerceIn(0, FILTER_VISIBLE_ROWS)
 
 /**
  * First item shown when a horizontally scrolling filter row first appears.

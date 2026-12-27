@@ -62,21 +62,21 @@ data class YzTypeStep(
  * 改字阶只改这里，Theme 与单测同步跟随。
  */
 object YzTypeScale {
-    val displayLarge = YzTypeStep(36f, 41f, -0.9f)
-    val displayMedium = YzTypeStep(32f, 37f, -0.8f)
-    val displaySmall = YzTypeStep(27f, 32f, -0.6f)
-    val headlineLarge = YzTypeStep(25f, 31f, -0.5f)
-    val headlineMedium = YzTypeStep(22f, 28f, -0.4f)
-    val headlineSmall = YzTypeStep(20f, 26f, -0.3f)
-    val titleLarge = YzTypeStep(19f, 25f, -0.25f)
-    val titleMedium = YzTypeStep(16f, 21f, -0.15f)
-    val titleSmall = YzTypeStep(14.5f, 20f, -0.1f)
-    val bodyLarge = YzTypeStep(15f, 22f, 0.5f)
-    val bodyMedium = YzTypeStep(13.5f, 20f, 0.25f)
-    val bodySmall = YzTypeStep(12.5f, 18f, 0.4f)
-    val labelLarge = YzTypeStep(13f, 18f, 0.2f)
-    val labelMedium = YzTypeStep(11.5f, 16f, 0.5f)
-    val labelSmall = YzTypeStep(11f, 15f, 0.4f)
+    val displayLarge = YzTypeStep(32f, 37f, -0.8f)
+    val displayMedium = YzTypeStep(28f, 33f, -0.7f)
+    val displaySmall = YzTypeStep(24f, 29f, -0.5f)
+    val headlineLarge = YzTypeStep(22f, 28f, -0.4f)
+    val headlineMedium = YzTypeStep(20f, 26f, -0.35f)
+    val headlineSmall = YzTypeStep(18f, 24f, -0.3f)
+    val titleLarge = YzTypeStep(17f, 23f, -0.2f)
+    val titleMedium = YzTypeStep(15f, 20f, -0.12f)
+    val titleSmall = YzTypeStep(14f, 19f, -0.08f)
+    val bodyLarge = YzTypeStep(14f, 20f, 0.3f)
+    val bodyMedium = YzTypeStep(13f, 19f, 0.2f)
+    val bodySmall = YzTypeStep(12f, 17f, 0.3f)
+    val labelLarge = YzTypeStep(12.5f, 17f, 0.15f)
+    val labelMedium = YzTypeStep(11f, 15f, 0.4f)
+    val labelSmall = YzTypeStep(10.5f, 14f, 0.35f)
 
     /** 标题组（display→title）字号严格递减，层级不靠颜色靠字阶。 */
     val titleSteps: List<YzTypeStep> = listOf(

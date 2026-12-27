@@ -182,7 +182,10 @@ class HomeViewModel : ViewModel() {
         }
     }
     fun openCategory(typeId: String, typeName: String, classTag: String = "") {
-        if (_mode.value == Mode.CATEGORY && _activeTypeId.value == typeId) return
+        // 已在该分类再点该分类=刷新本分类（保留已选筛选），不做死键。
+        if (_mode.value == Mode.CATEGORY && _activeTypeId.value == typeId) {
+            firstPage(force = true); return
+        }
         homeJob?.cancel()
         _folderStack.value = emptyList(); folderSaved.clear()
         activeClassTag = classTag

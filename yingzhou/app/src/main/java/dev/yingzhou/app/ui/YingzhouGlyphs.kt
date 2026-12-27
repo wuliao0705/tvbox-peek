@@ -167,12 +167,20 @@ internal object YingzhouGlyphs {
             "M104,44h16v140h-16Z", "M186,26h16v134h-16Z",
             "M70,184a34,25,0,1,0,68,0a34,25,0,1,0,-68,0Z",
             "M152,160a34,25,0,1,0,68,0a34,25,0,1,0,-68,0Z"),
+        // 功能行专用（2026-12-25）：漏斗筛选、书架 书阁，语义对位不借错图标。
+        "funnel" to listOf(
+            "M36,48h184l-70,82v72l-44,26v-98Z",
+            "M62,64h132l-58,68v56l-16,10v-66Z"),
+        "bookshelf" to listOf(
+            "M48,40h28v136H48Z", "M88,40h28v136H88Z",
+            "M132,48l27,-8,38,130,-27,8Z",
+            "M32,192h192v20H32Z"),
         "compass" to listOf(
             "M24,128a104,104,0,1,0,208,0a104,104,0,1,0,-208,0Z M40,128a88,88,0,1,0,176,0a88,88,0,1,0,-176,0Z",
             "M170,86l-25,59,-59,25,25,-59Z",
             "M116,128a12,12,0,1,0,24,0a12,12,0,1,0,-24,0Z"),
     )
-    private val EVEN_ODD = setOf("danmaku", "danmaku-off", "live", "calendar", "shield", "send", "compass")
+    private val EVEN_ODD = setOf("danmaku", "danmaku-off", "live", "calendar", "shield", "send", "compass", "funnel")
     val names: Set<String> get() = paths.keys
     private val cache = mutableMapOf<String, ImageVector>()
     @Synchronized fun get(name: String): ImageVector? {

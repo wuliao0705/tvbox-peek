@@ -184,10 +184,10 @@ internal fun DramaStage(catalog: DramaCatalog, site: DramaSite, single: Vod?, cl
         }
     }
     if (showDanmakuSettings) ModalBottomSheet(onDismissRequest = { showDanmakuSettings = false },
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Slate, shape = dev.yingzhou.app.ui.YzShape.prowSheet) {
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Slate, shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)) {
         Column(Modifier.fillMaxWidth().fillMaxHeight(.88f).verticalScroll(rememberScrollState())
             .navigationBarsPadding().padding(horizontal = 20.dp, vertical = 16.dp)) {
-            Text("弹幕样式", style = MaterialTheme.typography.titleLarge)
+            Text("弹幕样式", style = MaterialTheme.typography.titleMedium)
             Text(if (item?.data?.danmaku.isNullOrBlank()) "当前来源暂无弹幕，样式会保存并在有弹幕时生效。" else "短剧弹幕使用独立设置，不影响普通播放器。",
                 color = Pearl, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 8.dp))
             dev.yingzhou.app.ui.player.DanmakuSettings(prefs, { value ->
@@ -197,7 +197,7 @@ internal fun DramaStage(catalog: DramaCatalog, site: DramaSite, single: Vod?, cl
         }
     }
     if (showPicker && directory != null) ModalBottomSheet(onDismissRequest = { showPicker = false },
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Slate, shape = dev.yingzhou.app.ui.YzShape.prowSheet) {
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Slate, shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)) {
         SelectionPanel(directory.groups, session.line, session.episode, { group, episode ->
             showPicker = false; session.choose(active, group, episode)
             if (single == null) selected?.let(onSeries)
@@ -219,7 +219,7 @@ private fun DramaFrame(vod: Vod, service: PlaybackService, item: PlaybackItem?, 
     }) {
         if (item == null) {
             if (vod.vodPic.isBlank()) Box(Modifier.fillMaxSize().background(
-                Brush.verticalGradient(listOf(Color(0xff2a2438), Color(0xff14101f), Color.Black))))
+                Brush.verticalGradient(listOf(Color(0xff1D1B18), Color(0xff121110), Color.Black))))
             else AsyncImage(model = vod.vodPic, contentDescription = vod.vodName, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(
                 Color.Black.copy(alpha = .18f), Color.Transparent,
@@ -239,13 +239,11 @@ private fun DramaFrame(vod: Vod, service: PlaybackService, item: PlaybackItem?, 
                 dev.yingzhou.app.player.advanced.PlaybackAdvancedPreferences(dramaContext).read()
             }
             KernelVideoSurface(service.kernel, Modifier.fillMaxSize(), options = dramaAdvanced)
-            if (buffering) Box(Modifier.align(Alignment.Center).size(76.dp)
-                .clip(RoundedCornerShape(topStart = 26.dp, topEnd = 10.dp,
-                    bottomEnd = 26.dp, bottomStart = 10.dp))
+            if (buffering) Box(Modifier.align(Alignment.Center).size(64.dp)
+                .clip(RoundedCornerShape(14.dp))
                 .background(Color.Black.copy(alpha = .36f))
                 .border(1.dp, Color.White.copy(alpha = .20f),
-                    RoundedCornerShape(topStart = 26.dp, topEnd = 10.dp,
-                        bottomEnd = 26.dp, bottomStart = 10.dp)),
+                    RoundedCornerShape(14.dp)),
                 contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(Modifier.size(32.dp), color = Spark, strokeWidth = 2.dp)
             }

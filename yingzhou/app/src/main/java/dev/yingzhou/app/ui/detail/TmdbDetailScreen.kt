@@ -844,17 +844,17 @@ private fun TmdbEpisodeDialog(
         // 优化53：宽上限与竖屏内页同规格、限高滚动，表面不透明。
         Surface(
             modifier = Modifier.fillMaxWidth()
-                .widthIn(max = 560.dp)
-                .heightIn(max = 640.dp),
-            shape = RoundedCornerShape(20.dp),
+                .widthIn(max = 520.dp)
+                .heightIn(max = 600.dp),
+            shape = dev.yingzhou.app.ui.YzShape.prow,
             color = MaterialTheme.colorScheme.surface,
             contentColor = MaterialTheme.colorScheme.onSurface,
         ) {
             Column(
                 Modifier.fillMaxWidth()
                     .verticalScroll(rememberScrollState())
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                    .padding(dev.yingzhou.app.ui.YzSpace.cardPadding),
+                verticalArrangement = Arrangement.spacedBy(dev.yingzhou.app.ui.YzSpace.cardGap),
             ) {
                 Row(
                     Modifier.fillMaxWidth(),

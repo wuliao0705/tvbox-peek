@@ -47,6 +47,7 @@ open class GlobalSearchViewModel : ViewModel() {
     private var catalogJob: Job? = null
     private var catalogReady = false
     private var submitted: PlayerSearchFormState? = null
+    private var pendingWord: String? = null
     // 搜索无结果智能改写（自主想法04）：原词零结果才按候选逐条重试，
     // 明示文案走 rewriteNotice；有结果/取消/全失败不改写。
     private val _rewriteNotice = MutableStateFlow<String?>(null)
@@ -115,6 +116,11 @@ open class GlobalSearchViewModel : ViewModel() {
         lastSubmissionNanos = null
         anchor = null
         submitted = null
+        pendingWord = null
+        // 新进搜索页不残留上次长词/旧结果；范围与已选来源保留。
+        // 详情「搜片名」在 push 后再写关键词，不会被这里清掉。
+        _form.value = _form.value.copy(keyword = "")
+        query.value = ""
         _showResults.value = false
         refreshSources()
     }
@@ -134,6 +140,11 @@ open class GlobalSearchViewModel : ViewModel() {
         val updated = value.copy(keyword = keyword, selected = selected)
         if (updated != previous) _form.value = updated
         if (query.value != keyword) query.value = keyword
+        // 目录未就绪时排队的词只认提交那一刻的输入：用户改了词
+        // （打字/详情带词）就作废排队词，目录就绪后不再把旧词
+        // 自动搜出来覆盖当前输入（串词）。
+        val pending = pendingWord
+        if (pending != null && keyword.trim() != pending) pendingWord = null
     }
 
     fun refreshSources() {
@@ -177,10 +188,13 @@ open class GlobalSearchViewModel : ViewModel() {
                         _form.value = _form.value.copy(selected = pruned)
                     }
                     catalogReady = true
+                    // 目录准备期间点的历史词/货架卡不吞：就绪后自动提交，
+                    // SearchScreen 观察 showResults 再进结果页，不串旧结果。
+                    pendingWord?.let { word -> pendingWord = null; submitSearch(word) }
                 }
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) {
-                if (request == catalogGeneration) _catalogError.value = "来源目录加载失败，请刷新来源后重试"
+                if (request == catalogGeneration) { pendingWord = null; _catalogError.value = "来源目录加载失败，请刷新来源后重试" }
             } finally {
                 if (request == catalogGeneration) _catalogLoading.value = false
             }
@@ -191,8 +205,14 @@ open class GlobalSearchViewModel : ViewModel() {
     fun submitSearch(word: String = form.value.keyword): Boolean {
         val text = boundedSearchKeyword(word.trim()).trim()
         if (text.isBlank()) return false
-        if (!catalogReady || _catalogLoading.value) return false
         if (_catalogError.value != null) return false
+        if (!catalogReady || _catalogLoading.value) {
+            pendingWord = text
+            updateForm(form.value.copy(keyword = text))
+            // 已明确提交就记历史：目录随后失败/用户退出也不丢这次输入。
+            recordHistory(text)
+            return false
+        }
 
         val current = form.value
         if (current.scope == PlayerSearchScope.SELECTED && current.selected.isEmpty()) {
@@ -223,7 +243,13 @@ open class GlobalSearchViewModel : ViewModel() {
         lastSubmissionNanos = now
         _showResults.value = true
 
-        // 历史持久化异常不应阻断已经成功交给引擎的搜索和结果页导航。
+        recordHistory(text)
+
+        return true
+    }
+
+    /** 历史持久化异常不应阻断已经提交的搜索和结果页导航。 */
+    private fun recordHistory(text: String) {
         try {
             history.add(text)
         } catch (e: CancellationException) {
@@ -231,8 +257,6 @@ open class GlobalSearchViewModel : ViewModel() {
         } catch (_: Exception) {
             // 历史记录由原有存储负责，当前搜索仍然有效。
         }
-
-        return true
     }
 
     /** 返回是否真正交给引擎；目录未就绪等失败不再静默吞掉，调用方可据此提示。 */
@@ -252,6 +276,10 @@ open class GlobalSearchViewModel : ViewModel() {
     fun cancelSearch() = engine.cancelSearch().also {
         lastSubmissionNanos = null
         rewriteQueue = emptyList()
+        rewriteOriginal = null
+        // 取消/返回即作废排队词：目录之后就绪不得再自动搜旧词、
+        // 把已退出的页面又顶进结果页。
+        pendingWord = null
     }
 
     fun leaveResults() { cancelSearch(); _showResults.value = false }

@@ -31,6 +31,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import coil.compose.AsyncImage
 import dev.yingzhou.app.data.Vod
 import dev.yingzhou.app.ui.YzMotion
+import dev.yingzhou.app.ui.medialist.BadgeRow
 import dev.yingzhou.app.ui.rememberYzReducedMotion
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -46,7 +47,8 @@ internal fun HomeDetail.align(key: String) = when (s(key)) {
 }
 
 @Composable
-internal fun StudioHero(items: List<Vod>, spec: HomeLayoutSpec, onOpen: (Vod) -> Unit) {
+internal fun StudioHero(items: List<Vod>, spec: HomeLayoutSpec, onOpen: (Vod) -> Unit,
+    onCurrentArt: (String) -> Unit = {}) {
     val d = spec.detail
     val mode = spec.heroStyle
     val count = items.size
@@ -59,13 +61,17 @@ internal fun StudioHero(items: List<Vod>, spec: HomeLayoutSpec, onOpen: (Vod) ->
         }
     }
     val dragged by pager.interactionSource.collectIsDraggedAsState()
+    val activeArt = items[CarouselWindow.index(pager.currentPage, count)]
+        .let { it.vodBackdrop.ifBlank { it.vodPic } }
+    LaunchedEffect(activeArt) { onCurrentArt(activeArt) }
     val currentInteraction = remember(pager) { MutableInteractionSource() }
     val pressed by currentInteraction.collectIsPressedAsState()
     val focused by currentInteraction.collectIsFocusedAsState()
     val life = LocalLifecycleOwner.current.lifecycle
-    val interval = d.n("heroIntervalSec")
+    // 没配间隔默认 6 秒自动滑；主题显式 0（手动）才停，见 CarouselWindow。
+    val interval = CarouselWindow.autoIntervalSec(d.has("heroIntervalSec"), d.n("heroIntervalSec"))
     val accessibility = LocalAccessibilityManager.current
-    val configuredDelay = (interval * 1000).toLong().coerceAtLeast(1000L)
+    val configuredDelay = ((interval ?: 6L) * 1000).coerceAtLeast(1000L)
     val cycleDelay = accessibility?.calculateRecommendedTimeoutMillis(
         originalTimeoutMillis = configuredDelay,
         containsIcons = false,
@@ -75,7 +81,7 @@ internal fun StudioHero(items: List<Vod>, spec: HomeLayoutSpec, onOpen: (Vod) ->
 
     val reducedMotion = rememberYzReducedMotion()
     // 系统减少动画时停自动轮播（即使主题配了间隔），手滑不受影响。
-    if (YzMotion.carouselAutoPlayAllowed(count, reducedMotion) && interval > 0 && !dragged && !pressed && !focused) {
+    if (YzMotion.carouselAutoPlayAllowed(count, reducedMotion) && interval != null && !dragged && !pressed && !focused) {
         LaunchedEffect(pager, life, interval, count, cycleDelay) {
             life.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 while (true) {
@@ -113,14 +119,16 @@ internal fun StudioHero(items: List<Vod>, spec: HomeLayoutSpec, onOpen: (Vod) ->
     }
     val layered = mode == "portrait" || mode == "stacked" || mode == "deck"
     val ink = d.tint("heroInk", Color.White)
+    // 背景沉浸只跟轮播图（哥哥纠正）：压暗中性黑/白托标题，
+    // 氛围色由当前片取色溶接，主题只影响功能按键等控件色。
     val shade = if (ink.luminance() > .23f) Color.Black else Color.White
     val dim = d.n("heroDim")
-    val titleSize = d.n("heroTitleSp") * spec.fontScale
-    val metaSize = d.n("heroMetaSp") * spec.fontScale
-    val textPadding = if (mode == "immersive") 20.dp else 14.dp
+    val titleSize = maxOf(dev.yingzhou.app.ui.medialist.PageDesignRules.heroTitleSp(d.n("heroTitleSp") * spec.fontScale), HomeRules.heroTitleSp("", spec.fontScale, compact = mode == "portrait" || mode == "split"))
+    val metaSize = maxOf(d.n("heroMetaSp"), HomeRules.HERO_STATUS_SP) * spec.fontScale
+    val synopsisSize = HomeRules.HERO_SYNOPSIS_SP * spec.fontScale
+    val textPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 24.dp, top = 12.dp)
     val minimumTextHeight = with(LocalDensity.current) {
-        (titleSize * 1.28f * 2f + metaSize * 1.28f).sp.toDp() +
-            textPadding * 2 + 12.dp
+        (titleSize * 1.18f * 2f + metaSize * 1.28f + synopsisSize * 1.5f * 2f).sp.toDp() + 36.dp + 28.dp
     }
     val gradient = remember(mode, shade, dim) {
         Brush.verticalGradient(
@@ -151,16 +159,8 @@ internal fun StudioHero(items: List<Vod>, spec: HomeLayoutSpec, onOpen: (Vod) ->
                 .coerceAtLeast(minOf(width, 24.dp) - width)
             if (layered || mode == "immersive") Box(Modifier.fillMaxWidth().height(height).clip(curve)) {
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant))
-                if (items[active].vodPic.isNotBlank()) {
-                    // 模糊底只解码 160px 小图（同 HomePosterCarousel）。
-                    val backdropContext = LocalContext.current
-                    val backdropPic = items[active].vodPic
-                    val backdropModel = remember(backdropContext, backdropPic) {
-                        dev.yingzhou.app.ui.imaging.CoverUrl.request(
-                            backdropContext, backdropPic, targetPx = 160)
-                    }
-                    AsyncImage(backdropModel, null, Modifier.fillMaxSize().blur(24.dp).alpha(.66f), contentScale = ContentScale.Crop)
-                }
+                // 模糊底随滑动交叉淡化溶接（同 HomePosterCarousel）。
+                CarouselBackdropCrossfade(pager, items.map { it.vodPic })
                 Box(Modifier.fillMaxSize().background(shade.copy(.28f)))
             }
             HorizontalPager(pager, Modifier.fillMaxWidth().height(height),
@@ -215,22 +215,28 @@ internal fun StudioHero(items: List<Vod>, spec: HomeLayoutSpec, onOpen: (Vod) ->
                         .background(Brush.verticalGradient(listOf(shade.copy(alpha = dim * .34f), Color.Transparent))))
                     if (!split) Column(Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 16.dp),
                         horizontalAlignment = Alignment.End) {
-                        Text(nightIndexText(index), fontSize = 30.sp, lineHeight = 30.sp,
+                        Text(nightIndexText(index), fontSize = 20.sp, lineHeight = 22.sp,
                             fontWeight = FontWeight.ExtraBold, color = ink.copy(alpha = .5f), maxLines = 1)
-                        NightWake(Modifier.width(40.dp).height(9.dp), color = ink)
+                        NightWake(Modifier.width(36.dp).height(7.dp), color = ink)
                     }
                     val block = if (split) Alignment.CenterEnd else Alignment.BottomStart
                     Column(Modifier.align(block).fillMaxWidth(if (split) .58f else 1f).padding(textPadding),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        HeroText(copy.title,titleSize,ink,d,2)
-                        val label = copy.heroMeta
-                        if (label.isNotBlank()) HeroText(label,metaSize,ink,d,1)
-                        if (split && height >= 185.dp && vod.vodContent.isNotBlank()) {
+                        verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                        HeroText(copy.title,HomeRules.heroTitleSp(copy.title, spec.fontScale, compact = split || mode == "portrait"),ink,d,2)
+                        // 文字/徽章显示升级：状态集数行 → 徽章全显行 →
+                        // 简介两行，真实有才显（参考图感觉，不照抄布局）。
+                        val status = HomeRules.heroStatusLine(vod)
+                            .ifBlank { copy.heroMeta }
+                        if (status.isNotBlank()) HeroText(status,metaSize,ink,d,1)
+                        val badges = remember(vod) { HomeRules.heroBadges(vod) }
+                        if (badges.isNotEmpty()) BadgeRow(badges)
+                        if (height >= 210.dp) {
                             val synopsis = remember(vod.vodContent, vod.vodName) {
-                                CardSynopsisRules.overviewSynopsis(vod.vodContent, vod.vodName)
+                                HomeRules.heroSynopsis(vod)
                             }
                             if (synopsis.isNotBlank()) {
-                                HeroText(synopsis,metaSize,ink,d,3)
+                                HeroText(synopsis,synopsisSize,ink,d,2,
+                                    weight = FontWeight.Normal)
                             }
                         }
                     }
@@ -245,7 +251,7 @@ internal fun StudioHero(items: List<Vod>, spec: HomeLayoutSpec, onOpen: (Vod) ->
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.End) {
             Text("${nightIndexText(active)} / ${count.toString().padStart(2, '0')}",
                 fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp,
-                color = c.onSurfaceVariant, modifier = Modifier.padding(end = 8.dp))
+                color = c.onSurface, modifier = Modifier.padding(end = 8.dp))
             when (d.s("indicator")) {
                 "dots" -> StudioHeroDots(active, count)
                 "bar" -> BoxWithConstraints(
@@ -321,9 +327,10 @@ private fun StudioHeroDots(active: Int, count: Int) {
 }
 
 @Composable
-private fun HeroText(value: String, size: Float, ink: Color, d: HomeDetail, lines: Int) {
+private fun HeroText(value: String, size: Float, ink: Color, d: HomeDetail, lines: Int,
+    weight: FontWeight = if (lines == 2) FontWeight.Bold else FontWeight.Medium) {
     Text(value,Modifier.fillMaxWidth(),fontSize=size.sp,lineHeight=(size*1.28f).sp,
-        fontWeight=if(lines==2) FontWeight.Bold else FontWeight.Medium,textAlign=d.align("heroAlign"),
+        fontWeight=weight,textAlign=d.align("heroAlign"),
         color=ink, maxLines=lines,overflow=TextOverflow.Ellipsis,
         style=MaterialTheme.typography.bodyMedium.copy(shadow=Shadow(if(ink.luminance()>.23f) Color.Black else Color.White,blurRadius=5f)))
 }

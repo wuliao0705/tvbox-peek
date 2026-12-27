@@ -14,7 +14,9 @@ internal object DramaRules {
     const val GENERIC = "generic"
     private const val redHash = "a8189a261b40c429043162650119b133e4f6b3128a869d742f001a27c0f764a2"
     // 无内置短剧源：标记只认用户一键导入的自备 py（红果/黄果），其余走通用准入。
-    private val adapters = listOf(RED to Regex("短剧·正经·红果短剧"), YELLOW to Regex("黄果短剧"))
+    private val adapters = listOf(
+        RED to Regex("红果短剧|hongguo|\\bHG\\b|红果", RegexOption.IGNORE_CASE),
+        YELLOW to Regex("黄果短剧|huangguo", RegexOption.IGNORE_CASE))
     fun adapter(header: String, digest: String): String? = if (digest == redHash) RED
         else adapters.firstOrNull { it.second.containsMatchIn(header.take(65536)) }?.first
     private val homeDef = Regex("""(?m)^[ \t]*(?:async[ \t]+)?def[ \t]+homeContent[ \t]*\(""")

@@ -36,36 +36,27 @@ import androidx.compose.ui.unit.sp
 import dev.yingzhou.app.ui.SvgIcon
 
 /**
- * 「映舟·夜航」视觉原语（首页/推荐/搜索共用，A 组新令牌落地前自带私有形状，
- * 不依赖共享文件新符号）：船头不对称圆角（对角一大一小，像船头劈开水面）、
- * 水痕斜线、编号索引、大字排版。只管形状与排版，不碰数据与回调。
+ * 「映舟·夜航」视觉原语（首页/推荐/搜索共用）：统一对称圆角
+ * （主视觉 14 / 卡片与控件 12，与 YzShape 同值）、水痕斜线、
+ * 编号索引、紧凑字阶。旧对角大圆角/收尖形真机判怪异，已退役。
+ * 只管形状与排版，不碰数据与回调。
  */
 
-/** 主视觉船头形：左上/右下大圆角、右上/左下收尖，对角呼应。 */
-internal val NightSailHeroShape = RoundedCornerShape(
-    topStart = 38.dp, topEnd = 10.dp, bottomEnd = 38.dp, bottomStart = 10.dp,
-)
+/** 主视觉形：对称 14。 */
+internal val NightSailHeroShape = RoundedCornerShape(14.dp)
 
 /** 卡片/海报船头形：同对角逻辑收一档。 */
-internal val NightSailCardShape = RoundedCornerShape(
-    topStart = 22.dp, topEnd = 6.dp, bottomEnd = 22.dp, bottomStart = 6.dp,
-)
+internal val NightSailCardShape = RoundedCornerShape(11.dp)
 
 /** 面板船头形：搜索面板/状态卡用。 */
-internal val NightSailPanelShape = RoundedCornerShape(
-    topStart = 28.dp, topEnd = 8.dp, bottomEnd = 28.dp, bottomStart = 8.dp,
-)
+internal val NightSailPanelShape = RoundedCornerShape(12.dp)
 
 /** 按键船头形：胶囊一端收尖，指向拇指侧。 */
-internal val NightSailKeyShape = RoundedCornerShape(
-    topStart = 999.dp, topEnd = 999.dp, bottomEnd = 999.dp, bottomStart = 8.dp,
-)
+internal val NightSailKeyShape = RoundedCornerShape(12.dp)
 
 /** 主题圆角派生的船头形：尊重用户主题 radius，只改对角比例。 */
-internal fun nightSailShape(radius: Dp): RoundedCornerShape = RoundedCornerShape(
-    topStart = radius * 1.7f, topEnd = radius * 0.35f,
-    bottomEnd = radius * 1.7f, bottomStart = radius * 0.35f,
-)
+internal fun nightSailShape(radius: Dp): RoundedCornerShape =
+    RoundedCornerShape(radius.coerceIn(8.dp, 14.dp))
 
 /** 编号文案：01 / 02 … 99 以上原样。 */
 internal fun nightIndexText(index: Int): String =
@@ -108,7 +99,7 @@ internal fun NightIndexBadge(index: Int, modifier: Modifier = Modifier) {
     Text(
         nightIndexText(index),
         modifier = modifier.clearAndSetSemantics { }
-            .clip(RoundedCornerShape(topStart = 10.dp, topEnd = 3.dp, bottomEnd = 10.dp, bottomStart = 3.dp))
+            .clip(RoundedCornerShape(8.dp))
             .background(Color.Black.copy(alpha = .58f))
             .padding(horizontal = 7.dp, vertical = 3.dp),
         color = Color.White,
@@ -131,19 +122,56 @@ internal fun NightShelfHeader(
     meta: String = "",
     actionLabel: String = "",
     onAction: (() -> Unit)? = null,
+    /** 紧凑节头（参考首页分区感）：标题+右侧箭头，不摆幽灵编号/水痕线。 */
+    compact: Boolean = false,
 ) {
     val c = MaterialTheme.colorScheme
+    if (compact) {
+        Row(
+            modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                title.ifBlank { "精选" },
+                fontSize = 17.sp, lineHeight = 21.sp,
+                fontWeight = FontWeight.Bold, color = c.onBackground,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            if (meta.isNotBlank()) Text(
+                meta, style = MaterialTheme.typography.labelSmall,
+                color = c.onSurfaceVariant, maxLines = 1,
+                modifier = Modifier.padding(start = 6.dp),
+            )
+            Spacer(Modifier.weight(1f))
+            if (onAction != null) Row(
+                Modifier.heightIn(min = 36.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(role = Role.Button, onClick = onAction)
+                    .semantics { contentDescription = "$title，全部" }
+                    .padding(horizontal = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (actionLabel.isNotBlank()) Text(
+                    actionLabel, fontSize = 13.sp, color = c.onSurfaceVariant,
+                    maxLines = 1,
+                )
+                SvgIcon("chevron", null, Modifier.size(16.dp),
+                    tint = c.onSurfaceVariant)
+            }
+        }
+        return
+    }
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Row(
             Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(
                 nightIndexText(index),
                 Modifier.clearAndSetSemantics { },
-                fontSize = 30.sp,
-                lineHeight = 30.sp,
+                fontSize = 18.sp,
+                lineHeight = 22.sp,
                 fontWeight = FontWeight.ExtraBold,
                 letterSpacing = (-1).sp,
                 color = c.primary.copy(alpha = .38f),
@@ -152,8 +180,8 @@ internal fun NightShelfHeader(
             Column(Modifier.weight(1f)) {
                 Text(
                     title.ifBlank { "精选" },
-                    fontSize = 21.sp,
-                    lineHeight = 25.sp,
+                    fontSize = 16.sp,
+                    lineHeight = 20.sp,
                     fontWeight = FontWeight.ExtraBold,
                     letterSpacing = .4.sp,
                     color = c.onBackground,

@@ -64,7 +64,6 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -78,25 +77,25 @@ import dev.yingzhou.app.recommendation.TitleDetailRules
 import dev.yingzhou.app.recommendation.TmdbMatchOverride
 import dev.yingzhou.app.recommendation.TmdbMatchStore
 import dev.yingzhou.app.ui.ErrorBlock
+import dev.yingzhou.app.ui.yzLiquidGlass
+import dev.yingzhou.app.ui.YzMarqueeText
 import dev.yingzhou.app.ui.InlineEmptyState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import dev.yingzhou.app.ui.rememberYzTapHaptic
 import dev.yingzhou.app.ui.yzPressScale
 import dev.yingzhou.app.ui.yzPressable
 import dev.yingzhou.app.ui.appGlyph
+import dev.yingzhou.app.ui.cinemaHeaderMotion
 import dev.yingzhou.app.ui.player.EpisodeLayoutRules
 import dev.yingzhou.app.ui.player.InlinePlaybackStatus
 import dev.yingzhou.app.ui.player.PlayerScreen
 import dev.yingzhou.app.ui.player.PlayerSourceRow
 import dev.yingzhou.app.ui.player.SourceSearchResult
 
-/** 「映舟·夜航」详情页私有船头形：播放键/选集格/次行动同母题，不进共享设计。 */
-private val detailPlayBow = RoundedCornerShape(
-    topStart = 30.dp, topEnd = 10.dp, bottomEnd = 30.dp, bottomStart = 10.dp)
-private val detailCellBow = RoundedCornerShape(
-    topStart = 16.dp, topEnd = 6.dp, bottomEnd = 16.dp, bottomStart = 6.dp)
-private val detailSlimBow = RoundedCornerShape(
-    topStart = 18.dp, topEnd = 7.dp, bottomEnd = 18.dp, bottomStart = 7.dp)
+/** 详情形状统一对称圆角令牌（2026-12-25：船头不对称形真机判怪，已全清）。 */
+private val detailPlayBow = dev.yingzhou.app.ui.YzShape.prowButton
+private val detailCellBow = dev.yingzhou.app.ui.YzShape.prowControl
+private val detailSlimBow = dev.yingzhou.app.ui.YzShape.prowControl
 
 /**
  * 站源详情页。
@@ -111,6 +110,7 @@ fun DetailScreen(
     onSearchTitle: (String) -> Unit = {},
     vm: DetailViewModel = viewModel(),
     searchTarget: SourceSearchResult? = null,
+    listing: Vod? = null,
 ) {
     val state by vm.state.collectAsState()
     val groups by vm.groups.collectAsState()
@@ -129,7 +129,8 @@ fun DetailScreen(
     var showManualMatch by remember(vodId, searchTarget?.key) {
         mutableStateOf(false)
     }
-    // 35：详情收进弹层，标题/元信息整块点开；页面下方不再铺详情区块。
+    // 施工59：正文已按定版顺序铺六段；弹层只作「全部资料」
+    // （评分明细/季集/主创/改匹配），标题区与 i 键同入口。
     var showDetailInfo by remember(vodId, searchTarget?.key) {
         mutableStateOf(false)
     }
@@ -191,18 +192,18 @@ fun DetailScreen(
         val resolution = DetailStyleRules.resolveSkeleton(
             discoverConfig.detailStyle.name)
         if (resolution.needsMigration) {
-            discoverPrefs.writeDetailStyle(
-                dev.yingzhou.app.recommendation.DetailStyle.IMMERSIVE)
+            discoverPrefs.write(discoverConfig.copy(
+                detailStyle = dev.yingzhou.app.recommendation.DetailStyle.IMMERSIVE))
         }
     }
 
     // 这里只加载当前条目及已有的详情资料补齐。
     LaunchedEffect(vm, vodId, searchTarget?.key) {
-        vm.load(vodId, searchTarget = searchTarget)
+        vm.load(vodId, searchTarget = searchTarget, listing = listing ?: searchTarget?.vod)
     }
 
     val reload: () -> Unit = {
-        vm.load(vodId, true, searchTarget)
+        vm.load(vodId, true, searchTarget, listing ?: searchTarget?.vod)
     }
 
     // 所有调用点均来自显式点击，包括相关推荐和无可播集确认框。
@@ -216,6 +217,28 @@ fun DetailScreen(
             person = null
             onSearchTitle(query)
         }
+    }
+
+    // py 小说/漫画不套影视详情（哥哥 2026-12-26 定）：书籍走目录阅读，
+    // 无播放视频/封面视频/TMDB/选集；影视条目才走下方沉浸详情。
+    val bookForm = (state as? LoadState.Success<Vod>)?.data?.let { loaded ->
+        dev.yingzhou.app.reader.PyBookDetailRules.form(loaded, groups)
+    }
+    if (bookForm != null && dev.yingzhou.app.reader.PyBookDetailRules.isBook(bookForm)) {
+        val loaded = (state as LoadState.Success<Vod>).data
+        val bookEpisodes = groups.getOrNull(selected)?.episodes.orEmpty()
+        val bookIndex = resume?.episodeIndex?.takeIf { it in bookEpisodes.indices }
+            ?: selectedEpisode.takeIf { it in bookEpisodes.indices }
+        dev.yingzhou.app.ui.reader.PyBookDetailPane(
+            vod = loaded, form = bookForm, groups = groups,
+            selectedGroup = selected, currentIndex = bookIndex,
+            continuing = resume?.continuing == true,
+            isFavorite = isFavorite, onBack = onBack,
+            onRead = { group, index -> onPlay(vodId, group, index) },
+            onToggleFavorite = { vm.toggleFavorite() },
+            onSelectGroup = { vm.selectGroup(it) },
+        )
+        return
     }
 
     Box(Modifier.fillMaxSize()) {
@@ -293,9 +316,14 @@ fun DetailScreen(
                         detail.tmdbOriginalTitle.trim()
                     }
                 }
+                // TMDB 单集资料在详情页层就开始拉并全页共用一份：
+                // 选集卡与全部选集弹层同一份数据。旧版弹层打开才
+                // 新建一份重新拉，打开瞬间全是 E01 占位无图无简介，
+                // 与选集卡对不上（2026-12-26 真机）。
+                val tmdbEpisodeInfos = rememberTmdbEpisodeInfos(detail, searchName)
 
-                // 拍板口径：点视频直达播放起播，本页是详情预览保留入口，
-                // 进预览不自动起播，点播放/选集才播；
+                // 拍板口径（2026-12-26）：点视频先进入本选择界面，
+                // 进页不自动起播，点继续播放/播放/选集才播；
                 // 优化09：找源结果先选线路/集，点播放同样内联展开，下方延续
                 // 本页同一套详情（夜航/沉浸），不再跳独立播放页换一套呈现。
                 LaunchedEffect(vodId, searchTarget?.key, playIndex, selected) {
@@ -357,40 +385,6 @@ fun DetailScreen(
                     if (playIndex != null) startPlay(selected, playIndex)
                 }
 
-                val share: () -> Unit = {
-                    // 分享带映舟口令（优化27-C）：对方复制整段到快捷导入
-                    // 粘贴即可按片名找片；口令不含本机源路径等敏感信息。
-                    // 分享脱敏+深链（自主想法22+26）：口令外加 yingzhou://
-                    // 深链，整段过脱敏（备注混入带 token 链接会被剥离）。
-                    val text = dev.yingzhou.app.convenience.ShareSanitizer
-                        .titleShareText(searchName, vod.vodRemarks, vod.typeName).text
-
-                    val send = android.content.Intent(
-                        android.content.Intent.ACTION_SEND,
-                    ).setType("text/plain")
-                        .putExtra(
-                            android.content.Intent.EXTRA_SUBJECT,
-                            searchName,
-                        )
-                        .putExtra(
-                            android.content.Intent.EXTRA_TEXT,
-                            text,
-                        )
-
-                    runCatching {
-                        context.startActivity(
-                            android.content.Intent.createChooser(
-                                send,
-                                "分享影片",
-                            ),
-                        )
-                    }.onFailure {
-                        android.widget.Toast.makeText(
-                            context, "没找到能分享的应用", android.widget.Toast.LENGTH_SHORT,
-                        ).show()
-                    }
-                }
-
                 val detailOffline = dev.yingzhou.app.ui.rememberNetworkNotice() != null
                 // 骨架恒为沉浸版；showExternalDetail 只管外部数据区
                 // （评分/演职/TMDB 集卡）显隐，未匹配/短剧同骨架、
@@ -405,8 +399,23 @@ fun DetailScreen(
                 val showExternalDetail =
                     dev.yingzhou.app.ui.upgrade20261224.SkeletonWiring
                         .showsExternalMetadata(detailForm)
+                // 施工59：外部四段（剧照/预告/推荐/评论）与评分徽章的
+                // 类目门——短剧/直播/音乐等跳过类目整段不显；其余类目
+                // 只认真实数据（豆瓣已匹配而 TMDB 未匹配时，豆瓣评论/
+                // 豆瓣分照显，不再被 TMDB 未匹配连带隐藏）。
+                val externalAllowed = !TitleDetailRules.shouldSkipTmdbMatch(
+                    vod.typeName, vod.vodClass, vod.contentType, vod.vodRemarks)
                 key(vodId, searchTarget?.key) {
                   Column(Modifier.fillMaxSize()) {
+                    // 电影氛围上滑联动：列表状态喂背景层与头图渐隐，
+                    // 偏移只在图层阶段读（CinemaFeelRules）。
+                    val detailListState = rememberLazyListState()
+                    val detailReducedMotion =
+                        dev.yingzhou.app.ui.rememberYzReducedMotion()
+                    val detailDensity = LocalDensity.current
+                    val detailFadePx = with(detailDensity) {
+                        dev.yingzhou.app.ui.CinemaFeelRules.DETAIL_FADE_DP.dp
+                            .roundToPx() }
                     inlinePlay?.let { (group, episode) ->
                         // 不按集 key 重建：同一 PlayerViewModel 内切集，
                         // 避免旧组合 dispose 关掉共享播放服务。仅失败重试
@@ -435,8 +444,21 @@ fun DetailScreen(
                         )
                         }
                     }
-                    if (!inlineFullscreen) LazyColumn(
-                        modifier = Modifier.weight(1f)
+                    // 优化58 路2：信息区全屏背景海报+取色染底（只包
+                    // LazyColumn，不包上方内联视频、不染画面）；暗场
+                    // 主题由背景组件统一，浅色主题不闪白。
+                    if (!inlineFullscreen) ImmersivePosterBackground(
+                        candidates = TitleDetailRules.imageCandidates(
+                            detail.backdrop, vod.vodBackdrop,
+                            detail.poster, vod.vodPic),
+                        title = vod.vodName.ifBlank { detail.tmdbTitle },
+                        modifier = Modifier.weight(1f),
+                        scrollState = detailListState,
+                        headerItemIndex = if (detailOffline) 1 else 0,
+                    ) {
+                    LazyColumn(
+                        state = detailListState,
+                        modifier = Modifier.fillMaxSize()
                             .navigationBarsPadding(),
                         contentPadding = PaddingValues(bottom = 24.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current),
                     ) {
@@ -447,16 +469,22 @@ fun DetailScreen(
                                         vertical = 8.dp))
                             }
                         }
-                        // 首屏骨架（唯一）：半屏 backdrop+大标题+元信息/评分/
+                        // 首屏骨架（唯一）：全屏背景+标题/徽章/完整简介
                         // 简介（ImmersiveDetailHeader）→ 线路 chip+主播放键+
                         // 图标行（play item）→ 选集集卡 → 演职。未匹配/短剧
                         // 同骨架，外部数据缺位留空。
                         item(key = "header", contentType = "detail-header") {
+                          Box(Modifier.cinemaHeaderMotion(
+                              detailListState,
+                              headerItemIndex = if (detailOffline) 1 else 0,
+                              fadePx = { detailFadePx },
+                              reducedMotion = detailReducedMotion)) {
                             ImmersiveDetailHeader(
                                 vod, detail,
                                 inlinePlaying = inlinePlay != null,
                                 onOpenDetail = { showDetailInfo = true },
-                                showExternal = showExternalDetail,
+                                showExternal = externalAllowed,
+                                episodeCount = episodes.size,
                             ) {
                                 // 内联播放时返回在视频控件里，头图不叠悬浮键；
                                 // 头图右上「搜同名」已删——与下方图标行「找片源」
@@ -470,12 +498,13 @@ fun DetailScreen(
                                     HeaderButton("arrow", "返回", onBack)
                                 }
                             }
+                          }
                         }
 
                         item(key = "play", contentType = "play-actions") {
                             // 行动区重排：线路 chip 压播放键上方一行（当前线路
                             // 一眼可见、点开选源面板），主播放键全宽独占一行
-                            // （带续播集数/进度），收藏/找片源/分享/全部资料
+                            // （带续播集数/进度），收藏/找片源/全部资料（分享已删）
                             // 并成等宽图标行。旧「收藏+播放」同行与「找片源+
                             // 分享」第二行两段式已合并，不再两行按键墙。
                             Column(
@@ -487,12 +516,80 @@ fun DetailScreen(
                                     ),
                                 verticalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
+                                // 封面/视频两种形态可切换（哥哥定）：进页是
+                                // 封面选择形态不自动播；切「视频」=明确播放
+                                // （续播集起播），切回「封面」停内联回选择
+                                // 界面，进度已保存、续播信息刷新。
+                                // 线路 chip 与封面/视频切换同行：旧版各占
+                                // 一行、左半全空，首屏白丢约 48dp。
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
                                 if (groups.isNotEmpty()) {
-                                    ImmersiveSourceChip(
-                                        groupName = groups.getOrNull(selected)?.name.orEmpty(),
-                                        episodeCount = episodes.size,
-                                        onClick = { showSourceSheet = true },
-                                    )
+                                    Box(Modifier.weight(1f)) {
+                                        ImmersiveSourceChip(
+                                            groupName = groups.getOrNull(selected)?.name.orEmpty(),
+                                            episodeCount = episodes.size,
+                                            onClick = { showSourceSheet = true },
+                                        )
+                                    }
+                                } else {
+                                    Spacer(Modifier.weight(1f))
+                                }
+                                Row(
+                                    Modifier.width(160.dp)
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(MaterialTheme.colorScheme
+                                            .surfaceContainerHigh.copy(alpha = .45f))
+                                        .padding(4.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    listOf(false to "封面", true to "视频")
+                                        .forEach { (videoForm, label) ->
+                                            val selectedForm =
+                                                (inlinePlay != null) == videoForm
+                                            Box(
+                                                Modifier.weight(1f)
+                                                    .heightIn(min = 40.dp)
+                                                    .clip(RoundedCornerShape(999.dp))
+                                                    .background(if (selectedForm)
+                                                        MaterialTheme.colorScheme
+                                                            .inverseSurface
+                                                        else Color.Transparent)
+                                                    .clickable(
+                                                        role = Role.Button,
+                                                        onClickLabel =
+                                                            "切换到$label形态",
+                                                    ) {
+                                                        if (videoForm) {
+                                                            if (inlinePlay == null)
+                                                                playSelected()
+                                                        } else if (inlinePlay != null) {
+                                                            inlinePlay = null
+                                                            inlineCurrent = null
+                                                            inlineStatus =
+                                                                InlinePlaybackStatus.LOADING
+                                                            inlineDismissed = true
+                                                            inlineFullscreen = false
+                                                            vm.refreshResumeFromHistory()
+                                                        }
+                                                    },
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Text(
+                                                    label,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = if (selectedForm)
+                                                        MaterialTheme.colorScheme
+                                                            .inverseOnSurface
+                                                        else MaterialTheme.colorScheme
+                                                            .onSurfaceVariant,
+                                                )
+                                            }
+                                        }
+                                }
                                 }
                                 Row(
                                     Modifier.fillMaxWidth(),
@@ -505,15 +602,25 @@ fun DetailScreen(
                                     // 玻璃舱（日间深舱/夜间亮舱）+ 主色播放
                                     // 圆钮，克制但一眼是主行动。
                                     val playEnabled = playEpisode != null || syncDisplay.statusHere != null
+                                    val playingNow = syncDisplay.statusHere ==
+                                        InlinePlaybackStatus.PLAYING ||
+                                        syncDisplay.statusHere ==
+                                        InlinePlaybackStatus.LOADING
                                     Row(
-                                        Modifier.fillMaxWidth()
-                                            .heightIn(min = 60.dp)
+                                        Modifier.weight(1.15f)
+                                            .heightIn(min = if (playingNow) 48.dp else 56.dp)
                                             .yzPressScale(playInteraction, .975f)
                                             .shadow(10.dp, detailPlayBow, clip = false)
                                             .clip(detailPlayBow)
-                                            .background(Brush.linearGradient(listOf(
-                                                MaterialTheme.colorScheme.inverseSurface,
-                                                MaterialTheme.colorScheme.inverseSurface.copy(alpha = .88f))))
+                                            .background(Brush.linearGradient(
+                                                // 播放中是状态不是主行动：深玻璃紧凑条，
+                                                // 不再整条大白块压页面（真机判难看）。
+                                                if (playingNow) listOf(
+                                                    MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .82f),
+                                                    MaterialTheme.colorScheme.primary.copy(alpha = .22f))
+                                                else listOf(
+                                                    MaterialTheme.colorScheme.inverseSurface,
+                                                    MaterialTheme.colorScheme.inverseSurface.copy(alpha = .88f))))
                                             .border(1.dp, Brush.linearGradient(listOf(
                                                 Color.White.copy(alpha = .28f),
                                                 MaterialTheme.colorScheme.primary.copy(alpha = .45f))),
@@ -576,12 +683,14 @@ fun DetailScreen(
                                             playEpisode == null -> "暂无可播集"
                                             continuing -> "继续播放"
                                             advancing -> "播放下一集"
-                                            else -> "立即播放"
+                                            else -> "播放"
                                         }
                                         val includeName = playEpisode != null &&
                                             (episodes.size > 1 ||
                                                 continuing || advancing)
-                                        Text(
+                                        // 长集名在播放胶囊内单向跑马灯看完整，
+                                            // 不省略号吃掉续播集名。
+                                        YzMarqueeText(
                                             DetailPlaybackSyncRules.buttonText(
                                                 playingHere = syncDisplay.statusHere != null,
                                                 playingEpisodeName = playingEpisodeName,
@@ -592,14 +701,14 @@ fun DetailScreen(
                                                     ?: InlinePlaybackStatus.PLAYING,
                                             ),
                                             modifier = Modifier.weight(1f),
-                                            fontSize = 16.sp,
+                                            style = MaterialTheme.typography.titleMedium.copy(
+                                                fontSize = if (playingNow) 15.sp else 16.sp),
                                             fontWeight = FontWeight.Bold,
-                                            color = if (playEnabled)
-                                                MaterialTheme.colorScheme.inverseOnSurface
-                                                else MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = .55f),
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            overflow = TextOverflow.Ellipsis,
+                                            color = when {
+                                                playingNow -> MaterialTheme.colorScheme.onSurface
+                                                playEnabled -> MaterialTheme.colorScheme.inverseOnSurface
+                                                else -> MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = .55f)
+                                            },
                                         )
                                         if (syncDisplay.showResumeProgress &&
                                             progressText.isNotBlank()) {
@@ -613,42 +722,32 @@ fun DetailScreen(
                                             )
                                         }
                                     }
-                                }
-                                // 图标行：收藏/找片源/分享/全部资料等宽一排，
-                                // 不再与播放键抢同一行宽度。
-                                Row(
-                                    Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
+                                    // 九门式：白色播放胶囊+图标同行（找片源/收藏/全部资料）。
+
                                     DetailSecondaryAction(
                                         glyph = if (isFavorite) "heart-filled" else "heart",
                                         label = if (isFavorite) "已收藏" else "收藏",
                                         active = isFavorite,
-                                        modifier = Modifier.weight(1f),
-                                        minHeight = 48.dp,
+                                        modifier = Modifier.width(50.dp),
+                                        minHeight = 52.dp,
+                                        iconOnly = true,
                                         onClick = vm::toggleFavorite,
                                     )
                                     DetailSecondaryAction(
                                         glyph = "search",
                                         label = "找片源",
                                         enabled = searchName.isNotBlank(),
-                                        modifier = Modifier.weight(1f),
-                                        minHeight = 48.dp,
+                                        modifier = Modifier.width(50.dp),
+                                        minHeight = 52.dp,
+                                        iconOnly = true,
                                         onClick = { manualSearch(searchName) },
-                                    )
-                                    DetailSecondaryAction(
-                                        glyph = "share",
-                                        label = "分享",
-                                        enabled = searchName.isNotBlank(),
-                                        modifier = Modifier.weight(1f),
-                                        minHeight = 48.dp,
-                                        onClick = share,
                                     )
                                     DetailSecondaryAction(
                                         glyph = "info",
                                         label = "全部资料",
-                                        modifier = Modifier.weight(1f),
-                                        minHeight = 48.dp,
+                                        modifier = Modifier.width(50.dp),
+                                        minHeight = 52.dp,
+                                        iconOnly = true,
                                         onClick = { showDetailInfo = true },
                                     )
                                 }
@@ -678,7 +777,9 @@ fun DetailScreen(
                                 // 集卡横滑行上首屏替代数字选集一行；
                                 // 高亮/标记复用同一判定（syncDisplay），
                                 // 点卡可信映射才播、不可信只弹集详情。
-                                // 续播决策无总时长，进度条不画假条（传 null）。
+                                // 优化58 路3：续播比例认真实 position/
+                                // duration（决策已带总时长），播放中
+                                // 不画历史条，无时长不画假条。
                                 val repository = remember(context) {
                                     TitleDetailRepository(context.applicationContext)
                                 }
@@ -687,11 +788,21 @@ fun DetailScreen(
                                 ImmersiveEpisodeSection(
                                     panel = panel,
                                     backdrop = detail.backdrop,
+                                    title = searchName,
                                     siteEpisodeNames = episodes.map { it.name },
+                                    sitePlayable = episodes.map { it.url.isNotBlank() },
                                     siteSeason = TitleDetailRules.seasonOf(vod.vodName),
                                     highlightEpisode = syncDisplay.highlightEpisode,
                                     highlightTag = syncDisplay.tag,
-                                    resumeFraction = null,
+                                    resumeFraction = if (
+                                        syncDisplay.showResumeProgress
+                                    ) {
+                                        DetailStyleRules.resumeFraction(
+                                            decision?.positionMs ?: 0L,
+                                            decision?.durationMs ?: 0L)
+                                    } else {
+                                        null
+                                    },
                                     onPickSiteIndex = { index ->
                                         if (episodes.getOrNull(index)
                                                 ?.url?.isNotBlank() == true
@@ -710,6 +821,16 @@ fun DetailScreen(
                                         detail.poster.ifBlank { vod.vodPic } },
                                     highlightEpisode = syncDisplay.highlightEpisode,
                                     highlightTag = syncDisplay.tag,
+                                    title = searchName,
+                                    resumeFraction = if (
+                                        syncDisplay.showResumeProgress
+                                    ) {
+                                        DetailStyleRules.resumeFraction(
+                                            decision?.positionMs ?: 0L,
+                                            decision?.durationMs ?: 0L)
+                                    } else {
+                                        null
+                                    },
                                     onPick = { index ->
                                         if (episodes.getOrNull(index)
                                                 ?.url?.isNotBlank() == true
@@ -738,20 +859,81 @@ fun DetailScreen(
                             }
                         }
 
-                        if (detail.cast.isNotEmpty() || detail.directors.isNotEmpty()) {
-                            item(key = "cast", contentType = "cast") {
-                                DetailCastSection(
-                                    castWithDirectors(detail.cast, detail.directors),
-                                    title = "演职人员",
-                                    onPerson = { member -> person = member },
-                                    sidePadding = detailSidePadding(),
-                                )
+                        // 施工59 路A 定版顺序（预览已点头）：选集（上方）→
+                        // 演职员 → TMDB 剧照 → 视频预告 → 猜你喜欢 →
+                        // 豆瓣评论。可见段由 DetailSectionOrderRules 按
+                        // 真实数据过滤（无数据整段隐藏、不编造），此处
+                        // 只按规则序渲染；剧照点开大图、预告 App 内播、
+                        // 推荐点开搜同名、评论含长评，均复用既有组件。
+                        // 「全部资料」弹层保留评分明细/季集/主创/改匹配。
+                        val visibleSections = DetailSectionOrderRules
+                            .visibleSections(
+                                hasCast = cleanDetailCast(
+                                    castWithDirectors(
+                                        detail.cast, detail.directors)
+                                ).isNotEmpty(),
+                                externalAllowed = externalAllowed,
+                                stillCount = detail.stills.size,
+                                trailerCount = detail.trailers.size,
+                                relatedCount = detail.related.size,
+                                commentCount = detail.comments.size +
+                                    detail.reviews.size,
+                                commentsResolved = !enriching && enriched != null,
+                            )
+                        visibleSections
+                            .filter { it != DetailSection.EPISODES }
+                            .forEach { section ->
+                                item(
+                                    key = "section-" + section.name,
+                                    contentType = "detail-section",
+                                ) {
+                                    when (section) {
+                                        DetailSection.EPISODES -> Unit
+                                        DetailSection.CAST ->
+                                            DetailCastSection(
+                                                castWithDirectors(
+                                                    detail.cast,
+                                                    detail.directors),
+                                                title = "演员阵容",
+                                                onPerson = { member ->
+                                                    person = member
+                                                },
+                                                sidePadding =
+                                                    detailSidePadding(),
+                                            )
+                                        DetailSection.STILLS ->
+                                            DetailStillsSection(
+                                                detail.stills,
+                                                title = "TMDB 剧照",
+                                                sidePadding =
+                                                    detailSidePadding(),
+                                            )
+                                        DetailSection.TRAILERS ->
+                                            DetailTrailersSection(
+                                                detail.trailers,
+                                                title = "视频预告",
+                                                sidePadding =
+                                                    detailSidePadding(),
+                                            )
+                                        DetailSection.RELATED ->
+                                            DetailRelatedSection(
+                                                detail,
+                                                onSearchTitle = manualSearch,
+                                                title = "猜你喜欢",
+                                                sidePadding =
+                                                    detailSidePadding(),
+                                            )
+                                        DetailSection.COMMENTS ->
+                                            DetailCommentsSection(
+                                                detail,
+                                                showEmpty = true,
+                                                heading = "豆瓣评论",
+                                                sidePadding = detailSidePadding(),
+                                            )
+                                    }
+                                }
                             }
-                        }
-
-                        // 35：影视信息/简介/演职/剧照/预告/短评/相关推荐全部收进
-                        // 标题区点开的详情弹层（见下方 DetailInfoSheet），
-                        // 页面下方不再铺详情区块，选集后即页尾。
+                    }
                     }
                   }
                 }
@@ -786,7 +968,8 @@ fun DetailScreen(
                         vod = vod,
                         detail = detail,
                         tmdbConfigured = tmdbConfigured,
-                        showExternal = detail.tmdbId > 0 && !skipCategory,
+                        // 施工59：豆瓣已匹配/TMDB 未匹配时弹层外部段也照显。
+                        showExternal = !skipCategory,
                         onDismiss = { showDetailInfo = false },
                         onManualMatch = {
                             showDetailInfo = false
@@ -819,17 +1002,36 @@ fun DetailScreen(
                         groups = groups, selectedGroup = selected,
                         selectedEpisode = syncDisplay.highlightEpisode,
                         selectedTag = syncDisplay.tag,
-                        locatorPrefix = syncDisplay.locatorPrefix,
                         progressText = if (syncDisplay.showResumeProgress) {
                             progressText
                         } else {
                             ""
                         },
-                        onSelectGroup = vm::selectGroup,
-                        onPick = { index ->
+                        title = searchName,
+                        detail = detail,
+                        // 与选集卡同一份单集资料，不在弹层里重拉。
+                        tmdbEpisodeInfos = tmdbEpisodeInfos,
+                        posterUrl = detail.backdrop.ifBlank {
+                            detail.poster.ifBlank { vod.vodPic } },
+                        resumeEpisode = if (syncDisplay.showResumeProgress) {
+                            syncDisplay.highlightEpisode
+                        } else {
+                            null
+                        },
+                        resumeFraction = if (syncDisplay.showResumeProgress) {
+                            DetailStyleRules.resumeFraction(
+                                decision?.positionMs ?: 0L,
+                                decision?.durationMs ?: 0L)
+                        } else {
+                            null
+                        },
+                        onPick = { group, index ->
                             showAllEpisodes = false
-                            if (episodes.getOrNull(index)?.url?.isNotBlank() == true) {
-                                startPlay(selected, index)
+                            if (group != selected) vm.selectGroup(group)
+                            if (groups.getOrNull(group)?.episodes
+                                    ?.getOrNull(index)?.url?.isNotBlank() == true
+                            ) {
+                                startPlay(group, index)
                             }
                         },
                         onReload = reload,
@@ -882,7 +1084,7 @@ fun DetailScreen(
 /**
  * 35：详情弹层。标题/元信息整块点开（i 键同入口语义），
  * 评分/季集/简介/演职/剧照/预告/短评/相关推荐全收在这里，
- * 手动匹配/解除匹配也在弹层顶部可达，页面下方不再铺详情。
+ * 手动匹配/解除匹配也在弹层顶部可达；正文六段顺序见施工59。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -948,9 +1150,10 @@ private fun DetailInfoSheet(
                 Column(Modifier.weight(1f)) {
                     Text("详情", style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold, maxLines = 1)
-                    Text(vod.vodName, style = MaterialTheme.typography.bodySmall,
+                    YzMarqueeText(vod.vodName,
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        modifier = Modifier.fillMaxWidth())
                 }
                 val closeInteraction = remember { MutableInteractionSource() }
                 IconButton(onClick = onDismiss, interactionSource = closeInteraction,
@@ -1004,7 +1207,7 @@ private fun DetailInfoSheet(
                 if (showExternal) item(key = "cast", contentType = "cast") {
                     DetailCastSection(
                         castWithDirectors(detail.cast, detail.directors),
-                        title = "演职人员",
+                        title = "演员阵容",
                         onPerson = onPerson,
                     )
                 }
@@ -1018,16 +1221,28 @@ private fun DetailInfoSheet(
                     }
                 }
                 if (showExternal) item(key = "stills", contentType = "stills") {
-                    DetailStillsSection(detail.stills)
+                    DetailStillsSection(detail.stills, title = "TMDB 剧照")
                 }
                 if (showExternal) item(key = "trailers", contentType = "trailers") {
-                    DetailTrailersSection(detail.trailers)
+                    DetailTrailersSection(detail.trailers, title = "视频预告")
                 }
-                if (showExternal) item(key = "comments", contentType = "comments") {
-                    DetailCommentsSection(detail)
+                // 施工59：弹层与正文同序，猜你喜欢在豆瓣评论之前。
+                // TMDB 新真资料：分级/状态/下一集/观看渠道/关键词，
+                // 有真数据才摆，整段无数据不出现。
+                if (showExternal && (detail.certification.isNotBlank() ||
+                        detail.statusText.isNotBlank() ||
+                        detail.nextEpisodeAir.isNotBlank() ||
+                        detail.watchProviders.isNotEmpty() ||
+                        detail.keywords.isNotEmpty())) {
+                    item(key = "tmdb-facts", contentType = "tmdb-facts") {
+                        DetailTmdbFactsSection(detail)
+                    }
                 }
                 if (showExternal) item(key = "related", contentType = "related") {
-                    DetailRelatedSection(detail, onSearchTitle)
+                    DetailRelatedSection(detail, onSearchTitle, title = "猜你喜欢")
+                }
+                if (showExternal) item(key = "comments", contentType = "comments") {
+                    DetailCommentsSection(detail, showEmpty = true, heading = "豆瓣评论")
                 }
             }
         }
@@ -1143,8 +1358,8 @@ private fun DetailLoadingSkeleton() {
             ) {
                 Box(
                     Modifier.fillMaxWidth()
-                        .height(56.dp)
-                        .clip(RoundedCornerShape(16.dp))
+                        .height(52.dp)
+                        .clip(dev.yingzhou.app.ui.YzShape.prowControl)
                         .background(placeholder),
                 )
                 Row(
@@ -1188,62 +1403,82 @@ private fun DetailSecondaryAction(
     active: Boolean = false,
     enabled: Boolean = true,
     minHeight: androidx.compose.ui.unit.Dp = 48.dp,
+    iconOnly: Boolean = false,
     onClick: () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
-    // 优化53：激活态（已收藏等）实心主色+✓，与全内页选中语言一致；
-    // 未激活不透明容器底（旧半透明玻璃底在滚动时透出下层）。
-    Row(
-        modifier.heightIn(min = minHeight)
-            .yzPressScale(interaction, .97f)
-            .clip(detailSlimBow)
-            .background(if (active)
-                MaterialTheme.colorScheme.primary
-                else MaterialTheme.colorScheme.surfaceContainerHigh)
-            .border(1.dp, if (active) MaterialTheme.colorScheme.primary
-                else MaterialTheme.colorScheme.outlineVariant, detailSlimBow)
-            .semantics { this.selected = active }
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                enabled = enabled,
-                role = Role.Button,
-                onClickLabel = label,
-                onClick = onClick,
+    val colors = MaterialTheme.colorScheme
+    val tint = when {
+        !enabled -> colors.onSurfaceVariant.copy(alpha = .45f)
+        active -> colors.onPrimary
+        else -> colors.onSurfaceVariant
+    }
+    // 九门式次级键：图标+小字标签同键（旧纯图标透明无底，
+    // 收藏/找片源/全部资料靠猜）；液态玻璃底与播放胶囊同行
+    // 层级分明，激活态玻璃金+✓。iconOnly 名保留兼容调用方，
+    // 实际恒带标签。
+    val base = modifier.heightIn(min = minHeight)
+        .yzPressScale(interaction, .97f)
+        .then(
+            if (active) Modifier.yzLiquidGlass(
+                colors, detailSlimBow, selected = true)
+            else Modifier.yzLiquidGlass(colors, detailSlimBow))
+        .semantics { this.selected = active }
+        .clickable(
+            interactionSource = interaction,
+            indication = null,
+            enabled = enabled,
+            role = Role.Button,
+            onClickLabel = label,
+            onClick = onClick,
+        )
+    if (iconOnly) {
+        Column(
+            base.padding(horizontal = 4.dp, vertical = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    appGlyph(glyph), contentDescription = null,
+                    modifier = Modifier.size(22.dp), tint = tint,
+                )
+                if (active) Icon(
+                    appGlyph("check"), contentDescription = null,
+                    modifier = Modifier.size(13.dp), tint = tint,
+                )
+            }
+            Text(
+                label, fontSize = 10.sp, lineHeight = 12.sp,
+                fontWeight = if (active) FontWeight.Bold
+                    else FontWeight.Medium,
+                color = tint, maxLines = 1, softWrap = false,
             )
-            .padding(horizontal = 10.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center,
-    ) {
-        Icon(
-            appGlyph(glyph),
-            contentDescription = null,
-            modifier = Modifier.size(18.dp),
-            tint = when {
-                !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .45f)
-                active -> MaterialTheme.colorScheme.onPrimary
-                else -> MaterialTheme.colorScheme.onSurfaceVariant
-            },
-        )
-        if (active) {
-            Spacer(Modifier.width(4.dp))
-            Icon(appGlyph("check"), contentDescription = null,
-                modifier = Modifier.size(16.dp),
-                tint = MaterialTheme.colorScheme.onPrimary)
         }
-        Spacer(Modifier.width(6.dp))
-        Text(
-            label,
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-            color = when {
-                !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .45f)
-                active -> MaterialTheme.colorScheme.onPrimary
-                else -> MaterialTheme.colorScheme.onSurfaceVariant
-            },
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+    } else {
+        Row(
+            base.padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            Icon(
+                appGlyph(glyph), contentDescription = null,
+                modifier = Modifier.size(18.dp), tint = tint,
+            )
+            if (active) {
+                Spacer(Modifier.width(4.dp))
+                Icon(appGlyph("check"), contentDescription = null,
+                    modifier = Modifier.size(16.dp), tint = tint)
+            }
+            Spacer(Modifier.width(6.dp))
+            Text(
+                label,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = if (active) FontWeight.SemiBold
+                    else FontWeight.Medium,
+                color = tint, maxLines = 1, softWrap = false,
+            )
+        }
     }
 }
 
@@ -1280,665 +1515,6 @@ private fun DetailNoPlayState(
                 )
                 Spacer(Modifier.width(8.dp))
                 Text("找其他片源")
-            }
-        }
-    }
-}
-
-private val compactEpisodeName =
-    Regex("""^(?:第\s*)?([0-9]{1,4})(?:\s*[集期话])?$""")
-
-/**
- * 原始索引是唯一播放依据。
- * 倒序只改变分段和段内索引的展示顺序。
- */
-@Composable
-private fun DetailEpisodeSection(
-    // 36：oneRow=页内只露一行选集+全部选集按键；false=选集页全量。
-    oneRow: Boolean = false,
-    onOpenSources: (() -> Unit)? = null,
-    onOpenAllEpisodes: (() -> Unit)? = null,
-    groups: List<PlayGroup>,
-    selectedGroup: Int,
-    // 优化04：null=本线路不亮任何一集（正在播放集在其他线路）。
-    selectedEpisode: Int?,
-    selectedTag: String?,
-    locatorPrefix: String? = null,
-    progressText: String,
-    onSelectGroup: (Int) -> Unit,
-    onPick: (Int) -> Unit,
-    onReload: () -> Unit,
-    canSearch: Boolean,
-    onFindSource: () -> Unit,
-) {
-    val episodes = groups.getOrNull(selectedGroup)?.episodes.orEmpty()
-    val total = episodes.size
-
-    val hasPlayable = remember(episodes) {
-        episodes.any { it.url.isNotBlank() }
-    }
-
-    val selectedIndex = selectedEpisode?.takeIf {
-        it in episodes.indices && episodes[it].url.isNotBlank()
-    }
-
-    val initialSegment = EpisodeLayoutRules.segmentOf(selectedIndex ?: 0)
-    val firstSegment = EpisodeLayoutRules.segmentOf(0)
-    val lastSegment = EpisodeLayoutRules.segmentOf(
-        (total - 1).coerceAtLeast(0),
-    )
-
-    var descending by rememberSaveable {
-        mutableStateOf(false)
-    }
-
-    // 22轮2：分段默认跟随播放集，但用户手动翻段后不再被自动下一集
-    // 拽回（旧版 segment 以 selectedEpisode 为 key，换集即重置手动位置）；
-    // 点定位行恢复跟随。展开态同理不以 selectedEpisode 为 key。
-    var segmentManual by rememberSaveable(selectedGroup, total) {
-        mutableStateOf(false)
-    }
-    var segment by rememberSaveable(selectedGroup, total) {
-        mutableIntStateOf(initialSegment)
-    }
-    LaunchedEffect(selectedIndex, segmentManual) {
-        if (!segmentManual && selectedIndex != null) {
-            segment = EpisodeLayoutRules.segmentOf(selectedIndex)
-        }
-    }
-
-    val effectiveSegment = segment.coerceIn(firstSegment, lastSegment)
-
-    // 34：选集行右侧列表图标原为纯装饰、点击无反应。现接真实动作：
-    // 在网格/列表两种选集排版间切换（默认仍按集名形态自动判定）。
-    val autoRows = remember(episodes, total) {
-        val names = episodes.map { it.name.trim() }
-        total > 1 && (
-            EpisodeLayoutRules.useRows(names) ||
-                names.any { name ->
-                    name.isNotBlank() &&
-                        compactEpisodeName.matchEntire(name) == null
-                }
-            )
-    }
-    var rowOverride by rememberSaveable(selectedGroup, total) {
-        mutableStateOf<Boolean?>(null)
-    }
-    val effectiveRows = rowOverride ?: autoRows
-
-    Column(Modifier.fillMaxWidth()) {
-        if (oneRow) {
-            // 36：播放源区——横滑快速选 + 列表图标开面板（面板单纯选源）。
-            DetailSectionTitle(
-                "播放源", "list", compact = true,
-                actionLabel = "打开播放源面板",
-                onAction = onOpenSources,
-            )
-            if (groups.isNotEmpty()) {
-                PlayerSourceRow(groups, selectedGroup, onSelectGroup)
-            }
-        }
-        DetailSectionTitle(
-            "选集 · 共 $total 集",
-            if (oneRow) null else if (effectiveRows) "grid" else "list",
-            compact = true,
-            actionLabel = if (effectiveRows) "切换为网格选集" else "切换为列表选集",
-            onAction = if (oneRow) null else ({ rowOverride = !effectiveRows }),
-        )
-
-        if (!oneRow && groups.size > 1) {
-            PlayerSourceRow(groups, selectedGroup, onSelectGroup)
-        }
-
-        if (episodes.isEmpty()) {
-            DetailNoPlayState(
-                title = "这条线路没有剧集",
-                message = if (groups.size > 1) {
-                    "换一条播放线路，或重新加载详情。"
-                } else {
-                    "当前线路没有返回剧集信息。"
-                },
-                onReload = onReload,
-                canSearch = canSearch,
-                onFindSource = onFindSource,
-            )
-        } else {
-            val range = remember(total, effectiveSegment) {
-                EpisodeLayoutRules.segmentRange(total, effectiveSegment)
-            }
-
-            val orderedIndices = remember(range, descending, total) {
-                val indices = range.filter { it in 0 until total }
-                if (descending) indices.reversed() else indices
-            }
-
-            val useRows = effectiveRows
-
-            BoxWithConstraints(
-                Modifier.fillMaxWidth()
-                    .padding(horizontal = dev.yingzhou.app.ui.YzSpace.page),
-            ) {
-                val fontScale = LocalDensity.current.fontScale
-                    .coerceIn(1f, 2f)
-                // 35：选集格子紧凑小巧多列（旧 48dp/6 列占大半屏），
-                // 38dp 基宽 + 6dp 间距，常规屏 8 列；字号放大时自动减列。
-                val cellWidth = 38f * fontScale
-                val columns = (
-                    (maxWidth.value + 8f) / (cellWidth + 8f)
-                    ).toInt().coerceIn(1, 8)
-
-                // 紧凑选集：行式先露 5 行、网格先露 2 行，展开看全段。
-                // 36：页内选集只展示一行（行式露 1 条），全量进选集页。
-                val previewLimit = if (oneRow) {
-                    if (useRows) 1 else columns
-                } else if (useRows) 5 else columns * 2
-                val selectedOffset = selectedIndex?.let {
-                    orderedIndices.indexOf(it)
-                } ?: -1
-
-                var expanded by rememberSaveable(
-                    selectedGroup,
-                    effectiveSegment,
-                    descending,
-                    previewLimit,
-                    total,
-                ) {
-                    mutableStateOf(selectedOffset >= previewLimit)
-                }
-
-                val visible = remember(
-                    orderedIndices,
-                    expanded,
-                    previewLimit,
-                ) {
-                    if (expanded) orderedIndices
-                    else orderedIndices.take(previewLimit)
-                }
-
-                Column(
-                    Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    if (total > 1 || selectedTag != null) {
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            if (selectedIndex != null) {
-                                val selectedName = episodes[selectedIndex]
-                                    .name.trim().ifBlank {
-                                        "第 ${selectedIndex + 1} 集"
-                                    }
-
-                                val locator = buildList {
-                                    add(locatorPrefix ?: selectedTag ?: "定位")
-                                    add(selectedName)
-                                    if (progressText.isNotBlank()) {
-                                        add(progressText)
-                                    }
-                                }.joinToString(" · ")
-
-                                TextButton(
-                                    onClick = {
-                                        segmentManual = false
-                                        segment = EpisodeLayoutRules
-                                            .segmentOf(selectedIndex)
-                                        expanded = true
-                                    },
-                                    modifier = Modifier.weight(1f)
-                                        .heightIn(min = 48.dp),
-                                    contentPadding = PaddingValues(
-                                        horizontal = 4.dp,
-                                        vertical = 4.dp,
-                                    ),
-                                ) {
-                                    Text(
-                                        locator,
-                                        modifier = Modifier.fillMaxWidth(),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        style = MaterialTheme.typography
-                                            .labelLarge,
-                                        fontWeight = FontWeight.SemiBold,
-                                    )
-                                }
-                            } else {
-                                Spacer(Modifier.weight(1f))
-                            }
-
-                            if (total > 1) {
-                                TextButton(
-                                    onClick = {
-                                        segmentManual = true
-                                        descending = !descending
-                                        segment = if (descending) {
-                                            lastSegment
-                                        } else {
-                                            firstSegment
-                                        }
-                                    },
-                                    modifier = Modifier.heightIn(min = 48.dp),
-                                    contentPadding = PaddingValues(
-                                        horizontal = 10.dp,
-                                        vertical = 4.dp,
-                                    ),
-                                ) {
-                                    Text(if (descending) "倒序" else "正序")
-                                    Spacer(Modifier.width(4.dp))
-                                    Icon(
-                                        appGlyph("expand"),
-                                        contentDescription = if (descending) {
-                                            "切换为正序"
-                                        } else {
-                                            "切换为倒序"
-                                        },
-                                        modifier = Modifier.size(16.dp)
-                                            .rotate(
-                                                if (descending) 180f else 0f,
-                                            ),
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    if (!oneRow && lastSegment > firstSegment) {
-                        DetailSegmentSelector(
-                            total = total,
-                            firstSegment = firstSegment,
-                            lastSegment = lastSegment,
-                            selectedSegment = effectiveSegment,
-                            descending = descending,
-                            onSelect = { segmentManual = true; segment = it },
-                        )
-                    }
-
-                    when {
-                        total == 1 -> {
-                            val episode = episodes.first()
-                            DetailEpisodeChoice(
-                                name = episode.name.trim().ifBlank {
-                                    "正片"
-                                },
-                                originalIndex = 0,
-                                active = selectedIndex == 0,
-                                enabled = episode.url.isNotBlank(),
-                                tag = selectedTag,
-                                compact = false,
-                                modifier = Modifier.widthIn(
-                                    min = 120.dp,
-                                    max = 280.dp,
-                                ),
-                                onClick = { onPick(0) },
-                            )
-                        }
-
-                        useRows -> {
-                            visible.forEach { index ->
-                                key(index) {
-                                    val episode = episodes[index]
-                                    DetailEpisodeChoice(
-                                        name = episode.name.trim().ifBlank {
-                                            "第 ${index + 1} 集"
-                                        },
-                                        originalIndex = index,
-                                        active = index == selectedIndex,
-                                        enabled = episode.url.isNotBlank(),
-                                        tag = selectedTag,
-                                        compact = false,
-                                        modifier = Modifier.fillMaxWidth(),
-                                        onClick = { onPick(index) },
-                                    )
-                                }
-                            }
-                        }
-
-                        else -> {
-                            visible.chunked(columns).forEach { rowEpisodes ->
-                                Row(
-                                    Modifier.fillMaxWidth(),
-                                    horizontalArrangement =
-                                        Arrangement.spacedBy(8.dp),
-                                ) {
-                                    rowEpisodes.forEach { index ->
-                                        key(index) {
-                                            val episode = episodes[index]
-                                            val name = episode.name
-                                                .trim()
-                                                .ifBlank {
-                                                    (index + 1).toString()
-                                                }
-
-                                            DetailEpisodeChoice(
-                                                name = name,
-                                                originalIndex = index,
-                                                active = index == selectedIndex,
-                                                enabled = episode.url.isNotBlank(),
-                                                tag = selectedTag,
-                                                compact = true,
-                                                modifier = Modifier.weight(1f),
-                                                onClick = { onPick(index) },
-                                            )
-                                        }
-                                    }
-
-                                    repeat(columns - rowEpisodes.size) {
-                                        Spacer(Modifier.weight(1f))
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    if (oneRow && total > 1) {
-                        val allInteraction = remember { MutableInteractionSource() }
-                        TextButton(
-                            onClick = { onOpenAllEpisodes?.invoke() },
-                            interactionSource = allInteraction,
-                            modifier = Modifier.fillMaxWidth()
-                                .yzPressScale(allInteraction, .985f)
-                                .heightIn(min = 48.dp),
-                            shape = detailSlimBow,
-                        ) {
-                            Text("全部选集 · 共 $total 集")
-                            Spacer(Modifier.width(4.dp))
-                            Icon(appGlyph("expand"), contentDescription = null,
-                                modifier = Modifier.size(16.dp).rotate(-90f))
-                        }
-                    } else if (orderedIndices.size > previewLimit) {
-                        val expandInteraction = remember { MutableInteractionSource() }
-                        TextButton(
-                            onClick = { expanded = !expanded },
-                            interactionSource = expandInteraction,
-                            modifier = Modifier.fillMaxWidth()
-                                .yzPressScale(expandInteraction, .985f)
-                                .heightIn(min = 48.dp),
-                            shape = detailSlimBow,
-                        ) {
-                            Text(
-                                if (expanded) {
-                                    "收起选集"
-                                } else {
-                                    "展开本段全部 ${orderedIndices.size} 集"
-                                },
-                            )
-                            Spacer(Modifier.width(4.dp))
-                            Icon(
-                                appGlyph("expand"),
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                                    .rotate(if (expanded) 180f else 0f),
-                            )
-                        }
-                    }
-                }
-            }
-
-            if (!hasPlayable) {
-                DetailNoPlayState(
-                    title = "当前线路暂无可播地址",
-                    message = if (groups.size > 1) {
-                        "可以切换其他线路，或重新加载详情。"
-                    } else {
-                        "可以重新加载详情，或查找其他片源。"
-                    },
-                    onReload = onReload,
-                    canSearch = canSearch,
-                    onFindSource = onFindSource,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun DetailSegmentSelector(
-    total: Int,
-    firstSegment: Int,
-    lastSegment: Int,
-    selectedSegment: Int,
-    descending: Boolean,
-    onSelect: (Int) -> Unit,
-) {
-    val segments = remember(firstSegment, lastSegment, descending) {
-        val values = (firstSegment..lastSegment).toList()
-        if (descending) values.reversed() else values
-    }
-
-    val target = segments.indexOf(selectedSegment).coerceAtLeast(0)
-    val rowState = rememberLazyListState(
-        initialFirstVisibleItemIndex = target,
-    )
-
-    LaunchedEffect(selectedSegment, descending, total) {
-        if (target in segments.indices) {
-            val info = rowState.layoutInfo
-            val visible = info.visibleItemsInfo.firstOrNull {
-                it.index == target
-            }
-            if (visible == null ||
-                visible.offset < info.viewportStartOffset ||
-                visible.offset + visible.size > info.viewportEndOffset
-            ) {
-                rowState.scrollToItem(target)
-            }
-        }
-    }
-
-    LazyRow(
-        state = rowState,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        items(
-            items = segments,
-            key = { it },
-            contentType = { "episode-segment" },
-        ) { value ->
-            val range = EpisodeLayoutRules.segmentRange(total, value)
-            if (!range.isEmpty()) {
-                val active = value == selectedSegment
-
-                val label = if (descending) {
-                    "${range.last + 1}–${range.first + 1}"
-                } else {
-                    "${range.first + 1}–${range.last + 1}"
-                }
-
-                // 优化53：分段次选中实心主色（与播放页分段同语言），
-                // 未选不透明底，视觉高即触控高 48（旧 38）。
-                Box(
-                    Modifier.heightIn(min = 48.dp)
-                        .clip(detailCellBow)
-                        .background(
-                            if (active) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.surfaceContainerHigh
-                            },
-                        )
-                        .border(1.dp, if (active)
-                            MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.outlineVariant,
-                            detailCellBow)
-                        .semantics { this.selected = active }
-                        .yzPressable(
-                            onClick = { onSelect(value) },
-                            onClickLabel = "查看第 $label 集",
-                            pressedScale = .94f,
-                        )
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        label,
-                        fontFamily = FontFamily.Monospace,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = if (active) {
-                            FontWeight.Bold
-                        } else {
-                            FontWeight.Medium
-                        },
-                        color = if (active) {
-                            MaterialTheme.colorScheme.onPrimary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun DetailEpisodeChoice(
-    name: String,
-    originalIndex: Int,
-    active: Boolean,
-    enabled: Boolean,
-    tag: String?,
-    compact: Boolean,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-) {
-    val selected = active && enabled
-    // 优化53：与播放页集格同一语言——选中实心主色+✓徽标，
-    // 未选不透明容器底（旧 18% 浅底+描边+圆点与播放页两套画法，
-    // 且半透明底在弹层滑动时透出下层重影）。
-    val foreground = when {
-        selected -> MaterialTheme.colorScheme.onPrimary
-        !enabled -> MaterialTheme.colorScheme.outline
-        else -> MaterialTheme.colorScheme.onSurface
-    }
-
-    val label = if (compact) {
-        compactEpisodeName.matchEntire(name)
-            ?.groupValues?.getOrNull(1)
-            ?: name
-    } else {
-        name
-    }
-
-    val stateLabel = when {
-        !enabled -> "不可播"
-        selected && !tag.isNullOrBlank() -> tag
-        else -> ""
-    }
-
-    val spokenName = name.ifBlank { "第 ${originalIndex + 1} 集" }
-
-    Box(
-        modifier.heightIn(min = if (compact) 48.dp else 56.dp)
-            .clip(detailCellBow)
-            .background(
-                if (selected) MaterialTheme.colorScheme.primary
-                else if (!enabled) MaterialTheme.colorScheme.surfaceVariant
-                else MaterialTheme.colorScheme.surfaceContainerHigh)
-            .border(1.dp, if (selected)
-                MaterialTheme.colorScheme.primary
-                else MaterialTheme.colorScheme.outlineVariant,
-                detailCellBow)
-            .semantics(mergeDescendants = true) {
-                this.selected = selected
-                contentDescription = listOf(spokenName, stateLabel)
-                    .filter { it.isNotBlank() }
-                    .joinToString("，")
-            }
-            .yzPressable(
-                onClick = onClick,
-                enabled = enabled,
-                onClickLabel = "播放 $spokenName",
-                pressedScale = if (compact) .92f else .985f,
-                haptic = true,
-            )
-            .padding(
-                horizontal = if (compact) 3.dp else 10.dp,
-                vertical = if (compact) 4.dp else 6.dp,
-            ),
-        contentAlignment = if (compact) {
-            Alignment.Center
-        } else {
-            Alignment.CenterStart
-        },
-    ) {
-        if (compact) {
-            // 窄格集号永不省略：210 集+ 时「210 播放中」同行必截断，
-            // 状态标记改右上 ✓ 徽标（无障碍文案仍带 stateLabel），
-            // 集号按位数微缩字号且不走省略号。
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(3.dp),
-            ) {
-                Text(
-                    label,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = when {
-                        label.length <= 3 -> 15.sp
-                        label.length == 4 -> 13.sp
-                        else -> 11.sp
-                    },
-                    fontWeight = if (selected) {
-                        FontWeight.Bold
-                    } else {
-                        FontWeight.SemiBold
-                    },
-                    color = foreground,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Clip,
-                )
-            }
-            if (selected) Box(
-                Modifier.align(Alignment.TopEnd).padding(3.dp)
-                    .size(16.dp).clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.onPrimary),
-                contentAlignment = Alignment.Center) {
-                Icon(appGlyph("check"), null, Modifier.size(11.dp),
-                    tint = MaterialTheme.colorScheme.primary)
-            }
-        } else {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                // 编号索引徽标：行式选集靠等宽序号扫读，不靠标题猜集数。
-                Text(
-                    String.format(java.util.Locale.ROOT, "%02d", originalIndex + 1),
-                    fontFamily = FontFamily.Monospace, fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = if (selected) MaterialTheme.colorScheme.primary
-                        else foreground,
-                    modifier = Modifier.clip(detailCellBow)
-                        .background(
-                            if (selected) MaterialTheme.colorScheme.onPrimary
-                            else MaterialTheme.colorScheme.surfaceContainerHigh)
-                        .padding(horizontal = 7.dp, vertical = 3.dp),
-                    maxLines = 1,
-                )
-                Text(
-                    label,
-                    modifier = Modifier.weight(1f, fill = false),
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = if (selected) {
-                        FontWeight.SemiBold
-                    } else {
-                        FontWeight.Medium
-                    },
-                    color = foreground,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-
-                if (stateLabel.isNotBlank()) {
-                    Text(
-                        if (selected) "✓ $stateLabel" else stateLabel,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = foreground,
-                        maxLines = 1,
-                    )
-                }
             }
         }
     }
@@ -1995,45 +1571,89 @@ private fun DetailSourceSheet(
     }
 }
 
-/** 36：全部选集页（底部大面板）——分组段+全部网格，复用选集全量模式。 */
+/**
+ * 全部选集弹层（优化58 路3 统一）：与播放页选集弹层同一
+ * PlayerEpisodePanel + 同一竖屏高占比（85%），不再自维护第二套
+ * 分段/网格/行实现。详情语义经 statusLabel/resume* 传入：
+ * 当前集标记认 syncDisplay（播放中/续播/下一集），不冒充正在播放；
+ * 浏览其他线路点集直接播该线路该集并同步选中线路。
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DetailAllEpisodesSheet(
     groups: List<PlayGroup>, selectedGroup: Int, selectedEpisode: Int?,
-    selectedTag: String?, locatorPrefix: String? = null, progressText: String,
-    onSelectGroup: (Int) -> Unit, onPick: (Int) -> Unit,
+    selectedTag: String?, progressText: String,
+    title: String, posterUrl: String,
+    detail: dev.yingzhou.app.recommendation.EnrichedTitleDetail =
+        dev.yingzhou.app.recommendation.EnrichedTitleDetail(),
+    tmdbEpisodeInfos: TmdbEpisodeInfos = TmdbEpisodeInfos(),
+    resumeEpisode: Int?, resumeFraction: Float?,
+    onPick: (Int, Int) -> Unit,
     onReload: () -> Unit, canSearch: Boolean, onFindSource: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    // 优化53：走共享 YzBottomSheet 不透明面（旧裸 ModalBottomSheet
-    // 无 containerColor，自定义主题下透底与下层选集叠影）。
-    dev.yingzhou.app.ui.YzBottomSheet(onDismissRequest = onDismiss) {
-        Column(Modifier.fillMaxWidth().fillMaxHeight(.92f)) {
-            Row(Modifier.fillMaxWidth().padding(
-                start = dev.yingzhou.app.ui.YzSpace.page, end = 4.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Text("全部选集 · EPISODES", style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                val closeInteraction = remember { MutableInteractionSource() }
-                IconButton(onClick = onDismiss, interactionSource = closeInteraction,
-                    modifier = Modifier.size(48.dp).yzPressScale(closeInteraction, .9f)) {
-                    Icon(appGlyph("close"), contentDescription = "关闭选集")
-                }
-            }
-            LazyColumn(Modifier.weight(1f).navigationBarsPadding(),
-                contentPadding = PaddingValues(bottom = 24.dp)) {
-                item(key = "all-episodes", contentType = "all-episodes") {
-                    DetailEpisodeSection(
-                        groups = groups, selectedGroup = selectedGroup,
-                        selectedEpisode = selectedEpisode,
-                        selectedTag = selectedTag, locatorPrefix = locatorPrefix,
-                        progressText = progressText,
-                        onSelectGroup = onSelectGroup, onPick = onPick,
-                        onReload = onReload, canSearch = canSearch,
-                        onFindSource = onFindSource,
-                    )
-                }
-            }
-        }
+    // 与播放选集同一宿主：竖屏底部弹层可拖拽、横屏右抽屉。
+    // 单集资料由详情页层传入（与选集卡同一份），不在弹层里重拉。
+    dev.yingzhou.app.ui.player.EpisodeSheetHost(onDismiss = onDismiss) {
+            dev.yingzhou.app.ui.player.PlayerEpisodePanel(
+                groups = groups,
+                selectedGroup = selectedGroup,
+                selectedEpisode = selectedEpisode ?: -1,
+                onSelect = onPick,
+                onClose = onDismiss,
+                modifier = Modifier.fillMaxSize(),
+                title = title,
+                posterUrl = posterUrl,
+                episodeInfos = tmdbEpisodeInfos.infos,
+                episodeInfoNote = tmdbEpisodeInfos.note,
+                statusLabel = selectedTag,
+                resumeEpisode = resumeEpisode,
+                resumeFraction = resumeFraction,
+                statusDetail = progressText,
+                onReload = onReload,
+                onFindSource = if (canSearch) onFindSource else null,
+            )
+    }
+}
+
+
+/** TMDB 资料段：分级/状态/下一集/观看渠道（设置地区）/关键词，液态玻璃小卡。 */
+@Composable
+private fun DetailTmdbFactsSection(
+    detail: dev.yingzhou.app.recommendation.EnrichedTitleDetail,
+) {
+    Column(
+        Modifier.fillMaxWidth().padding(
+            horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 6.dp)
+            .yzLiquidGlass(
+                MaterialTheme.colorScheme,
+                androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text("TMDB 资料", style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold)
+        if (detail.certification.isNotBlank())
+            Text("分级 · ${detail.certification}",
+                style = MaterialTheme.typography.bodySmall)
+        if (detail.statusText.isNotBlank())
+            Text("状态 · ${detail.statusText}",
+                style = MaterialTheme.typography.bodySmall)
+        if (detail.nextEpisodeAir.isNotBlank())
+            Text("下一集 · ${detail.nextEpisodeAir}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary)
+        if (detail.watchProviders.isNotEmpty())
+            Text("观看渠道（${detail.watchRegion.ifBlank { "地区" }}）· " +
+                detail.watchProviders.joinToString(" / "),
+                style = MaterialTheme.typography.bodySmall)
+        if (detail.keywords.isNotEmpty())
+            Text("关键词 · " + detail.keywords.joinToString(" · "),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (detail.imdbId.isNotBlank())
+            Text("IMDb · ${detail.imdbId}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

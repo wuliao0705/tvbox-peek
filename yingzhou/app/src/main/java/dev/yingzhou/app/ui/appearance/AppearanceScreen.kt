@@ -39,15 +39,15 @@ private fun percent(value: Float) = "${(value * 100).roundToInt()}%"
 /**
  * 外观设置分组（优化14）：「显示与阅读」子页已拆掉，日夜/强调色/玻璃/
  * 字号/盲开全部上顶层外观页按心智分组一拨即变，不再钻子页猜位置。
- * Wallpaper display is disabled app-wide; stored config retained, no UI.
+ * 壁纸在独立页 WallpaperSection 真接线（选图/开关/效果滑杆）。
  */
-private class AppearanceSaver(
+internal class AppearanceSaver(
     val state: AppearanceState,
     val save: ((AppearanceState) -> AppearanceState) -> Unit,
 )
 
 @Composable
-private fun rememberAppearanceSaver(snack: SnackbarHostState): AppearanceSaver {
+internal fun rememberAppearanceSaver(snack: SnackbarHostState): AppearanceSaver {
     val context = LocalContext.current
     val store = remember(context) { AppearanceStore.get(context) }
     val state by store.state.collectAsState()
@@ -76,8 +76,7 @@ internal fun AppearanceThemeSection(snack: SnackbarHostState) {
                 StudioSwitch(modes.map { it.second }, mode) { index ->
                     save { it.copy(themeMode = modes[index].first) }
                 }
-                StudioNote("跟随系统自动切换，也可以固定浅色/深色，或选「定时」在 19:00–07:00 自动深色。" +
-                    "切换时主题浅/深配色、强调色、液态玻璃底栏、状态栏与导航栏、阅读日夜预设同步适配。")
+StudioNote("定时为 19:00–07:00 自动深色，阅读与底栏同步适配。")
             }
             DisplayRow(1, "强调色", AppearanceState.ACCENT_OPTIONS
                 .firstOrNull { it.first == state.accent }?.second ?: "跟随主题",
@@ -91,7 +90,7 @@ internal fun AppearanceThemeSection(snack: SnackbarHostState) {
                         }
                     }
                 }
-                StudioNote("强调色覆盖按钮、选中态与底栏高亮，主题其余配色保留。")
+                StudioNote("覆盖按钮、选中态与底栏高亮。")
             }
     }
 }
@@ -119,11 +118,11 @@ internal fun AppearanceDisplaySection(snack: SnackbarHostState) {
                         dev.yingzhou.app.ui.YzShape.prowControl)
                     .toggleable(value = state.glassEnabled, role = Role.Switch,
                         onValueChange = { enabled -> tapHaptic(); save { it.copy(glassEnabled = enabled) } })
-                    .heightIn(min = 70.dp)
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                    .heightIn(min = 56.dp)
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("液态玻璃效果", style = MaterialTheme.typography.bodyLarge,
+                        Text("液态玻璃效果", style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
                         Text("关闭后底栏退回实色，低端机更流畅",
                             style = MaterialTheme.typography.bodySmall,
@@ -159,7 +158,7 @@ internal fun AppearanceDisplaySection(snack: SnackbarHostState) {
                         dev.yingzhou.app.ui.LocalThemeDark.current,
                         colors.primary, colors.outlineVariant),
                         dev.yingzhou.app.ui.YzShape.prowControl)
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     dev.yingzhou.app.ui.YzWakeMark(height = 22.dp)
@@ -187,11 +186,11 @@ internal fun AppearanceDisplaySection(snack: SnackbarHostState) {
                     .toggleable(value = state.blindRatingEnabled, role = Role.Switch,
                         onValueChange = { enabled -> tapHaptic()
                             save { it.copy(blindRatingEnabled = enabled) } })
-                    .heightIn(min = 70.dp)
+                    .heightIn(min = 56.dp)
                     .padding(horizontal = 14.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("评分盲开 / 防剧透", style = MaterialTheme.typography.bodyLarge,
+                        Text("评分盲开 / 防剧透", style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Medium, color = colors.onSurface)
                         Text("不被分数带偏、不被简介剧透，想看再点开",
                             style = MaterialTheme.typography.bodySmall,
@@ -213,8 +212,7 @@ internal fun AppearanceDisplaySection(snack: SnackbarHostState) {
                     Spacer(Modifier.width(10.dp))
                     YzSwitch(checked = state.blindRatingEnabled, onCheckedChange = null)
                 }
-                StudioNote("开启后详情页评分舱与简介各蒙一层雾面遮罩，分别点按揭示，" +
-                    "揭示后可重新遮住；标题区紧凑分与相关推荐分同样不露。默认关闭。")
+StudioNote("评分与简介先蒙住，点按揭示，可重新遮住。")
             }
     }
 }
@@ -225,17 +223,17 @@ internal fun AppearanceDisplaySection(snack: SnackbarHostState) {
  * 分段/滑杆被挤窄）。四组同形，滚动中靠编号知道自己在哪一组。
  */
 @Composable
-private fun DisplayRow(index: Int, title: String, summary: String,
+internal fun DisplayRow(index: Int, title: String, summary: String,
     icon: androidx.compose.ui.graphics.vector.ImageVector, content: @Composable ColumnScope.() -> Unit) {
     val colors = MaterialTheme.colorScheme
     val dark = dev.yingzhou.app.ui.LocalThemeDark.current
     Column(Modifier.fillMaxWidth().yzGlassCard()
-        .padding(horizontal = dev.yingzhou.app.ui.YzSpace.cardPadding, vertical = 16.dp)) {
+        .padding(horizontal = dev.yingzhou.app.ui.YzSpace.cardPadding, vertical = 9.dp)) {
         Row(Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             // 图标座：船头形 + 主色渐变面 + 玻璃光泽 + 渐变描边，与全 App 座同源。
-            Box(Modifier.size(46.dp)
+            Box(Modifier.size(34.dp)
                 .shadow(dev.yingzhou.app.ui.YzElevation.selected,
                     dev.yingzhou.app.ui.YzShape.prowControl, clip = false,
                     ambientColor = colors.primary.copy(alpha = dev.yingzhou.app.ui.YzAlpha.glow),
@@ -254,19 +252,20 @@ private fun DisplayRow(index: Int, title: String, summary: String,
                 Row(verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     dev.yingzhou.app.ui.YzIndexBadge(index + 1)
-                    Text(title, style = MaterialTheme.typography.titleMedium,
+                    Text(title, style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Bold, color = colors.onSurface,
                         maxLines = 1, modifier = Modifier.semantics { heading() })
                 }
                 Text(summary, style = MaterialTheme.typography.bodySmall,
-                    color = colors.onSurfaceVariant, maxLines = 2)
+                    color = colors.onSurfaceVariant, maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             }
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(6.dp))
         dev.yingzhou.app.ui.YzHairline()
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(7.dp))
         Column(Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
+            verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
     }
 }
 
@@ -301,7 +300,7 @@ private fun AccentSwatch(key: String, label: String, selected: Boolean, onClick:
             indication = androidx.compose.material3.ripple(), role = Role.Button,
             onClick = { tapHaptic(); onClick() })
         .semantics { this.selected = selected }
-        .padding(start = 12.dp, end = 14.dp, top = 8.dp, bottom = 8.dp),
+        .padding(start = 10.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         // 色点带白描边环：浅色点在浅玻璃面上也立得住。
@@ -313,9 +312,126 @@ private fun AccentSwatch(key: String, label: String, selected: Boolean, onClick:
             if (selected) Icon(dev.yingzhou.app.ui.appGlyph("check"), null,
                 Modifier.size(11.dp), tint = Color.White)
         }
-        Text(label, style = MaterialTheme.typography.labelLarge,
+        Text(label, style = MaterialTheme.typography.labelMedium,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
             color = if (selected) colors.onPrimary else colors.onSurfaceVariant,
             maxLines = 1)
+    }
+}
+
+/** 底部导航栏设计（哥哥 2026-12-26）：样式/显示/图标/选中效果全真生效。 */
+@Composable
+internal fun AppearanceBottomBarSection(snack: SnackbarHostState) {
+    val saver = rememberAppearanceSaver(snack)
+    val state = saver.state
+    val save = saver.save
+    val styles = listOf("liquid" to "液态玻璃", "frosted" to "磨砂玻璃", "minimal" to "实色极简")
+    val labels = listOf("icon-text" to "图标+文字", "icon" to "仅图标", "text" to "仅文字")
+    val sizes = listOf("small" to "小", "normal" to "中", "large" to "大")
+    Column(verticalArrangement = Arrangement.spacedBy(dev.yingzhou.app.ui.YzSpace.cardGap)) {
+        DisplayRow(0, "底栏样式", styles.firstOrNull { it.first == state.bottomBarStyle }?.second ?: "液态玻璃",
+            dev.yingzhou.app.ui.appGlyph("layers")) {
+            StudioSwitch(styles.map { it.second },
+                styles.indexOfFirst { it.first == state.bottomBarStyle }.coerceAtLeast(0)) { i ->
+                save { it.copy(bottomBarStyle = styles[i].first, glassEnabled = styles[i].first != "minimal") }
+            }
+            StudioNote("液态/磨砂为玻璃底栏，实色极简更流畅；选完下方底栏当场变。")
+        }
+        DisplayRow(1, "显示方式", labels.firstOrNull { it.first == state.bottomBarLabelMode }?.second ?: "图标+文字",
+            dev.yingzhou.app.ui.appGlyph("grid")) {
+            StudioSwitch(labels.map { it.second },
+                labels.indexOfFirst { it.first == state.bottomBarLabelMode }.coerceAtLeast(0)) { i ->
+                save { it.copy(bottomBarLabelMode = labels[i].first) }
+            }
+        }
+        DisplayRow(2, "图标大小", sizes.firstOrNull { it.first == state.bottomBarIconSize }?.second ?: "中",
+            dev.yingzhou.app.ui.appGlyph("font-size")) {
+            StudioSwitch(sizes.map { it.second },
+                sizes.indexOfFirst { it.first == state.bottomBarIconSize }.coerceAtLeast(0)) { i ->
+                save { it.copy(bottomBarIconSize = sizes[i].first) }
+            }
+        }
+        DisplayRow(3, "选中效果", if (state.bottomBarSelectedTile) "彩色图标块" else "主色图标",
+            dev.yingzhou.app.ui.appGlyph("palette")) {
+            StudioSwitch(listOf("彩色图标块", "主色图标"),
+                if (state.bottomBarSelectedTile) 0 else 1) { i ->
+                save { it.copy(bottomBarSelectedTile = i == 0) }
+            }
+            StudioNote("主页与设置加中间五键同口径，专区底栏一起生效。")
+        }
+        // 底栏功能启用开关（哥哥 2026-12-26）：中间五键
+        // 逐个启用/停用，停用即摘底栏键（下方底栏当场变），功能与
+        // 数据保留、重新启用即恢复；主页与设置恒在不可停用。
+        val navTabs = dev.yingzhou.app.ui.NavTabs
+        val enabledCount = navTabs.HIDEABLE.count { it !in state.hiddenNav }
+        DisplayRow(4, "底栏功能启用与排序",
+            if (enabledCount == navTabs.HIDEABLE.size) "全部启用 · 七键都在"
+            else "已启用 $enabledCount/${navTabs.HIDEABLE.size} · 停用的不在底栏",
+            dev.yingzhou.app.ui.appGlyph("grid")) {
+            val colors = MaterialTheme.colorScheme
+            val orderedKeys = navTabs.normalizeOrder(state.navOrder)
+            orderedKeys.forEachIndexed { index, key ->
+                val enabled = key !in state.hiddenNav
+                Row(Modifier.fillMaxWidth()
+                    .clip(dev.yingzhou.app.ui.YzShape.prowControl)
+                    .background(dev.yingzhou.app.ui.yzQuietBrush(
+                        colors.surfaceContainerHigh, colors.surfaceContainer))
+                    .border(1.dp, dev.yingzhou.app.ui.yzEdgeBrush(
+                        dev.yingzhou.app.ui.LocalThemeDark.current,
+                        colors.primary, colors.outlineVariant),
+                        dev.yingzhou.app.ui.YzShape.prowControl)
+                    .toggleable(value = enabled, role = Role.Switch,
+                        onValueChange = { on ->
+                            save { it.copy(hiddenNav =
+                                if (on) it.hiddenNav - key else it.hiddenNav + key) }
+                        })
+                    .heightIn(min = 56.dp)
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    dev.yingzhou.app.ui.YzGlassIconTile(
+                        glyph = navTabs.ICONS[key], seed = key, active = enabled)
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(navTabs.LABELS[key].orEmpty(),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (enabled) colors.onSurface
+                                else colors.onSurfaceVariant, maxLines = 1)
+                        Text("中间第 ${index + 1} 位 · " + navTabs.DESCRIPTIONS[key].orEmpty(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant.copy(
+                                alpha = if (enabled) 1f else .65f),
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    }
+                    // 中间键自由排序：40x28 触控座（两座叠满行高），
+                    // 首/末位对应方向禁用置灰，不摆点了没反应的箭头；
+                    // 主页恒首、设置恒尾不在此列。状态只靠开关表达，
+                    // 不再叠启用/停用 pill 与开关重复。
+                    Column {
+                        listOf(-1 to "▲", 1 to "▼").forEach { (delta, glyph) ->
+                            val canMove = index + delta in orderedKeys.indices
+                            Box(Modifier.size(width = 40.dp, height = 28.dp)
+                                .clip(dev.yingzhou.app.ui.YzShape.prowBadge)
+                                .clickable(enabled = canMove, role = Role.Button,
+                                    onClickLabel = navTabs.LABELS[key].orEmpty() +
+                                        if (delta < 0) "上移" else "下移") {
+                                    save { it.copy(navOrder =
+                                        navTabs.move(it.navOrder, key, delta)) }
+                                },
+                                contentAlignment = Alignment.Center) {
+                                Text(glyph, style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = colors.onSurfaceVariant.copy(
+                                        alpha = if (canMove) 1f else .3f))
+                            }
+                        }
+                    }
+                    Spacer(Modifier.width(6.dp))
+                    YzSwitch(checked = enabled, onCheckedChange = null)
+                }
+            }
+            StudioNote("停用只摘底栏键，功能和数据都保留；主页恒在最左、设置恒在最右，中间键点 ▲▼ 自由排序，下方底栏当场变。")
+        }
     }
 }

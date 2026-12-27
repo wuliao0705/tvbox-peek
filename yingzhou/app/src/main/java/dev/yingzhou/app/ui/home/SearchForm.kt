@@ -131,10 +131,10 @@ internal fun PlayerSearchForm(
             val keyword = boundedSearchKeyword(value)
             if (keyword != form.keyword) onChange(form.copy(keyword = keyword))
         }, "片名 / 演员 / 导演",
-            // 大搜索框：高度认搜索规格 searchZoneDp，提交键在框内右端拇指区。
-            Modifier.padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 8.dp)
-                .heightIn(min = dev.yingzhou.app.ui.upgrade20261224.SkeletonWiring
-                    .searchZoneDp().dp),
+            // 紧凑搜索框（定稿预览）：48dp 高，提交键在框内右端拇指区，
+            // 不再用 64dp 大搜索区占首屏。
+            Modifier.padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 6.dp)
+                .heightIn(min = 48.dp),
             onSubmit = {
                 if (canSubmit) {
                     dismissInput()
@@ -148,7 +148,7 @@ internal fun PlayerSearchForm(
             Text(
                 hint,
                 Modifier.fillMaxWidth()
-                    .padding(start = 20.dp, end = 20.dp, bottom = 8.dp),
+                    .padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
                 style = MaterialTheme.typography.bodySmall,
                 color = if (!hasKeyword) {
                     MaterialTheme.colorScheme.error
@@ -181,8 +181,8 @@ internal fun PlayerSearchForm(
                     PlayerSearchScope.ALL ->
                         "搜全部 $searchableCount 个可搜索来源，最全也最慢"
                 } + if (form.quick) " · 仅快速源（$quickCount 个）" else "",
-                Modifier.padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 4.dp),
-                style = MaterialTheme.typography.bodySmall,
+                Modifier.padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 2.dp),
+                style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
 
             if (needsSelection) {
@@ -221,9 +221,9 @@ internal fun PlayerSearchForm(
                 ) {
                     Checkbox(form.quick, null, Modifier.padding(horizontal = 12.dp),
                         enabled = enabled)
-                    Text("仅支持快速搜索的来源",
+                    Text("仅快速源",
                         modifier = Modifier.padding(end = 8.dp, top = 6.dp, bottom = 6.dp),
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodySmall,
                         color = when {
                             !enabled -> MaterialTheme.colorScheme.onSurface
                                 .copy(alpha = dev.yingzhou.app.ui.YzAlpha.disabled)

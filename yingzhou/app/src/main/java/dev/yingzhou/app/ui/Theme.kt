@@ -16,6 +16,7 @@ import dev.yingzhou.app.ui.appearance.AppearanceStore
 import dev.yingzhou.app.ui.appearance.panelLimit
 import dev.yingzhou.app.ui.appearance.LocalPanelAlpha
 import dev.yingzhou.app.ui.appearance.LocalWallpaperActive
+import dev.yingzhou.app.ui.appearance.pageAppearanceAlpha
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
@@ -42,6 +43,10 @@ import kotlinx.coroutines.flow.map
 
 /** Navigation and day/night mode are shared by every destination, including home previews. */
 internal val LocalThemeNavigation = compositionLocalOf { "liquid" }
+/** 底部导航栏设计投影：显示方式/图标大小/选中彩色图标块，GlassBottomBar 消费。 */
+internal data class BottomBarDesign(val labelMode: String = "icon-text",
+    val iconSize: String = "normal", val selectedTile: Boolean = true)
+internal val LocalBottomBarDesign = compositionLocalOf { BottomBarDesign() }
 internal val LocalThemeDark = compositionLocalOf { false }
 
 /**
@@ -59,6 +64,12 @@ private data class ThemeAppearanceInputs(
     val customDark: String,
     val accent: String,
     val glassEnabled: Boolean,
+    val bottomBarLabelMode: String,
+    val bottomBarIconSize: String,
+    val bottomBarSelectedTile: Boolean,
+    // 壁纸开关/路径变化必须触发根重算配色与 LocalWallpaperActive，
+    // 只投影「是否生效」布尔，opacity/blur/scrim 由根表面自己订阅。
+    val wallpaperActive: Boolean,
 )
 
 private fun dev.yingzhou.app.ui.appearance.AppearanceState.toThemeInputs() =
@@ -66,6 +77,9 @@ private fun dev.yingzhou.app.ui.appearance.AppearanceState.toThemeInputs() =
         themeMode = themeMode, palette = palette, fontScale = fontScale,
         bottomBarStyle = bottomBarStyle, customLight = customLight,
         customDark = customDark, accent = accent, glassEnabled = glassEnabled,
+        bottomBarLabelMode = bottomBarLabelMode, bottomBarIconSize = bottomBarIconSize,
+        bottomBarSelectedTile = bottomBarSelectedTile,
+        wallpaperActive = activeWallpaperPath != null,
     )
 
 /** Selected package supplies colors only; personal wallpaper, font and day/night remain user-owned. */
@@ -73,9 +87,9 @@ internal fun yingzhouThemeColorScheme(theme: ThemeManifest?, dark: Boolean,
     wallpaperRequested: Boolean = false,
     fallbackPalette: String = "ocean",
     customColors: Map<String, Long> = emptyMap()): androidx.compose.material3.ColorScheme {
-    // Wallpaper display is disabled app-wide; ignore any wallpaper request so
-    // every page resolves to the solid theme palette.
-    val wallpaper = false
+    // 壁纸生效时表面混向中性玻璃色、墨色按透壁纸下限校验（见下）；
+    // 未启用时原样走主题实色配色。
+    val wallpaper = wallpaperRequested
     // 无活动主题时用外观里保存的基础配色与自定义配色（原只认 ocean，设置不生效）。
     val requested = ThemeColors.apply(
         yingzhouColorScheme(theme?.palette ?: fallbackPalette, dark),
@@ -98,7 +112,11 @@ internal fun yingzhouThemeColorScheme(theme: ThemeManifest?, dark: Boolean,
     // 同时对 surface/variant/background 三种落点都验，chip 与卡片上不掉对比。
     fun inkAll(a: Color, minimum: Double): Color {
         var result = a
-        for (on in listOf(surface, variant, background)) result = ink(result, on, minimum)
+        // 壁纸时次级/强调色也要过透壁纸最坏像素下限（此前只验不透明面，
+        // 浅色壁纸上副题/图标字发灰就是这里漏的）。
+        val landings = if (wallpaper) listOf(surface, variant, background, limit)
+            else listOf(surface, variant, background)
+        for (on in landings) result = ink(result, on, minimum)
         return result
     }
     val secondaryText = inkAll(requested.onSurfaceVariant, YzContrastRules.secondaryMinimum(dark))
@@ -163,7 +181,7 @@ internal fun yingzhouColorScheme(palette: String, dark: Boolean): androidx.compo
         onError = Color(if (dark) 0xFF5F1410 else 0xFFFFFFFF),
         errorContainer = Color(if (dark) 0xFF7A271E else 0xFFF9DEDC),
         onErrorContainer = Color(if (dark) 0xFFFFDAD4 else 0xFF410E0B),
-        scrim = Color(if (dark) 0xFF05070A else 0xFF10151D),
+        scrim = Color(if (dark) 0xFF0A0908 else 0xFF171310),
         background = Color(p.background), onBackground = Color(p.onBackground),
         surface = Color(p.surface), onSurface = Color(p.onSurface),
         surfaceVariant = Color(p.surfaceVariant), onSurfaceVariant = Color(p.onSurfaceVariant),
@@ -256,9 +274,9 @@ fun YingzhouTheme(
     }
     // Selection is read at the app root, so settings/reading never revert to a separate palette.
     // A package's preferred mode does not override the user's automatic/manual day/night setting.
-    // Wallpaper config is retained in the store but never displayed: solid
-    // background on every page, day/night follows the user's setting only.
-    val wallpaper = false
+    // 壁纸真生效：启用且有图时根表面铺图（PageAppearanceSurface），
+    // 配色/字影/面板透明度同步切到透壁纸档；日夜仍只跟用户设置。
+    val wallpaper = appearance.wallpaperActive
     val surfaceDark = dark
     val colors = remember(selected, surfaceDark, wallpaper, appearance.accent,
         appearance.palette, appearance.customLight, appearance.customDark) {
@@ -302,9 +320,15 @@ fun YingzhouTheme(
     CompositionLocalProvider(LocalDensity provides scaledDensity,
         LocalThemeDark provides surfaceDark,
         // 液态玻璃关时底栏退回实色极简样式。
+        // 用户在「底部导航栏」设计里选的样式优先于主题包 navigation，
+        // 否则选了不生效；液态玻璃关时仍退回实色极简。
         LocalThemeNavigation provides (if (appearance.glassEnabled)
-            (selected?.navigation ?: appearance.bottomBarStyle) else "minimal"),
-        LocalPanelAlpha provides 1f,
+            appearance.bottomBarStyle else "minimal"),
+        LocalBottomBarDesign provides BottomBarDesign(
+            appearance.bottomBarLabelMode, appearance.bottomBarIconSize,
+            appearance.bottomBarSelectedTile),
+        // 根层只给默认值，根表面按真壁纸参数覆盖（PageAppearanceSurface）。
+        LocalPanelAlpha provides if (wallpaper) appearance.blockOpacity else 1f,
         LocalWallpaperActive provides wallpaper) {
         CompositionLocalProvider(LocalTextStyle provides type.bodyMedium) {
         // 优化17：shapes 缓存。此前每次主题根重组都新建 Shapes 实例，
@@ -317,7 +341,7 @@ fun YingzhouTheme(
 }
 
 internal fun yingzhouTypography(wallpaperRequested: Boolean, dark: Boolean): Typography {
-    val wallpaper = false // no wallpaper behind text: no legibility shadow
+    val wallpaper = wallpaperRequested // 壁纸在文字之后时加可读性字影
     val base = Typography()
     // Ask Android for sans explicitly instead of inheriting decorative device fonts.
     val family = FontFamily.SansSerif

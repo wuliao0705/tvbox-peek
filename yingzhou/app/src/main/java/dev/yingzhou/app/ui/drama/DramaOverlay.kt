@@ -29,9 +29,10 @@ import dev.yingzhou.app.data.Vod
 import dev.yingzhou.app.player.*
 
 /** 「映舟·夜航」短剧舞台形制：共享 YzShape 船头令牌，信息舱/选集舱/右轨键同母题。 */
-private val dramaBowCard = dev.yingzhou.app.ui.YzShape.prowCard
-private val dramaBowChip = dev.yingzhou.app.ui.YzShape.prowControl
-private val dramaBowDisc = dev.yingzhou.app.ui.YzShape.prowSeat
+// 一种主题：对称圆角12–14（信息舱/选集舱/右轨键同令牌）。
+private val dramaBowCard = RoundedCornerShape(ImportZoneUpgrade.CARD_RADIUS_DP.dp)
+private val dramaBowChip = RoundedCornerShape(ImportZoneUpgrade.CHIP_RADIUS_DP.dp)
+private val dramaBowDisc = androidx.compose.foundation.shape.CircleShape
 
 @Composable
 internal fun BoxScope.DramaOverlay(
@@ -159,7 +160,7 @@ internal fun BoxScope.DramaOverlay(
                             .background(Spark.copy(alpha = .18f))
                             .border(1.dp, Spark.copy(alpha = .35f), dramaBowChip)
                             .padding(horizontal = 10.dp, vertical = 4.dp),
-                        color = Color(0xffffc4b8), style = MaterialTheme.typography.labelMedium,
+                        color = Color(0xffffe3b3), style = MaterialTheme.typography.labelMedium,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (line != null) Text(
                         "EP " + String.format(java.util.Locale.ROOT, "%02d", session.episode + 1) +
@@ -168,14 +169,14 @@ internal fun BoxScope.DramaOverlay(
                         letterSpacing = 1.6.sp, fontWeight = FontWeight.Bold, color = Spark,
                         modifier = Modifier.padding(top = 6.dp))
                     Text(detail?.vodName.orEmpty(), Modifier.padding(vertical = 5.dp), fontWeight = FontWeight.Bold,
-                        fontSize = if (compact) 18.sp else 25.sp,
-                        lineHeight = if (compact) 24.sp else 31.sp,
+                        fontSize = if (compact) DRAMA_PAGE_TITLE_SP.sp else DRAMA_STAGE_TITLE_SP.sp,
+                        lineHeight = if (compact) 22.sp else 26.sp,
                         letterSpacing = (-.3).sp,
                         maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis)
                     val intro = DramaGalleryRules.introAfterTitle(
                         detail?.vodName.orEmpty(), detail?.vodContent.orEmpty())
                     if (!compact && intro.isNotBlank()) Text(intro,
-                        maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = .92f))
+                        maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = .92f))
                     if (state.nextError != null && item != null) TextButton(service::retryNext) { Text("下集加载失败，重试") }
                     if (related.isNotEmpty()) {
                         Text("其他季", color = Pearl, style = MaterialTheme.typography.labelMedium,
@@ -216,7 +217,7 @@ internal fun BoxScope.DramaOverlay(
                             }, // 内页重设53：选中路线实心 Spark + ✓ + 深字。
                                 color = if (selectedRoute) Spark else Color.White.copy(.14f),
                                 contentColor = if (selectedRoute)
-                                    Color(0xff33110c) else Color.White,
+                                    Color(0xff2a1c05) else Color.White,
                                 shape = dramaBowChip,
                                 border = androidx.compose.foundation.BorderStroke(1.dp,
                                     if (selectedRoute) Spark else Color.White.copy(alpha = .18f)),
@@ -235,7 +236,7 @@ internal fun BoxScope.DramaOverlay(
                                         modifier = Modifier.widthIn(max = 180.dp))
                                     if (galleryRoute) Text("图集",
                                         color = if (selectedRoute)
-                                            Color(0xff33110c) else Spark,
+                                            Color(0xff2a1c05) else Spark,
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold,
                                         modifier = Modifier.padding(start = 6.dp)

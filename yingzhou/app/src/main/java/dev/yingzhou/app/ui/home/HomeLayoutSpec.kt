@@ -22,7 +22,23 @@ data class HomeLayoutSpec(
     val fontScale: Float = 1f,
     val borderWidthDp: Float = 0f,
     val detail: HomeDetail = HomeDetail(),
+    /**
+     * 首页形态（主题可定，重置施工路C）：classic=现有货架骨架（旧主题
+     * 缺字段即此值，渲染零变化）；immersive=沉浸大图首页（全屏背景
+     * 大图+标题/徽章/简介/指示点，下接历史观看、全部分类、三列卡片）；
+     * carousel=两侧露边轮播+三列卡片（蓝天白云/轮播三列一类主题）。
+     * 白名单见 [HomeFormRules.FORMS]，未知值在 normalized 回落 classic，
+     * 主题文件路径由 ThemeManifest 严格校验直接拒绝未知值。
+     */
+    val homeForm: String = HomeFormRules.CLASSIC,
+    /** 沉浸形态是否显示历史观看区（仅 immersive 生效；classic 恒不显，守删继续观看口径）。 */
+    val homeShowHistory: Boolean = true,
+    /** 沉浸形态是否显示全部分类区（仅 immersive 生效）。 */
+    val homeShowCategories: Boolean = true,
 ) {
+    val isImmersiveHome: Boolean get() = homeForm == HomeFormRules.IMMERSIVE
+    val isCarouselHome: Boolean get() = homeForm == HomeFormRules.CAROUSEL
+
     val effectiveColumns: Int get() = when (cardStyle) {
         "list" -> 1
         "landscape" -> gridColumns.coerceIn(1, 2)
@@ -30,7 +46,7 @@ data class HomeLayoutSpec(
     }
 
     /**
-     * 普通海报保持精确 2:3。
+     * 普通海报对齐预览 2:2.72。
      * 只有明确设置 coverRatio 时才覆盖各卡片样式的自然比例。
      */
     internal val coverAspectRatio: Float
@@ -38,7 +54,7 @@ data class HomeLayoutSpec(
             val naturalRatio = when (cardStyle) {
                 "square" -> 1f
                 "landscape" -> 16f / 9f
-                else -> 2f / 3f
+                else -> 0.735f
             }
             return detail.n("coverRatio", naturalRatio)
                 .coerceIn(.55f, 2f)
@@ -49,6 +65,10 @@ data class HomeLayoutSpec(
      * 不读取设备物理屏幕宽度，避免嵌套布局错误套用宽屏列数。
      */
     internal fun columnsForViewport(widthDp: Float): Int {
+        // 沉浸/轮播形态的定义含「卡片三列」：手机竖屏恒 3 列，不随
+        // 主题 gridColumns 漂移；宽屏仍走下方 wideColumns 增列。
+        if (homeForm != HomeFormRules.CLASSIC && widthDp.isFinite() &&
+            widthDp in 1f..599f) return 3
         if (cardStyle == "list") return 1
         if (!widthDp.isFinite() || widthDp <= 0f) return effectiveColumns
 
@@ -72,12 +92,14 @@ data class HomeLayoutSpec(
 
         val minimumCardWidth = when {
             cardStyle == "landscape" -> if (wide) 200f else 142f
-            cardStyle == "square" -> 92f
-            cardStyle == "magazine" -> 100f
-            // 宽屏海报下限抬到 108：600dp 横屏 4 列而非挤 5 列小卡；
-            // 竖屏仍 96，360dp 手机保持用户选的 3 列不被砍。
+            // 手机竖屏下限 72：此前海报 96/方形 92/杂志 100 时，
+            // 360–430dp 手机选 4 列 fitting 恒算出 3，4 列等于假选择；
+            // 72 时 360dp 四列卡宽约 75dp 真生效，2/3 列不受影响。
+            cardStyle == "square" -> if (wide) 92f else 72f
+            cardStyle == "magazine" -> if (wide) 100f else 72f
+            // 宽屏海报下限抬到 108：600dp 横屏 4 列而非挤 5 列小卡。
             wide -> 108f
-            else -> 96f
+            else -> 72f
         }
         val fitting = ((available + gap) / (minimumCardWidth + gap))
             .toInt()
@@ -89,12 +111,26 @@ data class HomeLayoutSpec(
     fun normalized(): HomeLayoutSpec = copy(
         schemaVersion = 2,
         id = id.takeIf { it in HomeThemeOptions.presets.map { p -> p.id } || it == "custom" } ?: "custom",
-        heroStyle = when (heroStyle) { "coverflow" -> "portrait"; else -> heroStyle }
-            .takeIf { it in HomeThemeOptions.heroes.map { o -> o.value } } ?: "cinema",
+        homeForm = HomeFormRules.normalize(homeForm),
+        // 轮播形态必须真有露边轮播：无轮播/影院通栏与形态定义冲突，
+        // 归一为沉浸通栏（StudioHero 按 heroWidth 露边）；其余轮播样式
+        // （竖版/叠层/牌组等）本就露边，保留主题作者选择。
+        heroStyle = (when (heroStyle) { "coverflow" -> "portrait"; else -> heroStyle }
+            .takeIf { it in HomeThemeOptions.heroes.map { o -> o.value } } ?: "cinema")
+            .let { style ->
+                if (HomeFormRules.normalize(homeForm) == HomeFormRules.CAROUSEL &&
+                    style in setOf("none", "cinema")) "immersive" else style
+            },
         filterStyle = when (filterStyle) { "rounded-rows" -> "compact"; else -> filterStyle }
             .takeIf { it in HomeThemeOptions.filters.map { o -> o.value } } ?: "compact",
-        cardStyle = when (cardStyle) { "poster" -> "posterGrid"; else -> cardStyle }
-            .takeIf { it in HomeThemeOptions.cards.map { o -> o.value } } ?: "posterGrid",
+        // 非 classic 形态定义含三列海报卡：列表/横卡与三列冲突，归一
+        // 为海报网格；方形/覆字/杂志仍可三列，保留。
+        cardStyle = (when (cardStyle) { "poster" -> "posterGrid"; else -> cardStyle }
+            .takeIf { it in HomeThemeOptions.cards.map { o -> o.value } } ?: "posterGrid")
+            .let { style ->
+                if (HomeFormRules.normalize(homeForm) != HomeFormRules.CLASSIC &&
+                    style in setOf("list", "landscape")) "posterGrid" else style
+            },
         heroHeightDp = heroHeightDp.coerceIn(140, 460), gridColumns = gridColumns.coerceIn(2, 4),
         radiusDp = radiusDp.coerceIn(8, 20),
         tone = tone.takeIf { it in HomeThemeOptions.tones.map { o -> o.value } } ?: "inherit",
@@ -118,7 +154,12 @@ data class HomeLayoutSpec(
                 cardStyle = j.optString("cardStyle", "posterGrid"),
                 gridColumns = j.optInt("gridColumns", 3), radiusDp = j.optInt("radiusDp", 8),
                 tone = j.optString("tone", "inherit"), fontScale = j.optDouble("fontScale", 1.0).toFloat(),
-                borderWidthDp = j.optDouble("borderWidthDp", 0.0).toFloat()).normalized()
+                borderWidthDp = j.optDouble("borderWidthDp", 0.0).toFloat(),
+                // 旧主题/存量布局无 homeForm 等字段：缺省 classic+双区开，
+                // 与扩展前渲染完全一致（旧主题兼容默认）。
+                homeForm = j.optString("homeForm", HomeFormRules.CLASSIC),
+                homeShowHistory = j.optBoolean("homeShowHistory", true),
+                homeShowCategories = j.optBoolean("homeShowCategories", true)).normalized()
         }.getOrNull()
         fun parse(text: String): HomeLayoutSpec = parseOrNull(text) ?: HomeLayoutSpec()
         fun load(context: Context): HomeLayoutSpec = HomeThemeStore.get(context).state.value
@@ -152,14 +193,68 @@ data class HomeLayoutSpec(
             .put("heroHeightDp", s.heroHeightDp).put("accentRole", s.accentRole)
             .put("filterStyle", s.filterStyle).put("cardStyle", s.cardStyle).put("toolbarStyle", s.toolbarStyle)
             .put("gridColumns", s.gridColumns).put("radiusDp", s.radiusDp).put("tone", s.tone)
-            .put("fontScale", s.fontScale.toDouble()).put("borderWidthDp", s.borderWidthDp.toDouble()).apply { if (s.detail.active) put("detail", s.detail.json()) }.toString()
+            .put("fontScale", s.fontScale.toDouble()).put("borderWidthDp", s.borderWidthDp.toDouble())
+            .apply {
+                // 形态字段只在非默认时落盘：classic 导出与扩展前逐字
+                // 同构，旧版本 App 仍能导入 classic 主题；非默认形态
+                // 由导出方抬 minAppVersion（ThemeDraft/ThemeLibrary）。
+                if (s.homeForm != HomeFormRules.CLASSIC) put("homeForm", s.homeForm)
+                if (!s.homeShowHistory) put("homeShowHistory", false)
+                if (!s.homeShowCategories) put("homeShowCategories", false)
+                if (s.detail.active) put("detail", s.detail.json())
+            }.toString()
     }
 }
 
 data class HomeThemeOption(val value: String, val label: String)
 data class HomeThemePreset(val id: String, val title: String, val description: String, val layout: HomeLayoutSpec)
 
+/**
+ * 首页形态规则（纯逻辑，可单测）：白名单、沉浸大图高度、露边轮播
+ * 有效规格。形态只决定首页骨架（区块顺序与列数），不碰数据源、
+ * 分类 id、分页与播放链路。
+ */
+object HomeFormRules {
+    const val CLASSIC = "classic"
+    const val IMMERSIVE = "immersive"
+    const val CAROUSEL = "carousel"
+    val FORMS: Set<String> = setOf(CLASSIC, IMMERSIVE, CAROUSEL)
+
+    /** 未知/空形态回落 classic（存量布局容错；主题文件走严格校验）。 */
+    fun normalize(raw: String?): String = raw?.trim()?.takeIf { it in FORMS } ?: CLASSIC
+
+    /**
+     * 沉浸大图高度：预览口径约占屏高 63%（主界面预览-20261224 的
+     * .hero{height:63%;min-height:470px}），钳制 360–680dp 且不超
+     * 屏高 85%，保证大图下历史/分类标题首屏可达、横屏不整屏只剩图。
+     */
+    fun immersiveHeroHeightDp(screenHeightDp: Int): Int {
+        if (screenHeightDp <= 0) return 520
+        val target = screenHeightDp * 63 / 100
+        val cap = minOf(680, (screenHeightDp * 85 / 100).coerceAtLeast(360))
+        return target.coerceIn(360, cap)
+    }
+
+    /**
+     * 轮播形态有效规格：主题没写 heroWidth 时补 0.82（蓝天白云包
+     * 同值），两侧各露约 9% 前后片目；主题写了就尊重其值。只补
+     * 缺省，不改写用户布局本身（渲染时派生）。
+     */
+    fun carouselSpec(spec: HomeLayoutSpec): HomeLayoutSpec {
+        val base = spec.normalized()
+        if (base.detail.has("heroWidth")) return base
+        // 只沉浸通栏缺省满宽需要补 0.82 露边；倾斜叠层/竖版/三张
+        // 叠层自带宽度（deck 0.64 等），补 0.82 会把形态撑变形
+        // （青瓷夜话/森野电台 deck 此前被撑宽）。
+        if (base.heroStyle != "immersive") return base
+        return base.copy(detail = base.detail.edit("heroWidth", 0.82))
+    }
+}
+
 object HomeThemeOptions {
+    val forms = listOf(HomeThemeOption(HomeFormRules.CLASSIC, "经典货架"),
+        HomeThemeOption(HomeFormRules.IMMERSIVE, "沉浸大图"),
+        HomeThemeOption(HomeFormRules.CAROUSEL, "轮播三列"))
     val heroes = listOf(HomeThemeOption("none", "无轮播"), HomeThemeOption("cinema", "影院大图"),
         HomeThemeOption("banner", "单张大图"),
         HomeThemeOption("stacked", "三张叠层"), HomeThemeOption("portrait", "竖版叠层"), HomeThemeOption("flat", "平铺横滑"),
@@ -175,5 +270,21 @@ object HomeThemeOptions {
             id = "cinema-banner", heroStyle = "banner", cardStyle = "landscape", gridColumns = 2, filterStyle = "chips")),
         HomeThemePreset("clean-library", "清爽片库", "无轮播 · 三列海报 · 行内筛选", HomeLayoutSpec(
             id = "clean-library", heroStyle = "none", filterStyle = "expanded", radiusDp = 8, borderWidthDp = 0f)),
+        HomeThemePreset("immersive-home", "沉浸大图", "全屏大图 · 历史观看 · 全部分类 · 三列卡片", HomeLayoutSpec(
+            id = "immersive-home", heroStyle = "immersive", heroHeightDp = 520,
+            filterStyle = "chips", gridColumns = 3, radiusDp = 16,
+            homeForm = HomeFormRules.IMMERSIVE,
+            // 整页沉浸+二级筛选按键：进分类氛围背景延续、筛选收进按键。
+            detail = HomeDetail().edit("backdropStyle", "ambient")
+                .edit("backdropOpacity", 0.34)
+                .edit("filterPlacement", "button")
+                .edit("filterLayout", "rows"))),
+        HomeThemePreset("carousel-trio", "轮播三列", "两侧露边轮播 · 三列海报 · 简介两行", HomeLayoutSpec(
+            id = "carousel-trio", heroStyle = "immersive", heroHeightDp = 340,
+            filterStyle = "chips", gridColumns = 3, radiusDp = 16,
+            homeForm = HomeFormRules.CAROUSEL,
+            detail = HomeDetail().edit("heroWidth", 0.82).edit("indicator", "dots")
+                .edit("tagMiniStyle", "tiles")
+                .edit("filterLayout", "rows"))),
     )
 }

@@ -13,6 +13,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import dev.yingzhou.app.ui.medialist.*
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
@@ -37,6 +41,7 @@ import dev.yingzhou.app.ui.player.SourceSearchResult
 import dev.yingzhou.app.ui.player.PlayerSearchScope
 import dev.yingzhou.app.ui.search.searchPageColor
 import dev.yingzhou.app.ui.search.searchPanelColor
+import dev.yingzhou.app.ui.yzLiquidGlassBackdrop
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -56,31 +61,6 @@ fun SearchScreen(
     LaunchedEffect(onOpenDiscover != null) {
         if (onOpenDiscover != null) discoverVm.load()
     }
-    // 详情归属隔离：只有本页点海报打开的详情才接管搜索页，榜单墙残留状态不串页。
-    var discoverOpenedHere by rememberSaveable { mutableStateOf(false) }
-    val discoverDetail = discoverState.selected
-    if (onOpenDiscover != null && discoverOpenedHere && discoverDetail != null) {
-        BackHandler { discoverOpenedHere = false; discoverVm.closeDetail() }
-        dev.yingzhou.app.ui.recommend.RecommendDetailScreen(
-            discoverDetail, discoverState.detail, discoverState.detailLoading,
-            discoverState.playback, discoverState.playbackLoading, discoverState.playbackError,
-            discoverState.selectedSeason, discoverState.seasonLoading,
-            discoverVm::loadSeason,
-            onCancel = discoverVm::cancelPlaybackSearch,
-            onBack = { discoverOpenedHere = false; discoverVm.closeDetail() },
-            onFind = { discoverVm.findPlayback(discoverDetail) },
-            onPlay = { result ->
-                discoverVm.play(result)
-                discoverVm.takePlayback()?.let { hit ->
-                    if (onOpenSourceResult != null) onOpenSourceResult(hit)
-                    else onOpenDetail(hit.vod)
-                }
-            },
-            state = discoverState, vm = discoverVm,
-        )
-        return
-    }
-
     // Old call sites still get two mutually exclusive pages; navigation hosts use two routes.
     if (onStartResults == null && showResults) {
         SearchResultsScreen(vm, onBack = {}, onOpenDetail = onOpenDetail, onOpenSourceResult = onOpenSourceResult)
@@ -112,15 +92,19 @@ fun SearchScreen(
     val undoScope = rememberCoroutineScope()
     val ready = !catalogLoading && catalogError == null
     val needsSelection = form.scope == PlayerSearchScope.SELECTED && form.selected.isEmpty()
-    val historyEnabled = ready && !needsSelection
+    val historyEnabled = catalogError == null && !needsSelection
     val currentKeyword = remember(form.keyword) { form.keyword.trim() }
 
     val submit: (String) -> Unit = { word ->
         // 直接交给 ViewModel，以提交时的实际范围、已选来源和快速选项为准。
+        // 目录未就绪时 VM 排队，showResults 变 true 后下方 effect 再导航。
         if (vm.submitSearch(word)) {
             dismissInput()
             onStartResults?.invoke()
         }
+    }
+    LaunchedEffect(showResults) {
+        if (showResults) { dismissInput(); onStartResults?.invoke() }
     }
 
     val back = {
@@ -170,15 +154,18 @@ fun SearchScreen(
             .distinctBy { it.key.ifBlank { it.title } }
             .take(8)
     }
-    Scaffold(containerColor = Color.Transparent, snackbarHost = { SnackbarHost(snackbarHostState) }, topBar = { MediaTopBar("", back) }) { padding ->
+    Scaffold(
+        // 顶部只垫一次：页头/TopAppBar 自带状态栏安全区，Scaffold 不再叠一层空区（哥哥 2026-12-26）。
+        contentWindowInsets = WindowInsets.navigationBars.only(WindowInsetsSides.Bottom),containerColor = Color.Transparent, snackbarHost = { SnackbarHost(snackbarHostState) }, topBar = { MediaTopBar("搜索", back) }) { padding ->
         LazyColumn(Modifier.fillMaxSize()
             .padding(padding)
             .consumeWindowInsets(padding)
             .background(searchPageColor(wallpaperThrough = true))
+            .yzLiquidGlassBackdrop(MaterialTheme.colorScheme)
             .navigationBarsPadding()
             .imePadding(),
-            contentPadding = PaddingValues(start = sidePadding, end = sidePadding, top = 12.dp, bottom = 24.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current),
-            verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            contentPadding = PaddingValues(start = sidePadding, end = sidePadding, top = 8.dp, bottom = 22.dp + dev.yingzhou.app.ui.LocalBottomBarClearance.current),
+            verticalArrangement = Arrangement.spacedBy(9.dp)) {
             if (searchOffline) {
                 item(key = "search-offline", contentType = "offline-banner") {
                     dev.yingzhou.app.ui.YzOfflineBanner()
@@ -186,18 +173,13 @@ fun SearchScreen(
             }
             item(key = "search-form", contentType = "search-form-panel") {
                 // 搜索区收进一张面板：关键词/范围/快速开关同组，不再整宽平铺。
-                Column(Modifier.fillMaxWidth().searchGlassPanel().padding(vertical = 8.dp)) {
-                    // 夜航大字页眉：kicker + 大标题 + 水痕，搜索框在其下放大。
-                    Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp)
-                        .semantics { heading() }) {
-                        NightMasthead(kicker = "多源夜航", title = "搜什么", titleSize = 24)
-                    }
-                    // 副题只讲交互关系（来源计数在表单范围提示里唯一出现）；打字不发请求。
-                    Text(
-                        if (catalogLoading) "正在准备搜索来源…"
-                        else "点搜索才开始 · 结果先进详情选集再播",
-                        Modifier.padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 4.dp),
-                        style = MaterialTheme.typography.bodySmall,
+                Column(Modifier.fillMaxWidth().searchGlassPanel().padding(vertical = 4.dp)) {
+                    // 定稿预览：页头只留返回+「搜索」，不再大字页眉占首屏；
+                    // 准备来源时一行小字明示，打字不发请求。
+                    if (catalogLoading) Text(
+                        "正在准备搜索来源…",
+                        Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp),
+                        style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
 
@@ -251,17 +233,22 @@ fun SearchScreen(
 
             // 29：搜索历史放在推荐货架上方（搜索控制区之后、第一个货架之前）；
             // 无历史时整块不渲染不占位，点击/单删/清空逻辑不变。
-            if (recent.isNotEmpty()) {
+            // 打字命中历史建议时只显建议面板，不再全历史+建议两块重复同屏。
+            if (recent.isNotEmpty() && suggestions.isEmpty()) {
                 item(
                     key = "search-history",
                     contentType = "search-history-panel",
                 ) {
-                    Column(Modifier.fillMaxWidth().searchGlassPanel().padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.fillMaxWidth().searchGlassPanel().padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            dev.yingzhou.app.ui.YzGlassIconTile(
+                                kind = dev.yingzhou.app.ui.YzIconKind.HISTORY,
+                                size = dev.yingzhou.app.ui.YzIconTileSize.compact)
                             Text("搜索历史",
                                 Modifier.weight(1f).semantics { heading() },
-                                style = MaterialTheme.typography.titleMedium,
+                                style = MaterialTheme.typography.titleSmall,
                                 fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
 
                             Text(
@@ -282,8 +269,8 @@ fun SearchScreen(
                         }
 
                         // 历史紧凑胶囊行：横向流式排布，不再一条占一整行。
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             recent.forEachIndexed { historyIndex, word ->
                                 key(word) {
                                     SearchHistoryChip(
@@ -308,9 +295,9 @@ fun SearchScreen(
             ) {
                 Column(Modifier.fillMaxWidth().searchGlassPanel().padding(vertical = 8.dp)) {
                     Text("历史建议",
-                        Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 2.dp)
+                        Modifier.padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 2.dp)
                             .semantics { heading() },
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.titleSmall,
                         fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
                     suggestions.forEachIndexed { suggestionIndex, word ->
                         key(word) {
@@ -318,9 +305,9 @@ fun SearchScreen(
                                 .clickable(enabled = historyEnabled, role = Role.Button,
                                     onClickLabel = "搜索历史建议",
                                     onClick = { submit(word) })
-                                .padding(horizontal = 16.dp),
+                                .padding(horizontal = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                                 Text(
                                     nightIndexText(suggestionIndex),
                                     style = MaterialTheme.typography.titleSmall,
@@ -328,7 +315,8 @@ fun SearchScreen(
                                     color = MaterialTheme.colorScheme.primary.copy(alpha = .5f),
                                     maxLines = 1,
                                 )
-                                Text(word, Modifier.weight(1f), maxLines = 1,
+                                // 历史词完整：长词两行换行，不一行省略号截断。
+                                Text(word, Modifier.weight(1f), maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = if (historyEnabled) {
@@ -351,18 +339,20 @@ fun SearchScreen(
 
             // 05：删榜单墙入口卡，榜单数据在搜索页直接显示（多货架横滑海报）。
             // 数据来自发现页同一数据层（豆瓣/TMDB 等真实榜单），失败货架隐藏不编数据；
-            // 点海报进发现详情（可找源播放），点货架标题进榜单墙本体看全部。
+            // 哥哥 2026-12-26：货架卡与正常搜索一致，点卡直接按片名提交搜索进结果页
+            // （结果卡单源直达播放、多源选源），不进单独影视详情再找源；
+            // 点货架标题仍进榜单墙本体看全部。
             if (onOpenDiscover != null) {
                 val shelves = discoverShelves
                 if (discoverState.loading && shelves.isEmpty()) {
                     item(key = "search-shelves-skeleton", contentType = "search-shelf") {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
                             Text("榜单加载中…", style = MaterialTheme.typography.titleSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                                 items(4, key = { "shelf-skeleton:$it" },
                                     contentType = { "shelf-skeleton" }) {
-                                    Box(Modifier.width(104.dp).aspectRatio(2f / 3f)
+                                    Box(Modifier.width(84.dp).aspectRatio(2f / 3f)
                                         .clip(NightSailCardShape)
                                         .background(MaterialTheme.colorScheme.surfaceVariant
                                             .copy(alpha = .55f)))
@@ -397,7 +387,7 @@ fun SearchScreen(
                                 Text(shelf.title.ifBlank { "榜单" },
                                     Modifier.weight(1f), maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
-                                    style = MaterialTheme.typography.titleMedium,
+                                    style = MaterialTheme.typography.titleSmall,
                                     fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
                                 Text("全部 ›",
                                     Modifier.clip(NightSailCardShape)
@@ -415,12 +405,12 @@ fun SearchScreen(
                                     it.key.ifBlank { "${it.provider}|${it.providerId}|${it.title}|${it.year}" }
                                 }.take(20)
                             }
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                                 items(shelfItems,
                                     key = { it.key.ifBlank {
                                         "${it.provider}|${it.providerId}|${it.title}|${it.year}" } },
                                     contentType = { "search-shelf-card" }) { title ->
-                                    Column(Modifier.animateItem().width(112.dp)
+                                    Column(Modifier.animateItem().width(88.dp)
                                         .shadow(6.dp, NightSailCardShape, clip = false,
                                             ambientColor = MaterialTheme.colorScheme.primary.copy(alpha = .16f),
                                             spotColor = MaterialTheme.colorScheme.primary.copy(alpha = .12f))
@@ -431,16 +421,17 @@ fun SearchScreen(
                                         .border(1.dp, Brush.linearGradient(listOf(
                                             MaterialTheme.colorScheme.primary.copy(alpha = .30f),
                                             MaterialTheme.colorScheme.outlineVariant.copy(alpha = .16f))), NightSailCardShape)
-                                        .clickable(role = Role.Button,
-                                            onClickLabel = "打开${title.title}详情") {
-                                            dismissInput(); discoverOpenedHere = true; discoverVm.open(title)
+                                        .clickable(enabled = historyEnabled && title.title.isNotBlank(),
+                                            role = Role.Button,
+                                            onClickLabel = "搜索${title.title}") {
+                                            submit(title.title)
                                         }
                                         .padding(6.dp)) {
                                         MediaPoster(title.poster, title.title,
                                             Modifier.fillMaxWidth())
                                         Text(title.title,
                                             Modifier.padding(top = 6.dp),
-                                            maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                            minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis,
                                             style = MaterialTheme.typography.bodySmall,
                                             fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
                                         val meta = listOf(title.rating, title.year)
@@ -461,14 +452,14 @@ fun SearchScreen(
                 key = "search-tips",
                 contentType = "search-help-panel",
             ) {
-                Column(Modifier.fillMaxWidth().searchGlassPanel().padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(Modifier.fillMaxWidth().searchGlassPanel().padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("怎么搜更准",
                         Modifier.semantics { heading() },
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.titleSmall,
                         fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
                     Text("输入片名、演员或导演名；先用「当前接口」，找不到再切「全部来源」。" +
-                        "结果页可按来源筛选、点开先进详情选集。搜过之后，这里会按历史给出建议。",
+                        "结果页可按来源筛选，点卡直接进播放（多源先选源）。搜过之后，这里会按历史给出建议。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -550,7 +541,7 @@ private fun SearchHistoryChip(
 
     Row(
         modifier = Modifier.wrapContentWidth()
-            .heightIn(min = 48.dp)
+            .heightIn(min = 40.dp)
             .clip(shape)
             .background(
                 if (isSelected) dev.yingzhou.app.ui.yzSelectedBrush(colors.primary)
@@ -561,8 +552,8 @@ private fun SearchHistoryChip(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
-            modifier = Modifier.widthIn(min = 48.dp, max = 180.dp)
-                .heightIn(min = 48.dp)
+            modifier = Modifier.widthIn(min = 40.dp, max = 220.dp)
+                .heightIn(min = 40.dp)
                 .semantics { selected = isSelected }
                 .clickable(
                     enabled = enabled,
@@ -570,25 +561,26 @@ private fun SearchHistoryChip(
                     onClickLabel = "搜索历史关键词",
                     onClick = onSearch,
                 )
-                .padding(start = 14.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+                .padding(start = 11.dp, end = 2.dp, top = 6.dp, bottom = 6.dp),
             contentAlignment = Alignment.CenterStart,
         ) {
             Row(verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (index >= 0) Text(
                     nightIndexText(index),
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.labelMedium,
                     fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold,
                     // 选中实心面上序号改 onPrimary，不再主色半透压主色底看不清。
                     color = if (isSelected) colors.onPrimary.copy(alpha = .75f)
                         else colors.primary.copy(alpha = .5f),
                     maxLines = 1,
                 )
+                // 历史词完整：长词在胶囊内两行换行看全，不截断。
                 Text(
                 dev.yingzhou.app.ui.medialist.InnerPageRules.selectedLabel(word, isSelected),
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.labelLarge,
+                style = MaterialTheme.typography.labelMedium,
                 fontWeight = if (isSelected) {
                     androidx.compose.ui.text.font.FontWeight.SemiBold
                 } else {
@@ -602,12 +594,12 @@ private fun SearchHistoryChip(
         // 删除独立于搜索目录就绪状态，离线时仍可管理本地历史。
         IconButton(
             onClick = onRemove,
-            modifier = Modifier.size(48.dp),
+            modifier = Modifier.size(40.dp),
         ) {
             Icon(
                 dev.yingzhou.app.ui.appGlyph("close"),
                 contentDescription = "删除搜索记录 $word",
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(16.dp),
                 tint = if (isSelected) {
                     colors.onPrimary
                 } else {
@@ -626,7 +618,7 @@ private fun SearchHistoryChip(
 private fun Modifier.searchGlassPanel(): Modifier {
     val c = MaterialTheme.colorScheme
     return this
-        .shadow(10.dp, NightSailPanelShape, clip = false,
+        .shadow(3.dp, NightSailPanelShape, clip = false,
             ambientColor = c.primary.copy(alpha = .18f),
             spotColor = c.primary.copy(alpha = .13f))
         .clip(NightSailPanelShape)

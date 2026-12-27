@@ -55,34 +55,34 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * 全 App 设计令牌「映舟·夜航」：签名形状是船头不对称圆角（左上大圆角、
- * 右下小切角，见 [YzShape]），签名纹理是斜向水痕/航迹（见 Immersive 背景
- * 与 [YzWakeMark]），签名排版是超大负字距标题 + 大写宽字距英文眉题 + 编号。
+ * 全 App 设计令牌「映舟·一种主题」：默认外观只搞一套（暖石墨底、暖金橙点缀，夜间不发蓝，
+ * 日夜同结构），统一对称圆角、紧凑间距与字阶；我的主题导入保留，
+ * 但布局不为多主题妥协。签名纹理保留斜向水痕/航迹，标题不再超大。
  * 按键位置按拇指热区重排：高频动作靠右下/居中放大，低频靠边收窄，
  * 页头动作下沉到标题基线行（见 SectionChrome），底栏格宽按频率加权
  * （见 GlassBottomBar）。页面只用这里的令牌，避免各写一套造成土味参差。
  */
 object YzSpace {
     /** 页面左右边距：页头、区块标题、内容列表三者必须同值，左缘才对齐。 */
-    val page = 18.dp
-    val sectionGap = 28.dp
-    val cardGap = 14.dp
-    val itemGap = 10.dp
-    val tight = 4.dp
+    val page = 16.dp
+    val sectionGap = 22.dp
+    val cardGap = 9.dp
+    val itemGap = 7.dp
+    val tight = 3.dp
     /** 页头/主视觉与首个区块之间的呼吸距。 */
-    val heroGap = 20.dp
+    val heroGap = 18.dp
     /** 卡片内边距（玻璃卡/分组卡统一）。 */
-    val cardPadding = 16.dp
+    val cardPadding = 12.dp
     /** 空/错/载状态卡内边距。 */
-    val statePadding = 24.dp
+    val statePadding = 20.dp
     /** chip 行、按钮行横向间距。 */
-    val chipGap = 8.dp
+    val chipGap = 6.dp
     /** 列表行纵向间距。 */
-    val rowGap = 12.dp
+    val rowGap = 8.dp
     /** 主/次行动并排时的间距（拇指防误触下限）。 */
-    val actionGap = 12.dp
+    val actionGap = 10.dp
     /** 页头动作与标题的间距：动作贴右缘，标题让位不挤压。 */
-    val headerActionGap = 12.dp
+    val headerActionGap = 10.dp
 }
 
 /**
@@ -100,17 +100,17 @@ object YzInnerSpec {
     val rowPaddingH = YzSpace.cardPadding
     val rowPaddingV = 10.dp
     /** 行首图标座边长（可选图标列，全行同列对齐）。 */
-    val rowIconSeat = 40.dp
+    val rowIconSeat = 36.dp
     /** 选择芯片触控目标下限（视觉高 chipVisualHeight，触控靠 minimumInteractive 补到 48）。 */
     val chipTouch = 48.dp
-    val chipVisualHeight = 40.dp
+    val chipVisualHeight = 38.dp
     /** 分段控件段最小高（触控即视觉高）。 */
-    val segmentedMinHeight = 48.dp
+    val segmentedMinHeight = 42.dp
     /** 内页内容最大宽：横屏/平板居中收束，不拉满整屏（与设置主页 840 同口径）。 */
     val contentMaxWidth = 840.dp
     /** 双列断点：可用宽 ≥720 才双列（每列扣除页边距/列距后仍 ≥320）。 */
     val twoColumnBreakpoint = 720.dp
-    val columnGap = 14.dp
+    val columnGap = 10.dp
     /** 底部弹层最大宽（横屏不拉满）；面色恒不透明 surface，见 YzBottomSheet。 */
     val sheetMaxWidth = 640.dp
     val sheetHandleHeight = 20.dp
@@ -235,48 +235,33 @@ object YzRadius {
 }
 
 /**
- * 签名形状「船头 prow」：左上大圆角（船头迎水面）、右上中圆角、
- * 右下小切角（船尾收口）、左下中大圆角。对角不对称是全 App 的识别点：
- * 卡片/海报/按钮/选中态/dock 同源，静默态保留对称胶囊作对照，
- * 选中/主行动一切到 prow 形，用户不用读字就知道「这是当前/主行动」。
- * 方向恒向右（前进方向），不做镜像版，避免识别点被稀释。
+ * 2026-12-25 哥哥定稿：统一正常对称圆角，不再用左上大圆角/
+ * 右下切角的船头不对称形（真机判怪异、土）。名字保留兼容引用。
  */
 object YzShape {
     /** 主视觉/大卡：左上 28 大圆角、右下 6 小切角。 */
-    val prow = RoundedCornerShape(
-        topStart = 28.dp, topEnd = 10.dp, bottomEnd = 6.dp, bottomStart = 18.dp)
+    val prow = RoundedCornerShape(14.dp)
     /** 玻璃卡/分组卡。 */
-    val prowCard = RoundedCornerShape(
-        topStart = 24.dp, topEnd = 10.dp, bottomEnd = 6.dp, bottomStart = 16.dp)
+    val prowCard = RoundedCornerShape(12.dp)
     /** 海报/封面占位：竖幅上左上圆角收一档，不吃掉画面。 */
-    val prowPoster = RoundedCornerShape(
-        topStart = 18.dp, topEnd = 7.dp, bottomEnd = 5.dp, bottomStart = 12.dp)
+    val prowPoster = RoundedCornerShape(12.dp)
     /** 主/次按钮（高 52）：左缘近胶囊、右缘切角收口。 */
-    val prowButton = RoundedCornerShape(
-        topStart = 20.dp, topEnd = 9.dp, bottomEnd = 6.dp, bottomStart = 16.dp)
+    val prowButton = RoundedCornerShape(14.dp)
     /** chip 选中/分段选中/图标座/快捷键座等中型控件。 */
-    val prowControl = RoundedCornerShape(
-        topStart = 16.dp, topEnd = 7.dp, bottomEnd = 5.dp, bottomStart = 12.dp)
+    val prowControl = RoundedCornerShape(12.dp)
     /** 状态图标座（72dp 大座）。 */
-    val prowSeat = RoundedCornerShape(
-        topStart = 26.dp, topEnd = 10.dp, bottomEnd = 6.dp, bottomStart = 18.dp)
+    val prowSeat = RoundedCornerShape(14.dp)
     /** 编号徽标/角标等微型标签。 */
-    val prowBadge = RoundedCornerShape(
-        topStart = 8.dp, topEnd = 3.dp, bottomEnd = 2.dp, bottomStart = 6.dp)
+    val prowBadge = RoundedCornerShape(999.dp)
     /** 浮层/sheet。 */
-    val prowSheet = RoundedCornerShape(
-        topStart = 32.dp, topEnd = 14.dp, bottomEnd = 8.dp, bottomStart = 22.dp)
+    val prowSheet = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)
 
     /**
      * dock 船头形：以底栏样式基准圆角派生，liquid 最张扬、minimal 最收敛，
      * 三种样式同识别点不同强度，不出现两套 dock 语言。
      */
-    fun prowDock(radiusDp: Int): RoundedCornerShape {
-        val r = radiusDp.coerceIn(10, 28)
-        return RoundedCornerShape(
-            topStart = (r + 8).dp, topEnd = (r * .55f).dp,
-            bottomEnd = 7.dp, bottomStart = (r * .78f).dp)
-    }
+    fun prowDock(radiusDp: Int): RoundedCornerShape =
+        RoundedCornerShape(radiusDp.coerceIn(12, 24).dp)
 }
 
 /** 水痕斜切标记：页头/区块/分组标题的统一锚点，斜向平行四边形感靠旋转实现。 */
@@ -407,7 +392,8 @@ fun yzEdgeBrush(dark: Boolean, primary: Color, outline: Color): Brush =
 /** 玻璃斜向光泽层：左上亮面斜切到中段消失，模拟玻璃反光而非平涂。 */
 fun yzSheenBrush(dark: Boolean): Brush = Brush.linearGradient(
     listOf(
-        Color.White.copy(alpha = if (dark) YzAlpha.sheenDark else YzAlpha.sheenLight),
+        Color.White.copy(alpha = (if (dark) YzAlpha.sheenDark else YzAlpha.sheenLight) *
+            dev.yingzhou.app.ui.appearance.BlockAlphaState.floatValue),
         Color.White.copy(alpha = 0f),
     ),
 )
@@ -547,6 +533,8 @@ fun YzChip(label: String, selected: Boolean, modifier: Modifier = Modifier,
             .background(
                 if (selected) yzSelectedBrush(c.primary)
                 else yzQuietBrush(c.surfaceContainerHigh, c.surfaceContainer))
+            .background(yzLiquidSheenBrush(strong = selected))
+            .background(yzLiquidGlowBrush(c))
             .border(if (focused && enabled) 2.dp else 1.dp,
                 if (focused && enabled) Brush.linearGradient(
                     listOf(c.primary, c.primary))
@@ -558,8 +546,8 @@ fun YzChip(label: String, selected: Boolean, modifier: Modifier = Modifier,
                 role = Role.Button, onClick = onClick) else Modifier)
             .then(if (onClick != null) Modifier.semantics { this.selected = selected } else Modifier)
             .heightIn(min = YzInnerSpec.chipVisualHeight)
-            .padding(start = if (selected) 16.dp else 14.dp,
-                end = if (selected) 12.dp else 14.dp, top = 8.dp, bottom = 8.dp),
+            .padding(start = if (icon != null) 7.dp else if (selected) 13.dp else 12.dp,
+                end = if (selected) 11.dp else 12.dp, top = 6.dp, bottom = 6.dp),
         contentAlignment = Alignment.Center,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically,
@@ -568,8 +556,12 @@ fun YzChip(label: String, selected: Boolean, modifier: Modifier = Modifier,
             if (selected && onClick != null && icon == null) {
                 SvgIcon("check", null, Modifier.size(14.dp),
                     tint = if (enabled) ink else ink.copy(alpha = YzAlpha.disabled))
-            } else if (icon != null) SvgIcon(icon, null, Modifier.size(16.dp),
-                tint = if (enabled) ink else ink.copy(alpha = YzAlpha.disabled))
+            } else if (icon != null) {
+                // 带图标页签/chip：迷你彩色渐变图标块+白图形（每功能
+                // 固定配色），选中时光晕；不再是灰色线性小图标。
+                YzGlassIconTile(glyph = icon, seed = label, size = 24.dp,
+                    active = selected, enabled = enabled)
+            }
             Text(
                 label,
                 style = MaterialTheme.typography.labelMedium,
@@ -690,9 +682,30 @@ fun YzIconButton(
     enabled: Boolean = true,
     selected: Boolean = false,
     tint: Color? = null,
+    // 彩色图标块模式（主要功能键：搜索/收藏/历史/删除等）：48 触控
+    // 槽内摆 36 渐变图标块+白图形，配色按 icon/seed 语义归位；
+    // 默认关，普通行内图标键保持玻璃座不抢层级。
+    tile: Boolean = false,
+    seed: String = icon,
 ) {
     val c = MaterialTheme.colorScheme
     val ink = tint ?: if (selected) c.primary else c.onSurfaceVariant
+    if (tile) {
+        val source = remember { MutableInteractionSource() }
+        Box(
+            modifier.size(YzIcon.touch)
+                .then(if (enabled) Modifier.yzPressScale(source, YzPressTier.icon)
+                    else Modifier)
+                .clickable(interactionSource = source, indication = null,
+                    enabled = enabled, role = Role.Button, onClick = onClick)
+                .semantics { contentDescription = description; this.selected = selected },
+            contentAlignment = Alignment.Center,
+        ) {
+            YzGlassIconTile(glyph = icon, seed = seed, size = 36.dp,
+                active = selected, enabled = enabled)
+        }
+        return
+    }
     YzIconSeat(description, onClick, modifier, enabled, selected) {
         SvgIcon(icon, null, Modifier.size(YzIcon.standard),
             tint = if (enabled) ink else ink.copy(alpha = YzAlpha.disabled))

@@ -59,12 +59,12 @@ fun ThemeStartupGate(content: @Composable () -> Unit) {
         java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY))
     // 主题恢复前只能用固定日夜色（例外：此时读不到主题包），
     // 但字体阶梯/间距/按钮与全 App 同源，进首页不跳版式。
-    // 启动面同样跟随强调色（此前写死海蓝，选紫罗兰后启动闪蓝）。
+    // 启动面同样跟随强调色（此前写死海蓝，夜间整片发蓝已改暖石墨）。
     MaterialTheme(colorScheme = applyAccentColorScheme(
-        if (dark) darkColorScheme(primary = Color(0xFFA9C7FF),
-            background = Color(0xFF10151D), onBackground = Color(0xFFF0F3F8))
-        else lightColorScheme(primary = Color(0xFF2563EB),
-            background = Color(0xFFF5F8FF), onBackground = Color(0xFF172033)),
+        if (dark) darkColorScheme(primary = Color(0xFFF2C572),
+            background = Color(0xFF121110), onBackground = Color(0xFFF5EFE6))
+        else lightColorScheme(primary = Color(0xFF9A6200),
+            background = Color(0xFFF6F1E8), onBackground = Color(0xFF2A241C)),
         appearance.accent, dark),
         typography = yingzhouTypography(wallpaperRequested = false, dark = dark)) {
         Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)

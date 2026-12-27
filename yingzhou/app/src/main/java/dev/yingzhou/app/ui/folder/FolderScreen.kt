@@ -30,6 +30,7 @@ import dev.yingzhou.app.ui.YzIconButton
 import dev.yingzhou.app.ui.YzShape
 import dev.yingzhou.app.ui.YzSpace
 import dev.yingzhou.app.ui.YzSubPageHeader
+import dev.yingzhou.app.ui.yzLiquidGlassBackdrop
 import dev.yingzhou.app.ui.home.VodCard
 import dev.yingzhou.app.ui.player.RecommendationResolver
 import dev.yingzhou.app.ui.player.SourceSearchResult
@@ -211,7 +212,8 @@ fun FolderScreen(
         }
     }
 
-    Column(Modifier.fillMaxSize().navigationBarsPadding()) {
+    Column(Modifier.fillMaxSize().navigationBarsPadding()
+        .yzLiquidGlassBackdrop(MaterialTheme.colorScheme)) {
         // 页头与全 App 子页同一件：船头玻璃返回座 + 眉题 + 大标题 + 水痕线，
         // 收藏键入座贴右缘（拇指热区），选中态座面转主色容器。
         val meta = listOf(
@@ -252,9 +254,9 @@ fun FolderScreen(
                 state = gridState,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(start = YzSpace.page, end = YzSpace.page,
-                    top = YzSpace.rowGap, bottom = 24.dp),
-                horizontalArrangement = Arrangement.spacedBy(YzSpace.itemGap),
-                verticalArrangement = Arrangement.spacedBy(YzSpace.cardGap + 2.dp),
+                    top = YzSpace.rowGap, bottom = YzSpace.sectionGap),
+                horizontalArrangement = Arrangement.spacedBy(YzSpace.cardGap),
+                verticalArrangement = Arrangement.spacedBy(YzSpace.cardGap),
             ) {
                 itemsIndexed(
                     items,
@@ -264,7 +266,7 @@ fun FolderScreen(
                     VodCard(vod, onClick = { onOpen(vod) })
                 }
                 if (loadingMore) item(span = { GridItemSpan(maxLineSpan) }) {
-                    LoadingBlock("正在加载下一页…", Modifier.height(72.dp))
+                    LoadingBlock("正在加载下一页…", Modifier.height(dev.yingzhou.app.ui.medialist.PageDesignRules.LOADING_BLOCK_DP.dp))
                 } else if (pagingError.isNotBlank()) item(span = { GridItemSpan(maxLineSpan) }) {
                     val colors = MaterialTheme.colorScheme
                     Row(
@@ -274,7 +276,7 @@ fun FolderScreen(
                                 colors.errorContainer.copy(alpha = .85f),
                                 colors.errorContainer.copy(alpha = .55f))))
                             .border(1.dp, colors.error.copy(alpha = .35f), YzShape.prowCard)
-                            .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                            .padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
@@ -292,7 +294,7 @@ fun FolderScreen(
                 } else if (!hasMore) item(span = { GridItemSpan(maxLineSpan) }) {
                     Column(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        verticalArrangement = Arrangement.spacedBy(YzSpace.rowGap)) {
                         YzHairline(Modifier.fillMaxWidth(.55f))
                         Text(
                             if (total > items.size) "已显示 ${items.size} / $total 项" else "已显示全部 ${items.size} 项",

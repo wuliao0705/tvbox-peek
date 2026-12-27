@@ -12,13 +12,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.graphics.*
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
-import coil.compose.AsyncImage
+import dev.yingzhou.app.ui.medialist.CardArtworkImage
 import dev.yingzhou.app.data.Vod
 import dev.yingzhou.app.ui.PosterPlaceholder
 import dev.yingzhou.app.ui.YzMotion
@@ -137,11 +136,11 @@ internal fun StudioPoster(
                         )
                     }
                 }
-                AsyncImage(
+                // 卡片图全图：前景 Fit 完整显示，空边模糊氛围底填满。
+                CardArtworkImage(
                     model = address,
                     contentDescription = null,
                     modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop,
                     onSuccess = { ready = true },
                     onError = {
                         ready = false
@@ -170,8 +169,8 @@ internal fun StudioCard(vod: Vod, spec: HomeLayoutSpec, featured: Boolean, modif
     val copy = rememberStudioCopy(vod)
     val remark = copy.remark
     val meta = copy.meta
-    val titleSize = d.n("cardTitleSp") * spec.fontScale * if (featured) 1.24f else 1f
-    val metaSize = d.n("cardMetaSp") * spec.fontScale
+    val titleSize = dev.yingzhou.app.ui.medialist.PageDesignRules.cardTitleSp(d.n("cardTitleSp") * spec.fontScale * if (featured) 1.24f else 1f, featured)
+    val metaSize = dev.yingzhou.app.ui.medialist.PageDesignRules.cardMetaSp(d.n("cardMetaSp") * spec.fontScale)
     val titleLines = when(d.s("cardLines")) { "three" -> 3; "two" -> 2; else -> 1 }
     val weight = when(d.s("cardWeight")) { "bold" -> FontWeight.Bold; "normal" -> FontWeight.Normal; else -> FontWeight.Medium }
     val border = if(spec.borderWidthDp > 0) Modifier.border(spec.borderWidthDp.dp,c.outline.copy(.32f),shape) else Modifier
@@ -259,7 +258,7 @@ internal fun StudioCard(vod: Vod, spec: HomeLayoutSpec, featured: Boolean, modif
                 color=titleInk.copy(alpha = .82f),
                 minLines=synopsisLines, maxLines=synopsisLines,
                 textAlign=d.align("cardAlign"),overflow=TextOverflow.Ellipsis)
-            if(badge=="below" && remark.isNotBlank()) StudioBadge(remark,d)
+            if((badge=="below" || badge=="bottomEnd" || badge.isBlank()) && remark.isNotBlank() && !overlayInArt) StudioBadge(remark,d)
         }
     }
     val art: @Composable (Modifier) -> Unit = { frame ->
@@ -269,12 +268,10 @@ internal fun StudioCard(vod: Vod, spec: HomeLayoutSpec, featured: Boolean, modif
                 title = copy.title,
                 modifier = Modifier.fillMaxSize(),
             )
-            // 非 overlay 卡也给海报底一层轻晕染，网格里不显平。
-            if (!overlay && !list) Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
-                .72f to Color.Transparent, 1f to Color.Black.copy(alpha = .16f))))
+            // 图内不铺底部渐变：集数/备注在图外下方，不压海报关键文字。
             if (vod.isFolder) FolderBadge(Modifier.align(Alignment.TopEnd).padding(5.dp))
             if (overlayInArt) Box(Modifier.align(Alignment.BottomStart)) { info() }
-            if (remark.isNotBlank() && badge != "none" && badge != "below" &&
+            if (remark.isNotBlank() && badge in setOf("topStart", "topEnd") &&
                 !(overlayInArt && badge == "bottom")) {
                 // 22轮23：备注角标配 topEnd 且是文件夹时改左上，
                 // 不与固定右上的文件夹角标同角重叠。
@@ -295,7 +292,7 @@ internal fun StudioCard(vod: Vod, spec: HomeLayoutSpec, featured: Boolean, modif
         }
     }
     if(list) Row(shell.padding(6.dp),verticalAlignment=Alignment.CenterVertically) {
-        art(Modifier.width(78.dp).aspectRatio(ratio)); Column(Modifier.weight(1f)) { info() }
+        art(Modifier.width(68.dp).aspectRatio(ratio)); Column(Modifier.weight(1f)) { info() }
     } else Column(shell) {
         val minHeight=if(overlayInArt) with(androidx.compose.ui.platform.LocalDensity.current) {
             val badgeHeight = if (remark.isNotBlank() && badge != "none") {
@@ -329,11 +326,12 @@ internal fun StudioCard(vod: Vod, spec: HomeLayoutSpec, featured: Boolean, modif
 
 @Composable
 private fun StudioBadge(value: String,d: HomeDetail) {
-    val fill = d.tint("badgeFill",Color.Black)
-    val size=d.n("badgeSp")
+    val scheme = MaterialTheme.colorScheme
+    val fill = d.tint("badgeFill", scheme.surfaceContainerHigh)
+    val size=d.n("badgeSp").coerceIn(10f, 11.5f)
     val opacity = d.n("badgeOpacity")
-    val shape = RoundedCornerShape(d.n("badgeRadiusDp").dp)
-    val ink = d.tint("badgeInk",Color.White).legibleOn(fill)
+    val shape = RoundedCornerShape(dev.yingzhou.app.ui.medialist.PageDesignRules.radiusDp(d.n("badgeRadiusDp"), dev.yingzhou.app.ui.medialist.PageDesignRules.RADIUS_BADGE_DP).dp)
+    val ink = d.tint("badgeInk", scheme.onSurface).legibleOn(fill)
     val shadowColor = if (ink.luminance() > .23f) {
         Color.Black.copy(alpha = .62f)
     } else {

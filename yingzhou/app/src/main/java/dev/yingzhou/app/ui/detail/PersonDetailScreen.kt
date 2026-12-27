@@ -190,11 +190,9 @@ internal fun PersonDetailOverlay(
 }
 
 /** 头图：大头像沉浸铺满 + 渐变收边 + 玻璃信息卡压底（姓名/角色/领域/生卒/作品数）。 */
-/** 「映舟·夜航」人物页私有船头形。 */
-private val personBowPoster = RoundedCornerShape(
-    topStart = 6.dp, topEnd = 30.dp, bottomEnd = 6.dp, bottomStart = 30.dp)
-private val personBowChip = RoundedCornerShape(
-    topStart = 16.dp, topEnd = 5.dp, bottomEnd = 16.dp, bottomStart = 5.dp)
+/** 人物页形状统一对称圆角令牌（船头不对称形已清）。 */
+private val personBowPoster = dev.yingzhou.app.ui.YzShape.prowPoster
+private val personBowChip = RoundedCornerShape(dev.yingzhou.app.ui.YzRadius.xs)
 
 @Composable
 private fun PersonHero(
@@ -205,7 +203,7 @@ private fun PersonHero(
     val photoCandidates = TitleDetailRules.imageCandidates(
         person?.profile.orEmpty(), member.photo, person?.photos?.firstOrNull().orEmpty())
     Box(Modifier.fillMaxWidth()) {
-        Box(Modifier.fillMaxWidth().height(360.dp)) {
+        Box(Modifier.fillMaxWidth().height(320.dp)) {
             if (photoCandidates.isNotEmpty()) {
                 DetailFallbackImage(photoCandidates, member.name, Modifier.fillMaxSize())
             } else {
@@ -253,7 +251,7 @@ private fun PersonHero(
                 fontWeight = FontWeight.Bold, color = colors.primary)
             Text(
                 person?.name?.ifBlank { member.name } ?: member.name,
-                fontSize = 30.sp, lineHeight = 36.sp, letterSpacing = (-.4).sp,
+                fontSize = DetailStyleRules.PERSON_NAME_SP.sp, lineHeight = 30.sp, letterSpacing = (-.4).sp,
                 fontWeight = FontWeight.Bold, maxLines = 2,
                 overflow = TextOverflow.Ellipsis)
             val sub = listOf(

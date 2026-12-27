@@ -18,17 +18,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.yingzhou.app.AppGraph
 import dev.yingzhou.app.data.Vod
+import dev.yingzhou.app.ui.yzLiquidGlassBackdrop
 
-internal val Stage = Color(0xff101115)
-internal val Spark = Color(0xffff826e)
-internal val Pearl = Color(0xffd1d2d9)
-internal val Slate = Color(0xff202127)
+internal val Stage = Color(DRAMA_STAGE_ARGB)
+internal val Spark = Color(DRAMA_SPARK_ARGB)
+internal val Pearl = Color(0xffb8c4d4)
+internal val Slate = Color(DRAMA_SURFACE_ARGB)
 
 /**
  * 优化55·路D 层级入场动效：页签切换横滑淡入、进详情舞台上推
@@ -78,11 +80,19 @@ internal fun DramaWorkspace(onExit: () -> Unit) {
     val playing = entry != null || tab == 0 && site != null && catalog.feed.cards.isNotEmpty()
     val exitDetail = { detail = null; clean = false }
     fun navigate(index: Int) {
-        if (index == 3) { onExit(); return }
-        clean = false; detail = null; tab = index
+        when (dramaTabDestination(index, site != null)) {
+            DramaTabDestination.EXIT_HOME -> onExit()
+            DramaTabDestination.SWITCH_TAB -> {
+                // 状态隔离：切页签先关选源弹层，再清搜索/详情展开态；
+                // 弹层开着时点底栏也不会被选源盖住新页签。
+                sources = false
+                clean = false; detail = null; search = false; tab = index
+            }
+        }
     }
     BackHandler {
         when {
+            sources -> sources = false
             clean -> clean = false
             entry != null -> exitDetail()
             search -> search = false
@@ -96,23 +106,37 @@ internal fun DramaWorkspace(onExit: () -> Unit) {
     val appearanceState by androidx.compose.runtime.remember(context) {
         dev.yingzhou.app.ui.appearance.AppearanceStore.get(context)
     }.state.collectAsState()
-    // 短剧舞台保留暗底，但强调色覆盖主色系（开关/选中/底栏高亮跟随）。
-    val scheme = remember(appearanceState.accent) { dev.yingzhou.app.ui.applyAccentColorScheme(
-        darkColorScheme(primary = Spark, onPrimary = Color(0xff33110c),
-        primaryContainer = Color(0xff623129), onPrimaryContainer = Color(0xffffe0d9), background = Stage,
+    // 四专区统一基调（哥哥 2026-12-26 大改造）：浏览/收藏/源列表跟随
+    // 全 App 主题日夜与内置主题，不再强制暗色舞台；只有真播放舞台
+    // 保留暗底托视频（与播放界面不受壁纸/主题染色同口径）。
+    val outerScheme = MaterialTheme.colorScheme
+    val stageScheme = remember(appearanceState.accent) { dev.yingzhou.app.ui.applyAccentColorScheme(
+        darkColorScheme(primary = Spark, onPrimary = Color(0xff2a1c05),
+        primaryContainer = Color(0xff4a3410), onPrimaryContainer = Color(0xffffe3b3), background = Stage,
         surface = Stage, surfaceContainer = Slate, surfaceContainerHigh = Slate, surfaceVariant = Slate,
-        onSurface = Color.White, onBackground = Color.White, onSurfaceVariant = Pearl, outlineVariant = Color(0xff3c3d45)),
+        onSurface = Color(0xfff0f3f8), onBackground = Color(0xfff0f3f8), onSurfaceVariant = Pearl, outlineVariant = Color(0xff2e3d52)),
         appearanceState.accent, dark = true) }
+    val scheme = if (playing) stageScheme else outerScheme
+    // 壁纸透出（哥哥 2026-12-26 四专区统一）：浏览/收藏/源列表跟随
+    // 全 App 壁纸与区块清晰度，不再整区关壁纸+实色底把壁纸挡死；
+    // 只有真播放舞台关壁纸、暗底托视频。入参原值透传，不假报有壁纸。
+    val wallpaperActive =
+        dev.yingzhou.app.ui.appearance.LocalWallpaperActive.current
     MaterialTheme(colorScheme = scheme) {
-        CompositionLocalProvider(dev.yingzhou.app.ui.appearance.LocalWallpaperActive provides false) {
-            Surface(Modifier.fillMaxSize(), color = Stage, contentColor = Color.White) {
-                // 全屏氛围底：与全 App 同一沉浸层（主题渐变+双光晕+底部暗角），
-                // 只是底色/光色换短剧舞台的 Stage/Spark，播放/剧场/追剧共用。
+        CompositionLocalProvider(
+            dev.yingzhou.app.ui.appearance.LocalWallpaperActive provides
+                if (playing) false else wallpaperActive) {
+            Surface(Modifier.fillMaxSize(),
+                color = if (playing) scheme.background else Color.Transparent,
+                contentColor = scheme.onBackground) {
                 Box(Modifier.fillMaxSize()) {
-                    dev.yingzhou.app.ui.YzImmersiveBackdrop(
-                        base = Stage, glow = Spark,
-                        secondaryGlow = Color(0xffff6b8a), dark = true,
+                    if (playing) dev.yingzhou.app.ui.YzImmersiveBackdrop(
+                        base = scheme.background, glow = scheme.primary,
+                        secondaryGlow = scheme.tertiary,
+                        dark = scheme.background.luminance() < .5f,
                         modifier = Modifier.fillMaxSize())
+                    else Box(Modifier.fillMaxSize()
+                        .yzLiquidGlassBackdrop(scheme))
                     val contentInset = if (playing) 0.dp else dev.yingzhou.app.ui.bottomBarClearance()
                     Box(Modifier.fillMaxSize().padding(bottom = contentInset)
                         .dramaZoneEnter(
@@ -128,8 +152,15 @@ internal fun DramaWorkspace(onExit: () -> Unit) {
                             durationMs = if (entry != null)
                                 DRAMA_PUSH_ENTER_MS else DRAMA_TAB_ENTER_MS)) {
                         when {
+                            // 无源也按页签隔离：浏览/收藏显示各自空态，
+                            // 不再三页签共用一张「选择站源」盖住去向。
                             site == null -> DramaBlank(catalog.scanning,
-                                if (catalog.scanning) "正在准备导入源" else "还没有导入源",
+                                when {
+                                    catalog.scanning -> "正在准备导入源"
+                                    tab == 1 -> "浏览 · 还没有导入源"
+                                    tab == 2 -> "收藏 · 还没有导入源"
+                                    else -> "还没有导入源"
+                                },
                                 local.error.ifBlank { "专区不内置源。一键导入你的 .py 文件（短剧/影视/动漫等都行），导入一次常驻，覆盖升级不丢；专区按内容自适应命名，路线选择与起播优化照常。" },
                                 if (catalog.importing) "导入中…" else "一键导入 PY",
                                 { if (!catalog.importing) picker.launch(arrayOf("*/*")) },
@@ -154,13 +185,13 @@ internal fun DramaWorkspace(onExit: () -> Unit) {
                         style = dev.yingzhou.app.ui.LocalThemeNavigation.current, drama = true)
                 }
             }
-            if (sources) ModalBottomSheet(onDismissRequest = { sources = false }, containerColor = Slate, shape = dev.yingzhou.app.ui.YzShape.prowSheet) {
+            if (sources) ModalBottomSheet(onDismissRequest = { sources = false }, containerColor = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)) {
                 LazyColumn(Modifier.fillMaxWidth().heightIn(max = 480.dp).navigationBarsPadding(),
-                    contentPadding = PaddingValues(start = dev.yingzhou.app.ui.YzSpace.page, end = dev.yingzhou.app.ui.YzSpace.page, bottom = 24.dp)) {
+                    contentPadding = PaddingValues(start = DRAMA_PAGE_MARGIN_DP.dp, end = DRAMA_PAGE_MARGIN_DP.dp, bottom = 16.dp)) {
                     item {
-                        Text("我的片库 · 导入源", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text("我的片库 · 导入源", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                         Text("专区不内置源，一键导入自备 py 一次常驻、覆盖升级不丢，只导入你信任的脚本。导入内容不限短剧，专区按源名与分类自适应命名；首页站点保持原样。", Modifier.padding(top = 6.dp, bottom = 8.dp),
-                            color = Pearl, style = MaterialTheme.typography.bodyMedium)
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                     }
                     // 我的片库骨架：当前源置顶，其余按内容类型分组（真实分类判定）。
                     val groupedSites = groupSourcesByKind(catalog.sites,
@@ -174,49 +205,49 @@ internal fun DramaWorkspace(onExit: () -> Unit) {
                                 modifier = Modifier.padding(top = 10.dp, bottom = 2.dp)) {
                                 dev.yingzhou.app.ui.YzWakeMark(height = 14.dp)
                                 Text(groupTitle, style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.Bold, color = Spark)
-                                Text("${groupSites.size} 个源",
-                                    style = MaterialTheme.typography.bodySmall, color = Pearl)
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary)
+                                Text(dev.yingzhou.app.ui.yzZoneCountLabel(groupSites.size, "个源"),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                         items(groupSites, key = { it.key }) { candidate ->
                         Row(Modifier.fillMaxWidth().heightIn(min = DRAMA_INNER_MIN_TOUCH_DP.dp).padding(vertical = 5.dp)
-                            .clip(RoundedCornerShape(topStart = 26.dp, topEnd = 9.dp, bottomEnd = 26.dp, bottomStart = 9.dp))
+                            .clip(RoundedCornerShape(DRAMA_CARD_RADIUS_DP.dp))
                             .background(if (candidate == site) Spark.copy(alpha = .13f)
                                 else Color.White.copy(alpha = .05f))
                             .border(1.dp, if (candidate == site) Spark.copy(alpha = .45f)
-                                else Color.White.copy(alpha = .08f), RoundedCornerShape(topStart = 26.dp, topEnd = 9.dp, bottomEnd = 26.dp, bottomStart = 9.dp))
+                                else Color.White.copy(alpha = .08f), RoundedCornerShape(DRAMA_CARD_RADIUS_DP.dp))
                             .clickable {
                             sources = false
-                            if (candidate != site) {
-                                tab = 0
-                                catalog.select(candidate)
-                            }
-                        }.padding(horizontal = dev.yingzhou.app.ui.YzSpace.page, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Box(Modifier.size(40.dp).clip(RoundedCornerShape(topStart = 16.dp, topEnd = 5.dp, bottomEnd = 16.dp, bottomStart = 5.dp))
+                            // 换源不抢页签：在浏览/收藏里换源就留在原页签
+                            // 看新源内容，不被打回精选。
+                            if (candidate != site) catalog.select(candidate)
+                        }.padding(horizontal = DRAMA_CARD_PADDING_DP.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Box(Modifier.size(36.dp).clip(RoundedCornerShape(DRAMA_CARD_RADIUS_DP.dp))
                                 .background(Color.White.copy(alpha = .07f)),
                                 contentAlignment = Alignment.Center) {
-                                Icon(dev.yingzhou.app.ui.appGlyph("film"), null, Modifier.size(20.dp),
-                                    tint = if (candidate == site) Spark else Pearl)
+                                ImportIconTile("film", null, sizeDp = 36)
                             }
                             Column(Modifier.weight(1f)) {
                                 Text(candidate.record.name, style = MaterialTheme.typography.bodyLarge,
                                     fontWeight = if (candidate == site) FontWeight.Medium else FontWeight.Normal,
                                     maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                Text(ImportZoneRules.sourceSubtitle(candidate.record.name, candidate.adapter),
+                                Text(ImportZoneUpgrade.sourceStatusLabel(candidate == site,
+                                    ImportZoneRules.classify(candidate.record.name, candidate.adapter, emptyList()).kind) +
+                                    " · " + ImportZoneRules.sourceSubtitle(candidate.record.name, candidate.adapter),
                                     style = MaterialTheme.typography.bodySmall, color = Pearl)
                             }
                             // 内页重设53：使用中 = 实心 Spark 座 + ✓。
                             if (candidate == site) Box(
-                                Modifier.size(32.dp).clip(RoundedCornerShape(
-                                    topStart = 12.dp, topEnd = 4.dp,
-                                    bottomEnd = 12.dp, bottomStart = 4.dp))
+                                Modifier.size(32.dp).clip(RoundedCornerShape(999.dp))
                                     .background(Spark),
                                 contentAlignment = Alignment.Center) {
                                 Icon(dev.yingzhou.app.ui.appGlyph("check"),
                                     "使用中", Modifier.size(18.dp),
-                                    tint = Color(0xff33110c))
+                                    tint = Color(0xff2a1c05))
                             }
                         }
                         }

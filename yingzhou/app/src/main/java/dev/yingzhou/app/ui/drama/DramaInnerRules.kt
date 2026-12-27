@@ -40,3 +40,32 @@ internal fun dramaTabMotionDirection(fromIndex: Int, toIndex: Int): Int =
  */
 internal fun dramaBottomBarVisible(hasDetail: Boolean, clean: Boolean): Boolean =
     !hasDetail && !clean
+
+/**
+ * 导入源底栏点按去向（精选0/浏览1/收藏2/返回主页3）：
+ * 页签状态与选源弹层状态隔离——点浏览/收藏恒切到对应页签，
+ * 无源时该页签内显示自己的空态（导入/切换入口在空态里），
+ * 不再改道打开选源弹层盖住页签（真机反馈：点了浏览/收藏
+ * 还是选择站源）。选源只由换源键/空态次级键打开。
+ */
+internal enum class DramaTabDestination { EXIT_HOME, SWITCH_TAB }
+
+internal fun dramaTabDestination(index: Int, hasSite: Boolean): DramaTabDestination =
+    if (index == 3) DramaTabDestination.EXIT_HOME
+    else DramaTabDestination.SWITCH_TAB
+
+/** 紧凑令牌（与宿主一种主题同值）：底121110/面1D1B18/暖金F2C572，
+ *  页边距16/卡内距12/卡距8，圆角阶梯 8/12/14/18 对称，页题≤17、舞台题≤20。 */
+internal const val DRAMA_STAGE_ARGB = 0xFF121110L
+internal const val DRAMA_SURFACE_ARGB = 0xFF1D1B18L
+internal const val DRAMA_SPARK_ARGB = 0xFFF2C572L
+internal const val DRAMA_PAGE_MARGIN_DP = 16
+internal const val DRAMA_CARD_PADDING_DP = 12
+internal const val DRAMA_CARD_GAP_DP = 8
+internal const val DRAMA_CARD_RADIUS_DP = 12
+internal const val DRAMA_PAGE_TITLE_SP = 17f
+internal const val DRAMA_STAGE_TITLE_SP = 20f
+internal fun dramaRadiusDp(requestedDp: Int): Int =
+    listOf(8, 12, 14, 18).minByOrNull { kotlin.math.abs(it - requestedDp) } ?: 12
+internal fun dramaTitleSp(requestedSp: Float, stage: Boolean = false): Float =
+    requestedSp.coerceAtMost(if (stage) DRAMA_STAGE_TITLE_SP else DRAMA_PAGE_TITLE_SP)

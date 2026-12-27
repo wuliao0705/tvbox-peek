@@ -44,9 +44,11 @@ import dev.yingzhou.app.ui.appearance.bottomBarSpec
  * 逻辑顺序与索引不变（肌肉记忆 + 调用方 index 映射），只重排格宽与落位。
  */
 private val NAV_FREQUENCY_WEIGHT = mapOf(
-    "home" to 1.22f, "plugin-center" to 1.10f,
-    "drama" to 1.14f, "reading" to 1.14f,
-    "music" to 1.04f, "live" to .98f,
+    "home" to 1.22f, "plugin-center" to 1.10f, "yz-plugin-center" to 1.10f,
+    "drama" to 1.14f, "yz-short-drama" to 1.14f, "yz-drama" to 1.14f,
+    "reading" to 1.14f, "yz-reading" to 1.14f,
+    "music" to 1.04f, "yz-music" to 1.04f,
+    "live" to .98f, "yz-live" to .98f, "haikuo" to .98f,
     "settings" to .94f,
     "书架" to 1.18f, "发现" to 1.10f, "书源" to .98f,
     "剧场" to 1.20f, "追剧" to 1.06f, "推荐" to 1.06f,
@@ -68,7 +70,7 @@ fun GlassBottomBar(selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifi
     music: Boolean = false, live: Boolean = false, rootFive: Boolean = false,
     hiddenRoot: Set<String> = emptySet(),
     // 路5 插件底栏宿主位：根底栏末尾附加动作项（标题 to 图标，上限由
-    // PluginSlots 限额 2），点按走 onExtraSelect，不参与页签选中。
+    // PluginSlots 限额 5），点按走 onExtraSelect，不参与页签选中。
     extraItems: List<Pair<String, String>> = emptyList(),
     onExtraSelect: (Int) -> Unit = {},
     // 优化37 统一注册表：根底栏内置/核心 key 由 ZoneModules 注册表给出
@@ -76,18 +78,19 @@ fun GlassBottomBar(selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifi
     // （标题 to 图标，不含末位「返回主页」，宿主统一补，与内置同 dock）。
     rootKeys: List<String>? = null,
     zoneTabs: List<Pair<String, String>>? = null,
-    // 空宿主根底栏动态化：RootBarDynamic 推导的完整根栏清单
-    // （id/标签/图标三元组，主页/插件中心/[启用区块]/设置），
+    // 重置根底栏：RootBarDynamic 推导的完整根栏清单
+    // （id/标签/图标三元组，只主页/[已启用插件区块]/设置），
     // 非 null 时优先于 rootKeys+extraItems 旧拼装；dynamicActionIds
     // 为动作键 id（插件中心/插件区块，点按进独立界面、不作选中位，
     // 与返回主页同语义）。清单增减由注册表驱动：装插件出区块、
     // 停用消失，本组件只渲染不推导。
     dynamicRootItems: List<Triple<String, String, String>>? = null,
     dynamicActionIds: Set<String> = emptySet()) {
+    // 固定七键（删插件模式）：主页/阅读/直播/音乐/导入源/设置。
     val rootItems = listOf(
-        "home" to ("首页" to "home"), "drama" to ("导入源" to "film"), "live" to ("直播" to "live"),
-        "reading" to ("阅读" to "book"),
-        "music" to ("音乐" to "headphones"),
+        "home" to ("主页" to "home"), "reading" to ("阅读" to "book"),
+        "live" to ("直播" to "live"), "music" to ("音乐" to "headphones"),
+        "drama" to ("导入源" to "film"), "haikuo" to ("海阔" to "grid"),
         "settings" to ("设置" to "settings"))
     // 优化36：根底栏插件附加项套总键封顶（ZoneDockRules.ROOT_MAX_KEYS），
     // 格宽不被附加项压到与区块底栏明显不一致；标签截 4 字同区块口径。
@@ -135,8 +138,10 @@ fun GlassBottomBar(selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifi
             Triple(key, label, icon)
         }
         else -> listOf(
-            Triple("home", "首页", "home"), Triple("drama", "导入源", "film"),
-            Triple("reading", "阅读", "book"), Triple("settings", "设置", "settings"))
+            Triple("home", "主页", "home"), Triple("reading", "阅读", "book"),
+            Triple("live", "直播", "live"), Triple("music", "音乐", "headphones"),
+            Triple("drama", "导入源", "film"), Triple("haikuo", "海阔", "grid"),
+            Triple("settings", "设置", "settings"))
     } + cappedExtras.mapIndexed { i, (title, icon) ->
         Triple("plugin:$i", title, icon)
     }
@@ -163,8 +168,11 @@ fun GlassBottomBar(selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifi
     // 透度封顶在可读线内，靠底部暗角 + 描边 + 高光兜底）；minimal 仍实色平贴。
     val glassAlpha = when (style) {
         "minimal" -> treat.baseAlpha
-        "frosted" -> if (dark) YzAlpha.frostedDark else YzAlpha.frostedLight
-        else -> if (dark) YzAlpha.glassDark else YzAlpha.glassLight
+        // 底栏区块跟随用户清晰度滑杆（保底 .35），壁纸透得出来。
+        "frosted" -> minOf(if (dark) YzAlpha.frostedDark else YzAlpha.frostedLight,
+            dev.yingzhou.app.ui.appearance.BlockAlphaState.floatValue.coerceAtLeast(.35f))
+        else -> minOf(if (dark) YzAlpha.glassDark else YzAlpha.glassLight,
+            dev.yingzhou.app.ui.appearance.BlockAlphaState.floatValue.coerceAtLeast(.35f))
     }
     val glass = yzGlassBrush(baseColor, c.primary, dark, glassAlpha)
     BoxWithConstraints(modifier.fillMaxWidth()
@@ -196,10 +204,10 @@ fun GlassBottomBar(selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifi
         // 优化17：选中指示器动画值只在布局阶段读（offset/layout lambda）。
         // 此前 `by` 在组合阶段读，切页弹簧逐帧重组整个底栏，与新页入场抢帧。
         val xState = animateDpAsState(targetX,
-            if (reducedMotion) snap() else spring(dampingRatio = .94f, stiffness = 520f),
+            YzMotion.dockSelectionSpring(reducedMotion),
             label = "navSelection")
         val selWidthState = animateDpAsState(cellWidths[index],
-            if (reducedMotion) snap() else spring(dampingRatio = .94f, stiffness = 520f),
+            YzMotion.dockSelectionSpring(reducedMotion),
             label = "navSelectionWidth")
         val lift = if (style == "minimal") spec.elevationDp else spec.elevationDp + 8
         Box(Modifier.width(width).height(height)
@@ -297,6 +305,7 @@ fun GlassBottomBar(selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifi
                         width = if (returnHome || (pluginAction && itemIndex == selectableLast + 1))
                             cellWidths[itemIndex] - 2.dp else cellWidths[itemIndex],
                         style = style,
+                        design = LocalBottomBarDesign.current,
                         reducedMotion = reducedMotion,
                         unselectedAlpha = treat.unselectedAlpha,
                         onClick = {
@@ -336,6 +345,7 @@ private fun GlassNavItem(
     isAction: Boolean = returnHome,
     width: Dp,
     style: String,
+    design: BottomBarDesign = BottomBarDesign(),
     reducedMotion: Boolean,
     unselectedAlpha: Float,
     onClick: () -> Unit,
@@ -344,8 +354,8 @@ private fun GlassNavItem(
     val color by animateColorAsState(
         if (selected) c.primary else c.onSurface.copy(alpha = unselectedAlpha),
         label = "navInk")
-    val glyphScale = animateFloatAsState(if (selected) 1.12f else 1f,
-        if (reducedMotion) snap() else spring(dampingRatio = .8f, stiffness = 520f),
+    val glyphScale = animateFloatAsState(if (selected) 1.06f else 1f,
+        YzMotion.dockGlyphSpring(reducedMotion),
         label = "navGlyph")
     // 按压反馈：整格弹性收缩（与选中放大叠加），手指落点有回应。
     val itemSource = remember { MutableInteractionSource() }
@@ -354,7 +364,7 @@ private fun GlassNavItem(
     val itemFocused by itemSource.collectIsFocusedAsState()
     val itemScale = animateFloatAsState(
         when { itemPressed && !reducedMotion -> .90f; itemFocused && !reducedMotion -> 1.04f; else -> 1f },
-        if (reducedMotion) snap() else spring(dampingRatio = .62f, stiffness = 640f),
+        YzMotion.dockPressSpring(reducedMotion),
         label = "navPress")
     Box(Modifier.width(width).fillMaxHeight()
         .graphicsLayer { scaleX = itemScale.value; scaleY = itemScale.value }
@@ -372,26 +382,34 @@ private fun GlassNavItem(
             indication = null, role = Role.Tab,
             onClick = onClick)),
         contentAlignment = Alignment.Center) {
-        // 紧凑竖排：图标上、标签下、航迹线托底（预留高，切换不跳动）。
+        // 紧凑竖排：图标上、标签下（图标槽恒 30dp 预留高，切换不跳动）。
+        // 选中项图标进彩色渐变图标块（每功能固定配色，与首页/设置
+        // 同语言），未选中保持线性图标；选中信号三重：透镜+图标块+
+        // 标签加粗，不再另加航迹线（minimal 档 dock 底线保留）。
+        // 底部导航栏设计真生效：显示方式/图标大小/选中彩色块由设置消费。
+        val iconDp = when (design.iconSize) { "small" -> 24.dp; "large" -> 34.dp; else -> 30.dp }
         Column(horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Icon(appGlyph(glyphName), null,
-                Modifier.size(YzChromeSpec.dockIconDp.dp).graphicsLayer {
-                    scaleX = glyphScale.value; scaleY = glyphScale.value
-                }, tint = color)
-            Text(displayTitle, color = color,
+            if (design.labelMode != "text") Box(Modifier.size(iconDp).graphicsLayer {
+                scaleX = glyphScale.value; scaleY = glyphScale.value
+            }, contentAlignment = Alignment.Center) {
+                if (selected && design.selectedTile) {
+                    YzGlassIconTile(
+                        glyph = glyphName, seed = title,
+                        size = iconDp, active = true)
+                } else {
+                    Icon(appGlyph(glyphName), null,
+                        Modifier.size(iconDp - 6.dp),
+                        tint = color)
+                }
+            }
+            if (design.labelMode != "icon") Text(displayTitle, color = color,
                 style = MaterialTheme.typography.labelSmall.copy(
                     shadow = null,
                     letterSpacing = if (selected) .6.sp else .2.sp),
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                 maxLines = 1, softWrap = false,
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-            Box(Modifier.width(20.dp).height(3.dp)
-                .clip(YzShape.prowBadge)
-                .then(if (selected && style != "minimal")
-                    Modifier.background(Brush.horizontalGradient(
-                        listOf(c.primary, c.tertiary.copy(alpha = .25f))))
-                    else Modifier))
         }
     }
 }

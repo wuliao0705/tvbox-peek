@@ -166,7 +166,7 @@ internal fun SitePickerContent(onDismiss: () -> Unit, onSelected: () -> Unit, on
                         Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Icon(dev.yingzhou.app.ui.appGlyph("search"), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Icon(dev.yingzhou.app.ui.appGlyph("search"), null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             Box(Modifier.weight(1f)) {
                                 if (query.isEmpty()) Text("搜索站源", style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -335,7 +335,7 @@ private fun SitePickerEmpty(
 ) {
     // 空状态给下一步：无站源去管理接口、无匹配清搜索与类型筛选，不裸摆一句话。
     Column(
-        Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 20.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {

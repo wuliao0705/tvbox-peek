@@ -15,6 +15,12 @@ package dev.yingzhou.app.ui.detail
  */
 object DetailStyleRules {
 
+    /** 紧凑规格（2026-12-25）：评分大字 34→26、人物名 30→24（displaySmall 档）、
+     *  集详情占位集号 26→20；大字只留一处层级，不与标题抢。 */
+    const val RATING_SCORE_SP = 26
+    const val PERSON_NAME_SP = 24
+    const val EPISODE_DIALOG_CODE_SP = 20
+
     /**
      * 详情骨架唯一化（2026-12-23 大升级）：沉浸骨架是唯一默认骨架，
      * 不再按存量偏好分夜航/沉浸两套呈现。

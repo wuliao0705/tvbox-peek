@@ -114,8 +114,7 @@ internal fun BlindVeil(
         return
     }
     val colors = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(topStart = 26.dp, topEnd = 8.dp,
-        bottomEnd = 26.dp, bottomStart = 8.dp)
+    val shape = dev.yingzhou.app.ui.YzShape.prowCard
     Box(modifier) {
         // 罩下内容保留真实高度（揭示时版式不跳），但语义清空、视觉雾化。
         Box(Modifier.blur(22.dp).clearAndSetSemantics { }) { content() }
